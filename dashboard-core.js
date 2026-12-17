@@ -23,6 +23,17 @@ let showComplianceExtraColumns = false;
       };
     }
 
+const __uiDebounceTimers = Object.create(null);
+function debounceUi(key, fn, delay) {
+  clearTimeout(__uiDebounceTimers[key]);
+  __uiDebounceTimers[key] = setTimeout(fn, delay == null ? 140 : delay);
+}
+window.debounceUi = debounceUi;
+window.applyComplianceFiltersDebounced = () => debounceUi('compSearch', applyComplianceFilters, 140);
+window.filterOperatorTableDebounced = () => debounceUi('opSearch', filterOperatorTable, 140);
+window.filterHeTrainingTableDebounced = () => debounceUi('heTrainSearch', () => window.filterHeTrainingTable && window.filterHeTrainingTable(), 140);
+window.filterHeAssessmentTableDebounced = () => debounceUi('heAssessSearch', () => window.filterHeAssessmentTable && window.filterHeAssessmentTable(), 140);
+
     function formatCompliancePct(val) {
       return val == null || !Number.isFinite(val) ? '—' : `${val.toFixed(1)}%`;
     }
@@ -34,10 +45,10 @@ let showComplianceExtraColumns = false;
       if (btn) {
         btn.setAttribute('aria-pressed', String(visible));
         btn.disabled = Boolean(disabled);
-        btn.className = 'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-sans text-xs font-semibold transition-colors cursor-pointer ' +
+        btn.className = 'inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ' +
           (visible
-            ? 'border-[#3730a3] bg-[#3730a3] text-white hover:bg-[#312e81]'
-            : 'border-indigo-200 bg-[#eef2ff] text-[#3730a3] hover:bg-[#e0e7ff]');
+            ? 'border-[#243B53] bg-[#243B53] text-white hover:bg-[#334E68]'
+            : 'border-[#D4DDE8] bg-[#F2F5F9] text-[#364D66] hover:bg-[#E7EEF5]');
       }
       if (icon) icon.textContent = visible ? 'visibility_off' : 'visibility';
       if (label) label.textContent = visible ? 'Sembunyikan Lainnya & Total' : 'Tampilkan Selesai Lainnya & Total';
@@ -53,8 +64,7 @@ let showComplianceExtraColumns = false;
         const td = document.querySelector(`#${id} td`);
         if (td) td.setAttribute('colspan', span);
       });
-      const isExt = typeof activeTrainingMatrixTab !== 'undefined' && activeTrainingMatrixTab === 'external';
-      syncComplianceExtraToggleBtn('tm-extra-toggle-btn', 'tm-extra-toggle-icon', 'tm-extra-toggle-label', show, isExt);
+      syncComplianceExtraToggleBtn('tm-extra-toggle-btn', 'tm-extra-toggle-icon', 'tm-extra-toggle-label', show, false);
       syncComplianceExtraToggleBtn('ca-extra-toggle-btn', 'ca-extra-toggle-icon', 'ca-extra-toggle-label', show, false);
     }
 
@@ -73,9 +83,9 @@ let showComplianceExtraColumns = false;
       chips.forEach(chip => {
         const chipVal = chip.getAttribute('data-chip-status');
         if (chipVal === currentChipStatus) {
-          chip.className = 'compliance-chip px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-all bg-primary text-on-primary shadow-sm';
+          chip.className = 'compliance-chip px-2.5 py-1 rounded font-label-sm text-label-sm font-medium transition-colors bg-primary text-on-primary';
         } else {
-          chip.className = 'compliance-chip px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-all bg-surface-container-high text-on-surface hover:bg-surface-variant';
+          chip.className = 'compliance-chip px-2.5 py-1 rounded font-label-sm text-label-sm font-medium transition-colors bg-surface-container-high text-on-surface hover:bg-surface-variant';
         }
       });
     }
@@ -285,13 +295,13 @@ function showToastNotification(message) {
   function switchDashboardTab(tabIndex) {
     const tabMap = {
       1:  { panel: document.getElementById('panel-compliance'),       btn: document.getElementById('tab-btn-1') },
-      4:  { panel: document.getElementById('panel-budget'),           btn: document.getElementById('tab-btn-4') },
       5:  { panel: document.getElementById('panel-operators'),        btn: document.getElementById('tab-btn-5') },
       6:  { panel: document.getElementById('panel-manpower'),         btn: document.getElementById('tab-btn-6') },
       9:  { panel: document.getElementById('panel-summary'),          btn: document.getElementById('tab-btn-9') },
       10: { panel: document.getElementById('panel-data'),             btn: document.getElementById('tab-btn-10') },
       11: { panel: document.getElementById('panel-trainer-activity'), btn: document.getElementById('tab-btn-11') },
-      12: { panel: document.getElementById('panel-employee-matrix'),  btn: document.getElementById('tab-btn-12') }
+      12: { panel: document.getElementById('panel-employee-matrix'),  btn: document.getElementById('tab-btn-12') },
+      13: { panel: document.getElementById('panel-report'),           btn: document.getElementById('tab-btn-13') }
     };
     const targetId = tabMap[tabIndex] ? tabIndex : 9;
     const activeClasses = ['border-primary', 'text-on-surface', 'font-semibold'];
@@ -319,6 +329,9 @@ function showToastNotification(message) {
     }
     if (!hasLazy && targetId === 12 && typeof renderEmployeeMatrixDashboard === 'function') {
       renderEmployeeMatrixDashboard(window.EXCEL_DATA || {});
+    }
+    if (!hasLazy && targetId === 13 && typeof renderReportDashboard === 'function') {
+      renderReportDashboard(window.EXCEL_DATA || {});
     }
 
     Object.entries(tabMap).forEach(([key, entry]) => {
@@ -376,6 +389,7 @@ function showToastNotification(message) {
     if (typeof updateTabScrollIndicators === 'function') {
       setTimeout(updateTabScrollIndicators, 200);
     }
+    window.dispatchEvent(new CustomEvent('dash:tabchange', { detail: { tab: targetId } }));
   }
   window.switchDashboardTab = switchDashboardTab;
 
@@ -535,37 +549,24 @@ function showToastNotification(message) {
     rows.forEach(r => tbody.insertBefore(r, emptyRow));
   }
 
-  function filterBudgetTableRows(tbodyId, query) {
-    const tbody = document.getElementById(tbodyId);
-    if (!tbody) return;
-    const q = (query || '').toLowerCase().trim();
-    Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
-      const text = tr.textContent.toLowerCase();
-      tr.style.display = (q === '' || text.includes(q)) ? '' : 'none';
-    });
-  }
-
 const FORMULA_REGISTRY = {
     'donut-mandatory': {
       title: 'Donut Chart: Status Tab Training Matrix',
       subtitle: 'Kepatuhan • Status pada Tab Aktif',
-      desc: 'Safety dan All dihitung live dari JCS × Manpower Internal × Training Realization. External hanya menampilkan baris realisasi yang cocok judul; pending dan persentase tidak dihitung.',
-      formula: 'Internal: Persentase selesai = jumlah selesai ÷ target peserta × 100%. External: persentase tidak dihitung karena realisasi belum dapat dipadankan ke peserta rencana.',
-      sheet: 'COMPETENCY LIST × JOB_STANDART_X_COMPETENCY × Manpower Internal × Training Realization; Training Budget External',
+      desc: 'Safety dan All dihitung live dari JCS × Manpower Internal × Training Realization.',
+      formula: 'Persentase selesai = jumlah selesai ÷ target peserta × 100%.',
+      sheet: 'COMPETENCY LIST × JOB_STANDART_X_COMPETENCY × Manpower Internal × Training Realization',
       getDetail: () => {
         const activeTab = document.querySelector('[data-training-matrix-tab][aria-selected="true"]');
-        const isExternal = activeTab?.dataset.trainingMatrixTab === 'external';
         const rate = document.getElementById('donut-safety-rate')?.textContent || '—';
-        const target = isExternal
-          ? document.querySelector('#training-matrix-summary > div:nth-child(2)')?.innerText.trim().replace(/\s+/g, ' ')
-          : document.getElementById('compliance-mandatory-sub')?.textContent;
+        const target = document.getElementById('compliance-mandatory-sub')?.textContent;
         const done = document.getElementById('donut-safety-done')?.textContent || '0';
         const pending = document.getElementById('donut-safety-pend')?.textContent || '—';
         return [
           { label: 'Tab Aktif', val: activeTab?.textContent.trim() || '-' },
-          { label: isExternal ? 'Pendaftaran Rencana' : 'Target Peserta', val: target || '-' },
-          { label: 'Selesai / Baris Realisasi', val: done },
-          { label: 'Pending', val: pending },
+          { label: 'Target Peserta', val: target || '-' },
+          { label: 'Sudah Selesai', val: done },
+          { label: 'Belum Selesai', val: pending },
           { label: 'Persentase', val: rate }
         ];
       }
@@ -573,7 +574,7 @@ const FORMULA_REGISTRY = {
     'training-matrix-dept': {
       title: 'Pencapaian per Departemen pada Tab Aktif',
       subtitle: 'Kepatuhan • Data live JCS dan Manpower Internal',
-      desc: 'Safety dihitung dari aturan JCS kategori Mandatory; All memakai modul terpetakan sesuai mode JCS aktif. Tabel dan grafik tab ini memakai hitungan live yang sama. External tidak menampilkan persentase karena pasangan peserta-kursus rencana belum dapat dipadankan secara valid dengan realisasi.',
+      desc: 'Safety dihitung dari aturan JCS kategori Mandatory; All memakai modul terpetakan sesuai mode JCS aktif. Tabel dan grafik tab ini memakai hitungan live yang sama.',
       formula: 'Pencapaian departemen (%) = modul JCS selesai ÷ total modul JCS yang diwajibkan untuk personel Internal pada departemen terpetakan × 100%; hanya training tab yang berkode dan terpetakan yang dihitung.',
       sheet: 'COMPETENCY LIST × JOB_STANDART_X_COMPETENCY × Manpower Internal × Training Realization',
       getDetail: () => {
@@ -717,105 +718,6 @@ const FORMULA_REGISTRY = {
           { label: 'Peserta Unik Terlatih', val: ppl + ' orang' },
           { label: 'Jenis Simulator', val: typ },
           { label: 'Materi Teratas', val: top }
-        ];
-      }
-    },
-    'kpi-budget-total': {
-      title: 'Total Anggaran Pelatihan Disetujui',
-      subtitle: 'Panel 2 • KPI Anggaran 1',
-      desc: 'Total estimasi alokasi biaya seluruh program pelatihan yang diajukan dari Head Office.',
-      formula: 'Total Anggaran = Σ (bersihkanRupiah(COST FROM HO)) pada seluruh baris rencana pelatihan',
-      sheet: 'Training_Budget (Kolom: COST FROM HO, DIVISION/DEPARTMENT, TITLE/TOPIC)',
-      getDetail: () => {
-        const ang = document.getElementById('kpiAnggaran')?.textContent || 'Rp0';
-        return [
-          { label: 'Nominal Total Anggaran', val: ang },
-          { label: 'Sumber Kolom', val: 'COST FROM HO (Tab Training_Budget)' }
-        ];
-      }
-    },
-    'kpi-budget-plan': {
-      title: 'Total Rencana Learning',
-      subtitle: 'Panel 2 • KPI Anggaran 2',
-      desc: 'Jumlah seluruh program pembelajaran & pelatihan yang diusulkan oleh departemen.',
-      formula: 'Total Rencana = Count(Baris di sheet Training_Budget)',
-      sheet: 'Training_Budget (Kolom: NO, TITLE/TOPIC, DIVISION/DEPARTMENT)',
-      getDetail: () => {
-        const ren = document.getElementById('kpiRencana')?.textContent || '0';
-        return [
-          { label: 'Jumlah Rencana Program', val: ren + ' rencana' }
-        ];
-      }
-    },
-    'kpi-budget-avg': {
-      title: 'Biaya Rata-rata per Program Pelatihan',
-      subtitle: 'Panel 2 • KPI Anggaran 3',
-      desc: 'Rata-rata alokasi biaya per kegiatan pelatihan.',
-      formula: 'Biaya Rata-rata = Total Anggaran / Total Rencana Pelatihan',
-      sheet: 'Training_Budget',
-      getDetail: () => {
-        const avg = document.getElementById('kpiRataRata')?.textContent || 'Rp0';
-        const ang = document.getElementById('kpiAnggaran')?.textContent || 'Rp0';
-        const ren = document.getElementById('kpiRencana')?.textContent || '0';
-        return [
-          { label: 'Biaya Rata-rata', val: avg },
-          { label: 'Perhitungan', val: ang + ' / ' + ren + ' program' }
-        ];
-      }
-    },
-    'kpi-budget-dept': {
-      title: 'Jumlah Departemen Pengusul Anggaran',
-      subtitle: 'Panel 2 • KPI Anggaran 4',
-      desc: 'Jumlah departemen unik yang mengajukan usulan anggaran pelatihan.',
-      formula: 'Jumlah Dept = Count(Distinct DIVISION/DEPARTMENT)',
-      sheet: 'Training_Budget (Kolom: DIVISION/DEPARTMENT)',
-      getDetail: () => {
-        const dept = document.getElementById('kpiDept')?.textContent || '0';
-        return [
-          { label: 'Departemen Terdaftar', val: dept + ' departemen' }
-        ];
-      }
-    },
-    'kpi-budget-topic': {
-      title: 'Jumlah Topik Pelatihan',
-      subtitle: 'Panel 2 • KPI Anggaran 5',
-      desc: 'Jumlah judul topik pelatihan unik yang direncanakan.',
-      formula: 'Jumlah Topik = Count(Distinct TITLE/TOPIC)',
-      sheet: 'Training_Budget (Kolom: TITLE/TOPIC)',
-      getDetail: () => {
-        const top = document.getElementById('kpiTopik')?.textContent || '0';
-        return [
-          { label: 'Topik Pelatihan Unik', val: top + ' topik' }
-        ];
-      }
-    },
-    'budget-dept': {
-      title: 'Alokasi Anggaran Top 14 Departemen',
-      subtitle: 'Panel 2 • Tabel & Grafik Anggaran Departemen',
-      desc: 'Distribusi nominal anggaran per departemen beserta konsentrasi alokasi pada 3 departemen teratas.',
-      formula: 'Porsi Dept (%) = (Total Biaya Dept / Total Anggaran) × 100% | Konsentrasi Top 3 = (Σ Biaya Top 3 / Total Anggaran) × 100%',
-      sheet: 'Training_Budget (Group by DIVISION/DEPARTMENT, Sum COST FROM HO)',
-      getDetail: () => {
-        const top3 = document.getElementById('budget-top3-label')?.textContent || '-';
-        const val3 = document.getElementById('budget-top3-val')?.textContent || '-';
-        return [
-          { label: 'Konsentrasi 3 Dept Teratas', val: top3 },
-          { label: 'Total Nominal Top 3', val: val3 }
-        ];
-      }
-    },
-    'budget-topic': {
-      title: 'Alokasi Anggaran Top Topik & Regulasi ESDM',
-      subtitle: 'Panel 2 • Tabel & Grafik Anggaran Topik',
-      desc: 'Pemeringkatan topik pelatihan berdasarkan serapan biaya dan alokasi sertifikasi wajib pengawas operasional ESDM (POP/POM/POU).',
-      formula: 'Porsi Topik (%) = (Biaya Topik / Total Anggaran) × 100% | ESDM = Σ Biaya topik dengan kata "POP", "POM", "POU"',
-      sheet: 'Training_Budget (Group by TITLE/TOPIC)',
-      getDetail: () => {
-        const top1 = document.getElementById('budget-top1-topic')?.textContent || '-';
-        const esdm = document.getElementById('budget-esdm-val')?.textContent || '-';
-        return [
-          { label: 'Topik Peringkat 1', val: top1 },
-          { label: 'Alokasi Sertifikasi ESDM', val: esdm }
         ];
       }
     },
@@ -1198,54 +1100,12 @@ const FORMULA_REGISTRY = {
   // KONFIGURASI (satu-satunya yang perlu diubah)
   // =========================================================================
   const GAS_URL  = 'https://script.google.com/macros/s/AKfycbxqEEuvJ9R95w206NxTFZQYNMhTBSnOwl4YmzhHHhmHib_wYxsAsEAsUpFqsMwFpp9bwA/exec'; // URL Web App Apps Script
+  const SPREADSHEET_ID = '1RE8UpWaGAL_PHEuP0PguZlUkFR9AA4cF_n44GJ-ghr4';
   const BASELINE = 48.0;   // ambang baseline kepatuhan (%) - SATU-SATUNYA tempat mengubahnya;
                            // semua teks, bar, dan garis grafik mengikuti nilai ini
-  const SHEET_KEYS = ['trainingRealization', 'trainingBudget', 'manpowerInternal', 'manpowerMitra', 'competencyList', 'heRecord',
-                      'jobStandards', 'jobCompetencyStandards', 'assessmentResults', 'simulatorResults', 'trainerActivity', 'summary', 'schedule'];
-  const IDB_NAME = 'pani_dashboard', IDB_STORE = 'cache', CACHE_KEY = 'payloads_v7';
-
-  // Pembersihan & Pemformatan Nilai Mata Uang & Angka
-  function bersihkanRupiah(str) {
-    if (typeof str === 'number') return str;
-    if (!str) return 0;
-    let t = str.toString().replace(/Rp|idr/gi, '').replace(/\s/g, '').trim();
-    const negative = /^\(.*\)$/.test(t);
-    t = t.replace(/[()]/g, '').replace(/'/g, '');
-    if (!t) return 0;
-
-    let normalized;
-    if (t.includes(',') && t.includes('.')) {
-      normalized = t.lastIndexOf(',') > t.lastIndexOf('.')
-        ? t.replace(/\./g, '').replace(',', '.')
-        : t.replace(/,/g, '');
-    } else if (t.includes(',')) {
-      const parts = t.split(',');
-      normalized = parts.length === 2 && /^\d{1,2}$/.test(parts[1])
-        ? parts[0].replace(/\D/g, '') + '.' + parts[1]
-        : t.replace(/\D/g, '');
-    } else if (t.includes('.')) {
-      const parts = t.split('.');
-      normalized = parts.length === 2 && /^\d{1,2}$/.test(parts[1])
-        ? parts[0].replace(/\D/g, '') + '.' + parts[1]
-        : t.replace(/\D/g, '');
-    } else {
-      normalized = t.replace(/[^\d.-]/g, '');
-    }
-
-    const value = parseFloat(normalized);
-    if (!Number.isFinite(value)) return 0;
-    return negative ? -value : value;
-  }
-
-  function formatIDR(num) {
-    return 'Rp' + Math.round(Number(num) || 0).toLocaleString('id-ID');
-  }
-
-  function formatShortMillion(num) {
-    if (num >= 1e9) return 'Rp' + (num / 1e9).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' M';
-    if (num >= 1e6) return 'Rp' + Math.round(num / 1e6).toLocaleString('id-ID') + ' Jt';
-    return formatIDR(num);
-  }
+  const SHEET_KEYS = ['trainingRealization', 'manpowerInternal', 'manpowerMitra', 'competencyList', 'heRecord',
+                      'jobStandards', 'jobCompetencyStandards', 'assessmentResults', 'simulatorResults', 'trainerActivity', 'trainingEvaluation', 'lndTrainerList', 'summary', 'schedule'];
+  const IDB_NAME = 'pani_dashboard', IDB_STORE = 'cache', CACHE_KEY = 'payloads_v8';
 
   // Pemetaan Standar 16 Departemen Pani Gold Project (Sesuai Manpower Internal)
   const DEPT_DEFINITIONS = [
@@ -1615,6 +1475,7 @@ window.switchOperatorSubTab = function (tab) {
       }
     }
   });
+  window.dispatchEvent(new CustomEvent('dash:tabchange', { detail: { subtab: tab } }));
 };
 
 function heMasterFilterIsActive() {
@@ -2146,7 +2007,7 @@ function renderHeTrainingDashboard(trainRows, sourceSheets, filterBadge) {
 
   heTrainTimelineYear = heRenderMonthlyLineSvg(
     'he-train-timeline-chart', 'he-train-timeline-title', 'he-train-timeline-subtitle', 'he-train-timeline-year',
-    trainRows, heTrainTimelineYear, 'setHeTrainTimelineYear', 'Training HE', '#2B6CB0', true
+    trainRows, heTrainTimelineYear, 'setHeTrainTimelineYear', 'Training HE', '#3B6694', true
   );
 
   hePopulateSelect('he-train-type-filter', trainRows.map(r => r.trainingType), 'Semua Jenis Training');
@@ -2159,7 +2020,7 @@ window.setHeTrainTimelineYear = function (year) {
   heTrainTimelineYear = String(year || '');
   heTrainTimelineYear = heRenderMonthlyLineSvg(
     'he-train-timeline-chart', 'he-train-timeline-title', 'he-train-timeline-subtitle', 'he-train-timeline-year',
-    heTrainAllData, heTrainTimelineYear, 'setHeTrainTimelineYear', 'Training HE', '#2B6CB0', true
+    heTrainAllData, heTrainTimelineYear, 'setHeTrainTimelineYear', 'Training HE', '#3B6694', true
   );
 };
 
@@ -2350,7 +2211,7 @@ function renderHeAssessmentDashboard(assessRows, sourceSheets, filterBadge) {
 
   heAssessTimelineYear = heRenderMonthlyLineSvg(
     'he-assess-timeline-chart', 'he-assess-timeline-title', 'he-assess-timeline-subtitle', 'he-assess-timeline-year',
-    assessRows, heAssessTimelineYear, 'setHeAssessTimelineYear', 'Assessment HE', '#65A34E', false
+    assessRows, heAssessTimelineYear, 'setHeAssessTimelineYear', 'Assessment HE', '#2E7D62', false
   );
 
   // Ringkasan Kelulusan per Sheet Asal (jika >1 sumber) atau per Top 3 Unit Assessment HE
@@ -2396,7 +2257,7 @@ window.setHeAssessTimelineYear = function (year) {
   heAssessTimelineYear = String(year || '');
   heAssessTimelineYear = heRenderMonthlyLineSvg(
     'he-assess-timeline-chart', 'he-assess-timeline-title', 'he-assess-timeline-subtitle', 'he-assess-timeline-year',
-    heAssessAllData, heAssessTimelineYear, 'setHeAssessTimelineYear', 'Assessment HE', '#65A34E', false
+    heAssessAllData, heAssessTimelineYear, 'setHeAssessTimelineYear', 'Assessment HE', '#2E7D62', false
   );
 };
 
@@ -2493,13 +2354,13 @@ function opPieChartMarkup(title, done, pending, labelMode) {
 
   let pieBody = '';
   if (total === 0) {
-    pieBody = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#E2E8F0"/><text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="14" font-weight="600" fill="#64748B">—</text>`;
+    pieBody = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#E5E9F0"/><text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="14" font-weight="600" fill="#7B8794">—</text>`;
   } else if (done === total) {
-    pieBody = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#65A34E"><title>${escHtml(title)} — Completed: ${done.toLocaleString('id-ID')} (100%)</title></circle>`
-      + `<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="12" font-weight="700" fill="#FFFFFF">${escHtml(doneTxt)}</text>`;
+    pieBody = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#2E7D62"><title>${escHtml(title)} — Completed: ${done.toLocaleString('id-ID')} (100%)</title></circle>`
+      + `<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="12" font-weight="600" fill="#FFFFFF">${escHtml(doneTxt)}</text>`;
   } else if (pending === total) {
-    pieBody = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#C81414"><title>${escHtml(title)} — Not Yet: ${pending.toLocaleString('id-ID')} (100%)</title></circle>`
-      + `<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="12" font-weight="700" fill="#FFFFFF">${escHtml(pendTxt)}</text>`;
+    pieBody = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#B84A4A"><title>${escHtml(title)} — Not Yet: ${pending.toLocaleString('id-ID')} (100%)</title></circle>`
+      + `<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="12" font-weight="600" fill="#FFFFFF">${escHtml(pendTxt)}</text>`;
   } else {
     const fDone = done / total;
     const a1 = -Math.PI / 2;
@@ -2515,28 +2376,28 @@ function opPieChartMarkup(title, done, pending, labelMode) {
     const midPend = a2 + (1 - fDone) * Math.PI;
     const lr = r * 0.56;
     const lblDone = fDone >= 0.08
-      ? `<text x="${(cx + lr * Math.cos(midDone)).toFixed(1)}" y="${(cy + lr * Math.sin(midDone)).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" font-weight="700" fill="#FFFFFF" pointer-events="none">${escHtml(doneTxt)}</text>`
+      ? `<text x="${(cx + lr * Math.cos(midDone)).toFixed(1)}" y="${(cy + lr * Math.sin(midDone)).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" font-weight="600" fill="#FFFFFF" pointer-events="none">${escHtml(doneTxt)}</text>`
       : '';
     const lblPend = (1 - fDone) >= 0.08
-      ? `<text x="${(cx + lr * Math.cos(midPend)).toFixed(1)}" y="${(cy + lr * Math.sin(midPend)).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" font-weight="700" fill="#FFFFFF" pointer-events="none">${escHtml(pendTxt)}</text>`
+      ? `<text x="${(cx + lr * Math.cos(midPend)).toFixed(1)}" y="${(cy + lr * Math.sin(midPend)).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" font-weight="600" fill="#FFFFFF" pointer-events="none">${escHtml(pendTxt)}</text>`
       : '';
 
-    pieBody = `<path d="${pDone}" fill="#65A34E" stroke="#FFFFFF" stroke-width="1"><title>Completed: ${done.toLocaleString('id-ID')} (${donePct.toFixed(1)}%)</title></path>`
-      + `<path d="${pPend}" fill="#C81414" stroke="#FFFFFF" stroke-width="1"><title>Not Yet: ${pending.toLocaleString('id-ID')} (${pendPct.toFixed(1)}%)</title></path>`
+    pieBody = `<path d="${pDone}" fill="#2E7D62" stroke="#FFFFFF" stroke-width="1.5"><title>Completed: ${done.toLocaleString('id-ID')} (${donePct.toFixed(1)}%)</title></path>`
+      + `<path d="${pPend}" fill="#B84A4A" stroke="#FFFFFF" stroke-width="1.5"><title>Not Yet: ${pending.toLocaleString('id-ID')} (${pendPct.toFixed(1)}%)</title></path>`
       + lblDone + lblPend;
   }
 
   const lx = 156;
-  return `<div class="rounded-lg border border-surface-container bg-surface-container-low/40 p-3 flex flex-col items-center">
+  return `<div class="rounded border border-outline-variant bg-surface-container-low/60 p-3 flex flex-col items-center">
     <span class="font-body-sm text-body-sm font-semibold text-on-surface text-center mb-1">${escHtml(title)}</span>
     <svg viewBox="0 0 264 166" class="w-full max-w-[280px] h-auto" role="img" aria-label="${escHtml(title)}" xmlns="http://www.w3.org/2000/svg">
       ${pieBody}
-      <circle cx="${lx}" cy="58" r="5" fill="#65A34E"/>
-      <text x="${lx + 10}" y="58" dominant-baseline="central" font-family="${fontFam}" font-size="11" font-weight="600" fill="#0F172A">Completed</text>
-      <text x="${lx + 10}" y="73" dominant-baseline="central" font-family="${fontFam}" font-size="10.5" fill="#475569">${done.toLocaleString('id-ID')} (${donePct.toFixed(1)}%)</text>
-      <circle cx="${lx}" cy="98" r="5" fill="#C81414"/>
-      <text x="${lx + 10}" y="98" dominant-baseline="central" font-family="${fontFam}" font-size="11" font-weight="600" fill="#0F172A">Not Yet</text>
-      <text x="${lx + 10}" y="113" dominant-baseline="central" font-family="${fontFam}" font-size="10.5" fill="#475569">${pending.toLocaleString('id-ID')} (${pendPct.toFixed(1)}%)</text>
+      <circle cx="${lx}" cy="58" r="4.5" fill="#2E7D62"/>
+      <text x="${lx + 10}" y="58" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" font-weight="600" fill="#1D2939">Completed</text>
+      <text x="${lx + 10}" y="73" dominant-baseline="central" font-family="${fontFam}" font-size="11" fill="#526071">${done.toLocaleString('id-ID')} (${donePct.toFixed(1)}%)</text>
+      <circle cx="${lx}" cy="98" r="4.5" fill="#B84A4A"/>
+      <text x="${lx + 10}" y="98" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" font-weight="600" fill="#1D2939">Not Yet</text>
+      <text x="${lx + 10}" y="113" dominant-baseline="central" font-family="${fontFam}" font-size="11" fill="#526071">${pending.toLocaleString('id-ID')} (${pendPct.toFixed(1)}%)</text>
     </svg>
   </div>`;
 }
@@ -2585,9 +2446,9 @@ function opUnitBarChartMarkup(title, opsList) {
     const d = `M ${ml},${y.toFixed(1)} L ${(ml + w - r).toFixed(1)},${y.toFixed(1)} Q ${(ml + w).toFixed(1)},${y.toFixed(1)} ${(ml + w).toFixed(1)},${(y + r).toFixed(1)} L ${(ml + w).toFixed(1)},${(y + barH - r).toFixed(1)} Q ${(ml + w).toFixed(1)},${(y + barH).toFixed(1)} ${(ml + w - r).toFixed(1)},${(y + barH).toFixed(1)} L ${ml},${(y + barH).toFixed(1)} Z`;
 
     svg += `<g><title>${escHtml(item.name)}: ${item.count.toLocaleString('id-ID')} operator (${pct}%)</title>`;
-    svg += `<text x="${ml - 8}" y="${yCenter.toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="11" fill="#1E293B">${escHtml(shortName)}</text>`;
-    svg += `<path d="${d}" fill="#2F528F"/>`;
-    svg += `<text x="${(ml + w + 6).toFixed(1)}" y="${yCenter.toFixed(1)}" dominant-baseline="central" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#27477A">${item.count.toLocaleString('id-ID')}</text>`;
+    svg += `<text x="${ml - 8}" y="${yCenter.toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="11" fill="#1D2939">${escHtml(shortName)}</text>`;
+    svg += `<path d="${d}" fill="#3B6694"/>`;
+    svg += `<text x="${(ml + w + 6).toFixed(1)}" y="${yCenter.toFixed(1)}" dominant-baseline="central" font-family="${fontFam}" font-size="11" font-weight="600" fill="#243B53">${item.count.toLocaleString('id-ID')}</text>`;
     svg += '</g>';
   });
   svg += '</svg>';
@@ -2691,16 +2552,16 @@ function renderOperatorTimelineChart() {
   }
 
   const pathD = catmullRomClampedPath(pts, mt, baseY);
-  svg += `<path d="${pathD}" fill="none" stroke="#2B6CB0" stroke-width="2.5" stroke-linecap="round"/>`;
+  svg += `<path d="${pathD}" fill="none" stroke="#3B6694" stroke-width="2.25" stroke-linecap="round"/>`;
 
   pts.forEach(p => {
     const px = p.x.toFixed(1), py = p.y.toFixed(1);
     const lblY = Math.max(mt - 6, p.y - 14).toFixed(1);
     svg += `<g><title>${escHtml(p.month)} ${escHtml(opTimelineYear)}: ${p.v.toLocaleString('id-ID')} operator</title>`;
-    svg += `<line x1="${px}" x2="${px}" y1="${(p.y - 3).toFixed(1)}" y2="${(p.y - 10).toFixed(1)}" stroke="#CBD5E1" stroke-width="1"/>`;
-    svg += `<circle cx="${px}" cy="${py}" r="3.5" fill="#2B6CB0" stroke="#FFFFFF" stroke-width="1.5"/>`;
-    svg += `<text x="${px}" y="${lblY}" text-anchor="middle" font-family="${fontFam}" font-size="12" font-weight="600" fill="#2B6CB0">${p.v.toLocaleString('id-ID')}</text>`;
-    svg += `<text x="${px}" y="${(baseY + 20).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="11" fill="#1E293B">${escHtml(p.month)} ${escHtml(opTimelineYear)}</text>`;
+    svg += `<line x1="${px}" x2="${px}" y1="${(p.y - 3).toFixed(1)}" y2="${(p.y - 10).toFixed(1)}" stroke="#D5DCE6" stroke-width="1"/>`;
+    svg += `<circle cx="${px}" cy="${py}" r="3.5" fill="#3B6694" stroke="#FFFFFF" stroke-width="1.5"/>`;
+    svg += `<text x="${px}" y="${lblY}" text-anchor="middle" font-family="${fontFam}" font-size="11.5" font-weight="600" fill="#243B53">${p.v.toLocaleString('id-ID')}</text>`;
+    svg += `<text x="${px}" y="${(baseY + 20).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="11" fill="#526071">${escHtml(p.month)} ${escHtml(opTimelineYear)}</text>`;
     svg += '</g>';
   });
   svg += '</svg>';
@@ -3566,7 +3427,7 @@ function renderManpowerRosterTable() {
 function onManpowerSearchInput(val) {
   window.manpowerRosterSearchQuery = val;
   window.manpowerRosterCurrentPage = 1;
-  renderManpowerRosterTable();
+  debounceUi('mpSearch', renderManpowerRosterTable, 140);
 }
 
 function onManpowerDeptFilterChange(val) {
@@ -3972,15 +3833,15 @@ function renderExecutiveSummary(data) {
         const internalWidth = item.total ? (item.internal / item.total) * totalWidth : 0;
         const mitraWidth = item.total ? (item.mitra / item.total) * totalWidth : 0;
         const share = (item.total / activeManpower.length) * 100;
-        return `<div class="grid grid-cols-[minmax(9rem,14rem)_1fr_auto] items-center gap-x-3 font-body-sm text-body-sm" title="${escHtml(item.name)}: ${formatCount(item.total)} personel">
+        return `<div class="ds-clickable-row grid grid-cols-[minmax(9rem,14rem)_1fr_auto] items-center gap-x-3 font-body-sm text-body-sm" role="button" tabindex="0" onclick="jumpToEmpMatrixDept(${JSON.stringify(item.name).replace(/"/g, '&quot;')})" title="Klik untuk melihat Matriks Kompetensi ${escHtml(item.name)} (${formatCount(item.total)} personel: ${formatCount(item.internal)} Internal, ${formatCount(item.mitra)} Mitra)">
           <span class="truncate font-medium text-on-surface" title="${escHtml(item.name)}">${escHtml(item.name)}</span>
-          <div class="h-5 overflow-hidden rounded bg-surface-container-high" role="progressbar" aria-label="${escHtml(item.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.toFixed(1)}">
-            <div class="flex h-full overflow-hidden rounded" style="width:${totalWidth.toFixed(1)}%">
+          <div class="h-4 overflow-hidden rounded-sm bg-surface-container" role="progressbar" aria-label="${escHtml(item.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.toFixed(1)}">
+            <div class="flex h-full overflow-hidden rounded-sm" style="width:${totalWidth.toFixed(1)}%">
               <div class="h-full shrink-0 bg-primary" style="width:${(internalWidth / totalWidth * 100 || 0).toFixed(1)}%"></div>
               <div class="h-full shrink-0 bg-secondary" style="width:${(mitraWidth / totalWidth * 100 || 0).toFixed(1)}%"></div>
             </div>
           </div>
-          <span class="w-16 text-right font-mono text-label-sm text-on-surface">${formatCount(item.total)}</span>
+          <span class="w-14 text-right font-mono text-label-sm font-medium text-on-surface">${formatCount(item.total)}</span>
         </div>`;
       }).join('');
     }
@@ -4004,12 +3865,12 @@ function renderExecutiveSummary(data) {
   if (safetyChart) {
     safetyChart.innerHTML = safetyRows.map(row => {
       const percent = row.target ? (row.done / row.target) * 100 : 0;
-      const color = percent >= 75 ? 'bg-on-tertiary-container' : (percent >= 50 ? 'bg-yellow-500' : (percent >= 35 ? 'bg-orange-500' : 'bg-error'));
-      const rateTextClass = percent >= 75 ? 'text-on-tertiary-container' : (percent >= 50 ? 'text-yellow-700' : (percent >= 35 ? 'text-orange-700' : 'text-error'));
-      return `<div class="grid grid-cols-[minmax(12rem,24rem)_1fr_auto] items-center gap-x-3 font-body-sm text-body-sm" title="${escHtml(row.title)}: ${formatCount(row.done)} selesai dari ${formatCount(row.target)} wajib">
+      const color = percent >= 75 ? 'bg-success' : (percent >= 50 ? 'bg-[#C2923E]' : (percent >= 35 ? 'bg-[#C57842]' : 'bg-error'));
+      const rateTextClass = percent >= 75 ? 'text-success' : (percent >= 50 ? 'text-warning' : (percent >= 35 ? 'text-[#A05A2C]' : 'text-error'));
+      return `<div class="ds-clickable-row grid grid-cols-[minmax(12rem,24rem)_1fr_auto] items-center gap-x-3 font-body-sm text-body-sm" role="button" tabindex="0" onclick="jumpToComplianceSearch(${JSON.stringify(row.title).replace(/"/g, '&quot;')})" title="Klik untuk melihat detail modul di Kepatuhan Pelatihan • ${escHtml(row.title)}: ${formatCount(row.done)} selesai dari ${formatCount(row.target)} wajib">
         <span class="leading-tight text-on-surface break-words" title="${escHtml(row.title)}">${escHtml(row.title)}</span>
-        <div class="h-2.5 overflow-hidden rounded-full bg-surface-container-high" role="progressbar" aria-label="${escHtml(row.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}">
-          <div class="h-full rounded-full ${color}" style="width:${Math.min(100, percent).toFixed(1)}%"></div>
+        <div class="h-2 overflow-hidden rounded-sm bg-surface-container" role="progressbar" aria-label="${escHtml(row.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}">
+          <div class="h-full rounded-sm ${color}" style="width:${Math.min(100, percent).toFixed(1)}%"></div>
         </div>
         <span class="w-12 text-right font-mono text-label-sm font-semibold ${rateTextClass}">${percent.toFixed(1)}%</span>
       </div>`;
@@ -4099,32 +3960,9 @@ function renderExecutiveSummary(data) {
   setText('summary-schedule-kpi', `${formatCount(validTrainingSchedule.length)} training`);
   setText('summary-schedule-kpi-detail', `${formatCount(upcomingTraining)} mulai hari ini atau berikutnya • sumber: Schedule`);
 
-  // KPI Anggaran untuk Ringkasan Eksekutif (diselaraskan dengan Panel Budget: sum hoCost + tahun dominan)
-  const budgetRows = Array.isArray(source.trainingBudget) ? source.trainingBudget : [];
-  let totalBudgetHo = 0;
-  const budgetYearCounts = {};
-  budgetRows.forEach(b => {
-    const raw = b.hoCost;
-    totalBudgetHo += typeof bersihkanRupiah === 'function' ? bersihkanRupiah(raw) : (Number(String(raw || 0).replace(/[^\d.-]/g, '')) || 0);
-    const y = String(b.year || '').trim();
-    if (/^\d{4}$/.test(y)) budgetYearCounts[y] = (budgetYearCounts[y] || 0) + 1;
-  });
-  const topBudgetYear = Object.entries(budgetYearCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
-  if (budgetRows.length) {
-    const budgetMiliar = totalBudgetHo / 1e9;
-    const budgetJuta = totalBudgetHo / 1e6;
-    const budgetText = budgetMiliar >= 1
-      ? `Rp${budgetMiliar.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} M`
-      : `Rp${budgetJuta.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} Jt`;
-    setText('summary-budget-kpi', budgetText);
-    setText('summary-budget-kpi-detail', `${formatCount(budgetRows.length)} program terencana${topBudgetYear ? ` • TA ${topBudgetYear}` : ''}`);
-  } else {
-    setText('summary-budget-kpi', '—');
-    setText('summary-budget-kpi-detail', 'Menunggu data anggaran.');
-  }
-
   // KPI Aktivitas Trainer untuk Ringkasan Eksekutif
   const trainerRows = Array.isArray(source.trainerActivity) ? source.trainerActivity : [];
+  const evalSummaryRows = Array.isArray(source.trainingEvaluation) ? source.trainingEvaluation : [];
   const trainerNames = new Set();
   let totalTrainerHours = 0;
   trainerRows.forEach(r => {
@@ -4138,9 +3976,20 @@ function renderExecutiveSummary(data) {
       : (Number(String(rawDur).replace(',', '.')) || 0);
     totalTrainerHours += dur > 0 ? dur : 0;
   });
+  let evalScoreSum = 0, evalScoreCount = 0;
+  evalSummaryRows.forEach(r => {
+    const sc = parseFloat(String(r.averageRating == null ? '' : r.averageRating).replace(',', '.'));
+    if (Number.isFinite(sc) && sc > 0 && sc <= 5) { evalScoreSum += sc; evalScoreCount++; }
+  });
+  const evalSuffix = evalScoreCount
+    ? ` • ★ ${(evalScoreSum / evalScoreCount).toFixed(2)} (${formatCount(evalSummaryRows.length)} eval)`
+    : '';
   if (trainerRows.length) {
     setText('summary-trainer-kpi', `${formatCount(trainerRows.length)} sesi`);
-    setText('summary-trainer-kpi-detail', `${formatCount(trainerNames.size)} trainer • ${totalTrainerHours > 0 ? `${thFmt(totalTrainerHours)} jam` : 'tercatat'}`);
+    setText('summary-trainer-kpi-detail', `${formatCount(trainerNames.size)} trainer • ${totalTrainerHours > 0 ? `${thFmt(totalTrainerHours)} jam` : 'tercatat'}${evalSuffix}`);
+  } else if (evalScoreCount) {
+    setText('summary-trainer-kpi', `★ ${(evalScoreSum / evalScoreCount).toFixed(2)}`);
+    setText('summary-trainer-kpi-detail', `${formatCount(evalSummaryRows.length)} evaluasi pelatihan`);
   } else {
     setText('summary-trainer-kpi', '—');
     setText('summary-trainer-kpi-detail', 'Menunggu data trainer.');
@@ -4354,9 +4203,9 @@ function renderTrainingMatrixTab(tab, data) {
   const searchInput = document.getElementById('training-matrix-search');
   if (!summary || !note || !badge || !thead || !tbody || !tfoot) return;
 
-  activeTrainingMatrixTab = ['safety', 'external', 'all'].includes(tab) ? tab : 'safety';
+  activeTrainingMatrixTab = ['safety', 'all'].includes(tab) ? tab : 'safety';
   const rateLegend = document.getElementById('training-matrix-rate-legend');
-  if (rateLegend) rateLegend.classList.toggle('hidden', activeTrainingMatrixTab === 'external');
+  if (rateLegend) rateLegend.classList.remove('hidden');
   document.querySelectorAll('[data-training-matrix-tab]').forEach(button => {
     const active = button.getAttribute('data-training-matrix-tab') === activeTrainingMatrixTab;
     button.setAttribute('aria-selected', String(active));
@@ -4368,166 +4217,78 @@ function renderTrainingMatrixTab(tab, data) {
   const summaryCard = (label, value, valueClass, cardClass, labelClass) =>
     `<div class="rounded p-space-sm ${cardClass || 'bg-surface-container-low'}"><div class="font-label-sm text-label-sm uppercase ${labelClass || 'text-on-surface-variant'}">${label}</div><div class="font-headline-md text-headline-md font-bold ${valueClass || 'text-on-surface'} mt-1">${value}</div></div>`;
   const completionRateClass = value => value >= 75
-    ? 'bg-green-100 text-green-800'
+    ? 'bg-[#ECF6F2] text-[#1E5643]'
     : value >= 50
-      ? 'bg-yellow-100 text-yellow-900'
+      ? 'bg-[#FBF5E8] text-[#6E4B15]'
       : value >= 35
-        ? 'bg-orange-100 text-orange-900'
-        : 'bg-red-100 text-red-800';
+        ? 'bg-[#FDF3EC] text-[#7C431C]'
+        : 'bg-[#FDF2F2] text-[#7D2D2D]';
   const completionRateBadge = value => value == null
     ? '—'
-    : `<span class="inline-flex min-w-[4rem] justify-center rounded px-2 py-1 font-semibold ${completionRateClass(value)}">${value.toFixed(1)}%</span>`;
-  const isExternalTab = activeTrainingMatrixTab === 'external';
-  const showExtra = !isExternalTab && Boolean(showComplianceExtraColumns);
-  const tmToggleWrap = document.getElementById('tm-extra-toggle-wrap');
-  if (tmToggleWrap) tmToggleWrap.classList.toggle('hidden', isExternalTab);
+    : `<span class="inline-flex min-w-[3.75rem] justify-center rounded px-2 py-0.5 font-semibold ${completionRateClass(value)}">${value.toFixed(1)}%</span>`;
+  const showExtra = Boolean(showComplianceExtraColumns);
   summary.className = `grid grid-cols-2 ${showExtra ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-4'} gap-space-sm mt-space-md`;
-  const headers = isExternalTab
-    ? ['No', 'Kode Training', 'Judul Training', 'Executor', 'Category', 'Peserta-Kursus Rencana', 'Baris Realisasi', 'Belum Selesai', '% Selesai']
-    : [
-        { label: 'No', cls: '' },
-        { label: 'Kode Training', cls: '' },
-        { label: 'Judul Training', cls: '' },
-        { label: 'Executor', cls: '' },
-        { label: 'Category', cls: '' },
-        { label: 'Total Wajib Ikut', cls: 'text-right' },
-        { label: 'Sudah Selesai', cls: 'text-right' },
-        { label: 'Belum Selesai', cls: 'text-right' },
-        { label: '% Selesai Wajib', cls: 'text-right', title: 'Persentase dihitung khusus dari kewajiban JCS: Sudah Selesai ÷ Total Wajib Ikut × 100%' },
-        ...(showExtra ? [
-          { label: 'Selesai Lainnya', cls: 'text-right bg-[#e0e7ff] text-[#312e81]', title: 'Sudah selesai mengikuti pelatihan di luar target wajib tab ini (Non-Mandatory atau di luar JCS jabatan/level)' },
-          { label: '% Lainnya', cls: 'text-right bg-[#e0e7ff] text-[#312e81]', title: 'Rumus: Selesai Lainnya ÷ (Total Wajib Ikut + Selesai Lainnya) × 100%' },
-          { label: 'Total Selesai', cls: 'text-right bg-[#ccfbf1] text-[#115e59]', title: 'Gabungan Sudah Selesai Wajib + Selesai Lainnya' },
-          { label: '% Total Selesai', cls: 'text-right bg-[#ccfbf1] text-[#115e59]', title: 'Rumus: Total Selesai ÷ (Total Wajib Ikut + Selesai Lainnya) × 100%' }
-        ] : [])
-      ];
-  thead.innerHTML = '<tr>' + headers.map((header, index) => {
-    if (typeof header === 'string') {
-      return `<th scope="col" class="py-2 px-3 ${index > 4 ? 'text-right' : ''}">${header}</th>`;
-    }
-    return `<th scope="col" class="py-2 px-3 ${header.cls}"${header.title ? ` title="${escHtml(header.title)}"` : ''}>${header.label}</th>`;
-  }).join('') + '</tr>';
+  const headers = [
+    { label: 'No', cls: '' },
+    { label: 'Kode Training', cls: '' },
+    { label: 'Judul Training', cls: '' },
+    { label: 'Executor', cls: '' },
+    { label: 'Category', cls: '' },
+    { label: 'Total Wajib Ikut', cls: 'text-right' },
+    { label: 'Sudah Selesai', cls: 'text-right' },
+    { label: 'Belum Selesai', cls: 'text-right' },
+    { label: '% Selesai Wajib', cls: 'text-right', title: 'Persentase dihitung khusus dari kewajiban JCS: Sudah Selesai ÷ Total Wajib Ikut × 100%' },
+    ...(showExtra ? [
+      { label: 'Selesai Lainnya', cls: 'text-right bg-[#EAEFF5] text-[#364D66]', title: 'Sudah selesai mengikuti pelatihan di luar target wajib tab ini (Non-Mandatory atau di luar JCS jabatan/level)' },
+      { label: '% Lainnya', cls: 'text-right bg-[#EAEFF5] text-[#364D66]', title: 'Rumus: Selesai Lainnya ÷ (Total Wajib Ikut + Selesai Lainnya) × 100%' },
+      { label: 'Total Selesai', cls: 'text-right bg-[#E6F2EE] text-[#235F4B]', title: 'Gabungan Sudah Selesai Wajib + Selesai Lainnya' },
+      { label: '% Total Selesai', cls: 'text-right bg-[#E6F2EE] text-[#235F4B]', title: 'Rumus: Total Selesai ÷ (Total Wajib Ikut + Selesai Lainnya) × 100%' }
+    ] : [])
+  ];
+  thead.innerHTML = '<tr>' + headers.map(header =>
+    `<th scope="col" class="py-2 px-3 ${header.cls}"${header.title ? ` title="${escHtml(header.title)}"` : ''}>${header.label}</th>`
+  ).join('') + '</tr>';
 
-  let rows = [];
-  let totals = { target: 0, done: 0, pending: 0, extraDone: 0, actualDone: 0 };
-  let summaryCards = [];
-  if (isExternalTab) {
-    const source = data || window.EXCEL_DATA || {};
-    const budget = (source.trainingBudget || []).filter(row => String(row.type || '').trim().toLowerCase() === 'external');
-    const realization = (source.trainingRealization || []).filter(row =>
-      /external|eksternal/i.test(String(row.competencyType || '')) && isTrainingRealizationDone(row)
+  const liveMatrix = window.TRAINING_MATRIX_LIVE_ROWS?.[activeTrainingMatrixTab];
+  let rows = liveMatrix
+    ? liveMatrix.rows.slice()
+    : (activeTrainingMatrixTab === 'safety' ? TRAINING_MATRIX_INTERNAL.filter(row => row.safety) : TRAINING_MATRIX_INTERNAL.slice())
+      .map(row => ({ ...row, target: null, done: null, pending: null, extraDone: 0, actualDone: 0, percent: null }));
+  rows = rows.map(row => ({ ...row, executor: 'Internal' }));
+  const totals = rows.reduce((sum, row) => ({
+    target: sum.target + (row.target || 0),
+    done: sum.done + (row.done || 0),
+    pending: sum.pending + (row.pending || 0),
+    extraDone: sum.extraDone + (row.extraDone || 0),
+    actualDone: sum.actualDone + (row.actualDone != null ? row.actualDone : ((row.done || 0) + (row.extraDone || 0)))
+  }), { target: 0, done: 0, pending: 0, extraDone: 0, actualDone: 0 });
+  const totalRates = calcComplianceRates(totals.target, totals.done, totals.extraDone, totals.actualDone);
+  const summaryCards = [
+    summaryCard('% Selesai Wajib', formatCompliancePct(totalRates.mandatoryPct)),
+    summaryCard('Sudah Selesai', formatCount(totals.done), 'text-on-tertiary-container'),
+    summaryCard('Belum Selesai', formatCount(totals.pending), 'text-error'),
+    summaryCard('Total Wajib Ikut', formatCount(totals.target)),
+    ...(showExtra ? [
+      summaryCard('Selesai Lainnya', `${formatCount(totals.extraDone)} <span class="text-xs font-semibold text-[#4B6584] ml-1">(${formatCompliancePct(totalRates.extraPct)})</span>`, 'text-[#364D66]', 'bg-[#F2F5F9] border border-[#D4DDE8]', 'text-[#4B6584]'),
+      summaryCard('Total Selesai Aktual', `${formatCount(totals.actualDone)} <span class="text-xs font-semibold text-[#2E7D62] ml-1">(${formatCompliancePct(totalRates.actualPct)})</span>`, 'text-[#235F4B]', 'bg-[#EEF6F3] border border-[#CBE3D8]', 'text-[#235F4B]')
+    ] : [])
+  ];
+  if (activeTrainingMatrixTab === 'safety') {
+    const additionalSafetyRows = TRAINING_MATRIX_INTERNAL.filter(row =>
+      !row.safety && /safety mandatory/i.test(row.category)
     );
-    const normalize = value => String(value || '').replace(/\u00a0/g, ' ').trim().toLowerCase().replace(/\s+/g, ' ');
-    const validId = value => {
-      const id = String(value || '').trim().toUpperCase();
-      return id && !['-', '0', 'N/A', 'NONE', 'TBA'].includes(id) ? id : '';
-    };
-    const groups = new Map();
-    const plannedParticipantIds = new Set();
-    budget.forEach(row => {
-      const code = String(row.code || '').trim() || '-';
-      const title = String(row.topicTitle || '').trim() || 'Judul belum tersedia';
-      const key = normalize(code) + '|' + normalize(title);
-      if (!groups.has(key)) groups.set(key, { code, title, categories: new Set(), targetIds: new Set(), matchedParticipantIds: new Set(), realizationRows: 0 });
-      const group = groups.get(key);
-      const category = String(row.category || '').trim();
-      if (category) group.categories.add(category);
-      const id = validId(row.employeeId);
-      if (id) {
-        group.targetIds.add(id);
-        plannedParticipantIds.add(id);
-      }
-    });
-
-    const groupsByTitle = new Map();
-    groups.forEach(group => {
-      const titleKey = normalize(group.title);
-      if (!groupsByTitle.has(titleKey)) groupsByTitle.set(titleKey, []);
-      groupsByTitle.get(titleKey).push(group);
-    });
-    let matchedRealizationRows = 0;
-    const matchedCourseGroups = new Set();
-    realization.forEach(row => {
-      const matches = groupsByTitle.get(normalize(row.competencyTrainingTopic)) || [];
-      if (matches.length !== 1) return;
-      const group = matches[0];
-      group.realizationRows++;
-      matchedRealizationRows++;
-      matchedCourseGroups.add(group);
-      const id = validId(row.employeeId);
-      if (id && group.targetIds.has(id)) group.matchedParticipantIds.add(id);
-    });
-    const matchedPlanParticipantIds = Array.from(matchedCourseGroups).reduce(
-      (sum, group) => sum + group.matchedParticipantIds.size,
-      0
-    );
-
-    rows = Array.from(groups.values()).sort((a, b) => a.title.localeCompare(b.title, 'id')).map((group, index) => ({
-      no: index + 1,
-      code: group.code,
-      title: group.title,
-      executor: 'External',
-      category: Array.from(group.categories).sort().join(' / ') || '-',
-      target: group.targetIds.size || null,
-      done: group.realizationRows || null,
-      pending: null,
-      percent: null
-    }));
-    totals.target = rows.reduce((sum, row) => sum + (row.target || 0), 0);
-    totals.done = rows.reduce((sum, row) => sum + (row.done || 0), 0);
-    const uniqueCourses = rows.length;
-    summaryCards = [
-      summaryCard('Kursus External', formatCount(uniqueCourses)),
-      summaryCard('Pendaftaran Peserta-Kursus', formatCount(totals.target)),
-      summaryCard('Baris Realisasi Cocok Judul', formatCount(totals.done), 'text-on-tertiary-container'),
-      summaryCard('Pending / Persentase', 'Tidak dihitung', 'text-on-surface-variant')
-    ];
-    const extScopeSuffix = getComplianceScopeSuffix();
-    note.textContent = `${budget.length.toLocaleString('id-ID')} baris Anggaran bertipe External dikelompokkan menjadi ${uniqueCourses.toLocaleString('id-ID')} kursus. ${formatCount(totals.target)} pendaftaran peserta-kursus dihitung unik per kursus dari ${formatCount(plannedParticipantIds.size)} ID unik lintas kursus. ${matchedRealizationRows.toLocaleString('id-ID')} baris realisasi cocok judul pada ${matchedCourseGroups.size.toLocaleString('id-ID')} kursus; ${matchedPlanParticipantIds.toLocaleString('id-ID')} ID cocok dengan peserta rencana. Realisasi dihitung sebagai baris, bukan peserta tervalidasi, sehingga pending dan persentase tidak dihitung.`
-      + (extScopeSuffix ? ` Catatan: filter (${extScopeSuffix.slice(3)}) hanya berlaku untuk tab Internal (Safety Mandatory & All).` : '');
-    badge.textContent = 'Sumber: Anggaran External';
+    note.textContent = liveMatrix
+      ? `Data live JCS × Manpower Internal × Training Realization: ${liveMatrix.mappedCount} dari ${rows.length} modul terpetakan ke kompetensi JCS Mandatory${liveMatrix.unmappedCount ? `; ${liveMatrix.unmappedCount} modul belum terpetakan ditampilkan "—" dan tidak masuk %` : ''}. Kolom "Selesai Lainnya" menampilkan realisasi selesai Non-Mandatory/di luar JCS secara terpisah (tanpa mengubah % Selesai wajib). Tab All juga memuat ${additionalSafetyRows.length} baris berkategori Safety Mandatory di luar daftar 18 modul ini.`
+      : 'Menunggu data live JCS, Manpower Internal, dan Training Realization.';
+    badge.textContent = 'Internal · 18 Safety Mandatory · Live';
   } else {
-    const liveMatrix = window.TRAINING_MATRIX_LIVE_ROWS?.[activeTrainingMatrixTab];
-    rows = liveMatrix
-      ? liveMatrix.rows.slice()
-      : (activeTrainingMatrixTab === 'safety' ? TRAINING_MATRIX_INTERNAL.filter(row => row.safety) : TRAINING_MATRIX_INTERNAL.slice())
-        .map(row => ({ ...row, target: null, done: null, pending: null, extraDone: 0, actualDone: 0, percent: null }));
-    rows = rows.map(row => ({ ...row, executor: 'Internal' }));
-    totals = rows.reduce((sum, row) => ({
-      target: sum.target + (row.target || 0),
-      done: sum.done + (row.done || 0),
-      pending: sum.pending + (row.pending || 0),
-      extraDone: sum.extraDone + (row.extraDone || 0),
-      actualDone: sum.actualDone + (row.actualDone != null ? row.actualDone : ((row.done || 0) + (row.extraDone || 0)))
-    }), { target: 0, done: 0, pending: 0, extraDone: 0, actualDone: 0 });
-    const totalRates = calcComplianceRates(totals.target, totals.done, totals.extraDone, totals.actualDone);
-    summaryCards = [
-      summaryCard('% Selesai Wajib', formatCompliancePct(totalRates.mandatoryPct)),
-      summaryCard('Sudah Selesai', formatCount(totals.done), 'text-on-tertiary-container'),
-      summaryCard('Belum Selesai', formatCount(totals.pending), 'text-error'),
-      summaryCard('Total Wajib Ikut', formatCount(totals.target)),
-      ...(showExtra ? [
-        summaryCard('Selesai Lainnya', `${formatCount(totals.extraDone)} <span class="text-sm font-semibold text-[#4338ca] ml-1">(${formatCompliancePct(totalRates.extraPct)})</span>`, 'text-[#3730a3]', 'bg-[#eef2ff] border border-[#c7d2fe]', 'text-[#312e81]'),
-        summaryCard('Total Selesai Aktual', `${formatCount(totals.actualDone)} <span class="text-sm font-semibold text-[#0f766e] ml-1">(${formatCompliancePct(totalRates.actualPct)})</span>`, 'text-[#115e59]', 'bg-[#f0fdfa] border border-[#99f6e4]', 'text-[#134e4a]')
-      ] : [])
-    ];
-    if (activeTrainingMatrixTab === 'safety') {
-      const additionalSafetyRows = TRAINING_MATRIX_INTERNAL.filter(row =>
-        !row.safety && /safety mandatory/i.test(row.category)
-      );
-      note.textContent = liveMatrix
-        ? `Data live JCS × Manpower Internal × Training Realization: ${liveMatrix.mappedCount} dari ${rows.length} modul terpetakan ke kompetensi JCS Mandatory${liveMatrix.unmappedCount ? `; ${liveMatrix.unmappedCount} modul belum terpetakan ditampilkan "—" dan tidak masuk %` : ''}. Kolom "Selesai Lainnya" menampilkan realisasi selesai Non-Mandatory/di luar JCS secara terpisah (tanpa mengubah % Selesai wajib). Tab All juga memuat ${additionalSafetyRows.length} baris berkategori Safety Mandatory di luar daftar 18 modul ini.`
-        : 'Menunggu data live JCS, Manpower Internal, dan Training Realization.';
-      badge.textContent = 'Internal · 18 Safety Mandatory · Live';
-    } else {
-      const extraJcsNote = window.JCS_EXTRA_TOPIC_COUNT > 0
-        ? ` Selain ${rows.length} modul ini, terdapat ${window.JCS_EXTRA_TOPIC_COUNT} topik JCS spesifik lain yang terpantau di Matriks Karyawan.`
-        : '';
-      note.textContent = liveMatrix
-        ? `Data live JCS × Manpower Internal × Training Realization: ${liveMatrix.mappedCount} dari ${rows.length} training terpetakan${liveMatrix.unmappedCount ? `; ${liveMatrix.unmappedCount} belum terpetakan ditampilkan "—" dan tidak masuk %` : ''}. Persentase = Sudah Selesai ÷ Total Wajib Ikut; kolom "Selesai Lainnya" menghitung peserta selesai di luar JCS jabatan/level.${extraJcsNote}`
-        : 'Menunggu data live JCS, Manpower Internal, dan Training Realization.';
-      badge.textContent = 'Internal · All Matrix · Live';
-    }
+    const extraJcsNote = window.JCS_EXTRA_TOPIC_COUNT > 0
+      ? ` Selain ${rows.length} modul ini, terdapat ${window.JCS_EXTRA_TOPIC_COUNT} topik JCS spesifik lain yang terpantau di Matriks Karyawan.`
+      : '';
+    note.textContent = liveMatrix
+      ? `Data live JCS × Manpower Internal × Training Realization: ${liveMatrix.mappedCount} dari ${rows.length} training terpetakan${liveMatrix.unmappedCount ? `; ${liveMatrix.unmappedCount} belum terpetakan ditampilkan "—" dan tidak masuk %` : ''}. Persentase = Sudah Selesai ÷ Total Wajib Ikut; kolom "Selesai Lainnya" menghitung peserta selesai di luar JCS jabatan/level.${extraJcsNote}`
+      : 'Menunggu data live JCS, Manpower Internal, dan Training Realization.';
+    badge.textContent = 'Internal · All Matrix · Live';
   }
 
   summary.innerHTML = summaryCards.join('');
@@ -4542,15 +4303,15 @@ function renderTrainingMatrixTab(tab, data) {
   trainingMatrixPage = Math.min(Math.max(1, trainingMatrixPage), totalPages);
   const startIndex = (trainingMatrixPage - 1) * TRAINING_MATRIX_PAGE_SIZE;
   const pageRows = filteredRows.slice(startIndex, startIndex + TRAINING_MATRIX_PAGE_SIZE);
-  const colSpanCount = isExternalTab ? 9 : (showExtra ? 13 : 9);
+  const colSpanCount = showExtra ? 13 : 9;
   tbody.innerHTML = pageRows.length
     ? pageRows.map(row => {
       const rowRates = calcComplianceRates(row.target, row.done, row.extraDone, row.actualDone);
       const extraCells = !showExtra ? '' : `
-        <td class="py-2 px-3 text-right font-mono bg-[#eef2ff] text-[#3730a3] tabular-nums" title="Selesai Non-Mandatory / Di Luar JCS">${formatCount(row.extraDone || 0)}</td>
-        <td class="py-2 px-3 text-right font-mono bg-[#eef2ff] text-[#3730a3] tabular-nums" title="% Lainnya = Selesai Lainnya ÷ (Total Wajib Ikut + Selesai Lainnya)">${formatCompliancePct(rowRates.extraPct)}</td>
-        <td class="py-2 px-3 text-right font-mono font-semibold bg-[#f0fdfa] text-[#115e59] tabular-nums" title="Total Selesai Aktual = Sudah Selesai + Selesai Lainnya">${formatCount(rowRates.actualDone)}</td>
-        <td class="py-2 px-3 text-right font-mono font-semibold bg-[#f0fdfa] text-[#115e59] tabular-nums" title="% Total Selesai = Total Selesai ÷ (Total Wajib Ikut + Selesai Lainnya)">${formatCompliancePct(rowRates.actualPct)}</td>`;
+        <td class="py-2 px-3 text-right font-mono bg-[#F4F7FA] text-[#364D66] tabular-nums" title="Selesai Non-Mandatory / Di Luar JCS">${formatCount(row.extraDone || 0)}</td>
+        <td class="py-2 px-3 text-right font-mono bg-[#F4F7FA] text-[#364D66] tabular-nums" title="% Lainnya = Selesai Lainnya ÷ (Total Wajib Ikut + Selesai Lainnya)">${formatCompliancePct(rowRates.extraPct)}</td>
+        <td class="py-2 px-3 text-right font-mono font-semibold bg-[#F0F7F4] text-[#235F4B] tabular-nums" title="Total Selesai Aktual = Sudah Selesai + Selesai Lainnya">${formatCount(rowRates.actualDone)}</td>
+        <td class="py-2 px-3 text-right font-mono font-semibold bg-[#F0F7F4] text-[#235F4B] tabular-nums" title="% Total Selesai = Total Selesai ÷ (Total Wajib Ikut + Selesai Lainnya)">${formatCompliancePct(rowRates.actualPct)}</td>`;
       return `<tr class="hover:bg-surface-container-low">
         <td class="py-2 px-3">${esc(row.no)}</td>
         <td class="py-2 px-3 whitespace-nowrap">${esc(row.code || '-')}</td>
@@ -4575,18 +4336,18 @@ function renderTrainingMatrixTab(tab, data) {
   }), { target: 0, done: 0, pending: 0, extraDone: 0, actualDone: 0 });
   const totalLabel = normalizedSearch
     ? `Subtotal hasil (${filteredRows.length} dari ${rows.length})`
-    : `Total (${rows.length} ${isExternalTab ? 'kursus' : 'training'})`;
+    : `Total (${rows.length} training)`;
   const footRates = calcComplianceRates(filteredTotals.target, filteredTotals.done, filteredTotals.extraDone, filteredTotals.actualDone);
   const footExtraCells = !showExtra ? '' : `
-    <td class="py-2 px-3 text-right font-mono bg-[#e0e7ff] text-[#312e81] tabular-nums">${formatCount(filteredTotals.extraDone)}</td>
-    <td class="py-2 px-3 text-right font-mono bg-[#e0e7ff] text-[#312e81] tabular-nums">${formatCompliancePct(footRates.extraPct)}</td>
-    <td class="py-2 px-3 text-right font-mono font-semibold bg-[#ccfbf1] text-[#115e59] tabular-nums">${formatCount(filteredTotals.actualDone)}</td>
-    <td class="py-2 px-3 text-right font-mono font-semibold bg-[#ccfbf1] text-[#115e59] tabular-nums">${formatCompliancePct(footRates.actualPct)}</td>`;
+    <td class="py-2 px-3 text-right font-mono bg-[#EAEFF5] text-[#364D66] tabular-nums">${formatCount(filteredTotals.extraDone)}</td>
+    <td class="py-2 px-3 text-right font-mono bg-[#EAEFF5] text-[#364D66] tabular-nums">${formatCompliancePct(footRates.extraPct)}</td>
+    <td class="py-2 px-3 text-right font-mono font-semibold bg-[#E6F2EE] text-[#235F4B] tabular-nums">${formatCount(filteredTotals.actualDone)}</td>
+    <td class="py-2 px-3 text-right font-mono font-semibold bg-[#E6F2EE] text-[#235F4B] tabular-nums">${formatCompliancePct(footRates.actualPct)}</td>`;
   tfoot.innerHTML = `<tr><td class="py-2 px-3" colspan="5">${totalLabel}</td>
     <td class="py-2 px-3 text-right">${formatCount(filteredTotals.target)}</td>
     <td class="py-2 px-3 text-right">${formatCount(filteredTotals.done)}</td>
-    <td class="py-2 px-3 text-right">${isExternalTab ? '—' : formatCount(filteredTotals.pending)}</td>
-    <td class="py-2 px-3 text-right">${isExternalTab ? '—' : completionRateBadge(footRates.mandatoryPct)}</td>
+    <td class="py-2 px-3 text-right">${formatCount(filteredTotals.pending)}</td>
+    <td class="py-2 px-3 text-right">${completionRateBadge(footRates.mandatoryPct)}</td>
     ${footExtraCells}</tr>`;
   applyComplianceExtraVisibility();
   const resultCount = document.getElementById('training-matrix-result-count');
@@ -4651,16 +4412,17 @@ function renderComplianceDeptScope(scope) {
       const p = has ? (s.done / s.total) * 100 : 0;
       const diff = (p - BASELINE).toFixed(1);
       const above = p >= BASELINE;
-      const barColor = !has ? 'bg-outline' : (p >= 80.0 ? 'bg-on-tertiary-container' : (p >= 60.0 ? 'bg-secondary' : 'bg-error'));
-      const diffClass = !has ? 'text-outline' : (above ? 'text-on-tertiary-container' : 'text-error');
+      const barColor = !has ? 'bg-outline' : (p >= 80.0 ? 'bg-success' : (p >= 60.0 ? 'bg-secondary' : 'bg-error'));
+      const diffClass = !has ? 'text-outline' : (above ? 'text-success' : 'text-error');
       const diffSign = above ? '(+' + diff + '%)' : '(' + diff + '%)';
-      return '<div class="flex flex-col gap-1">'
+      const safeDeptArg = JSON.stringify(d.shortName || d.name).replace(/"/g, '&quot;');
+      return '<div class="ds-clickable-row flex flex-col gap-1" role="button" tabindex="0" onclick="filterComplianceByDept(' + safeDeptArg + ')" title="Klik untuk memfilter Tabel Audit ke departemen ' + escHtml(d.shortName || d.name) + '">'
         + '<div class="flex items-center justify-between font-body-sm text-body-sm">'
         + '<span class="font-medium text-on-surface">' + (d.shortName || d.name) + '</span>'
         + '<span class="font-mono font-semibold text-on-surface">' + (has ? p.toFixed(1) + '%' : '—') + ' <span class="' + diffClass + ' text-label-sm">' + (has ? diffSign : 'Tanpa target') + '</span></span></div>'
-        + '<div class="w-full h-3 rounded bg-surface-container overflow-hidden relative">'
+        + '<div class="w-full h-2.5 rounded-sm bg-surface-container overflow-hidden relative">'
         + (has ? '<div class="absolute top-0 bottom-0 w-0.5 bg-outline z-10" style="left:' + BASELINE + '%" title="Baseline ' + BASELINE.toFixed(1) + '%"></div>' : '')
-        + '<div class="h-full ' + barColor + ' rounded transition-all duration-500" style="width: ' + Math.min(100, p) + '%;"></div></div></div>';
+        + '<div class="h-full ' + barColor + ' rounded-sm transition-all duration-300" style="width: ' + Math.min(100, p) + '%;"></div></div></div>';
     }).join('');
     bars.innerHTML = '<div class="flex flex-col gap-space-sm">' + group(DEPT_DEFINITIONS.slice(0, mid)) + '</div>'
       + '<div class="flex flex-col gap-space-sm">' + group(DEPT_DEFINITIONS.slice(mid)) + '</div>';
@@ -4682,23 +4444,24 @@ function renderComplianceDeptScope(scope) {
       tDone += s.done || 0; tTotal += s.total || 0; tExtra += extra;
       const statusType = !has ? 'unmapped' : (p >= 50.0 ? 'aman' : (p >= 40.0 ? 'moderat' : 'kritis'));
       const statusCell = !has
-        ? '<td class="py-2.5 px-space-md text-center text-slate-400 font-bold text-xs" title="Tidak ada target modul terpetakan">-</td>'
+        ? '<td class="py-2.5 px-space-md text-center text-outline font-medium text-xs" title="Tidak ada target modul terpetakan">-</td>'
         : (p >= 50.0
-          ? '<td class="py-2.5 px-space-md text-center bg-[#ecfdf5] text-[#15803d] font-bold text-xs" title="Tingkat Kepatuhan Tinggi (≥ 50.0%)">High</td>'
+          ? '<td class="py-2.5 px-space-md text-center bg-[#ECF6F2] text-[#1E5643] font-semibold text-xs" title="Tingkat Kepatuhan Tinggi (≥ 50.0%)">High</td>'
           : (p >= 40.0
-            ? '<td class="py-2.5 px-space-md text-center bg-[#fffbeb] text-[#b45309] font-bold text-xs" title="Tingkat Kepatuhan Sedang (40.0% – 49.9%)">Medium</td>'
-            : '<td class="py-2.5 px-space-md text-center bg-[#fff1f2] text-[#e11d48] font-bold text-xs" title="Tingkat Kepatuhan Rendah (< 40.0%)">Low</td>'));
-      const cell = (v, extraCls) => '<td class="py-2.5 px-space-md text-right font-mono font-medium ' + (extraCls || 'text-slate-800') + ' border-r border-slate-200">' + v + '</td>';
-      return '<tr class="compliance-row hover:bg-slate-50 transition-colors border-b border-slate-200" data-category="' + d.cat + '" data-dept="' + (d.shortName || d.name).toLowerCase() + '" data-status="' + statusType + '" data-done="' + (s.done || 0) + '" data-pending="' + pending + '" data-total="' + (s.total || 0) + '" data-extra="' + extra + '" data-actual="' + actualDone + '">'
-        + '<td class="py-2.5 px-space-md font-medium text-slate-800 border-r border-slate-200" title="Departemen: ' + d.name + '"><span class="dept-title">' + (d.shortName || d.name) + '</span></td>'
+            ? '<td class="py-2.5 px-space-md text-center bg-[#FBF5E8] text-[#6E4B15] font-semibold text-xs" title="Tingkat Kepatuhan Sedang (40.0% – 49.9%)">Medium</td>'
+            : '<td class="py-2.5 px-space-md text-center bg-[#FDF2F2] text-[#7D2D2D] font-semibold text-xs" title="Tingkat Kepatuhan Rendah (< 40.0%)">Low</td>'));
+      const cell = (v, extraCls) => '<td class="py-2.5 px-space-md text-right font-mono font-medium ' + (extraCls || 'text-on-surface') + ' border-r border-outline-variant">' + v + '</td>';
+      const safeDeptKey = JSON.stringify(d.key).replace(/"/g, '&quot;');
+      return '<tr class="compliance-row hover:bg-surface-container-low transition-colors border-b border-outline-variant" data-category="' + d.cat + '" data-dept="' + (d.shortName || d.name).toLowerCase() + '" data-status="' + statusType + '" data-done="' + (s.done || 0) + '" data-pending="' + pending + '" data-total="' + (s.total || 0) + '" data-extra="' + extra + '" data-actual="' + actualDone + '">'
+        + '<td class="py-2.5 px-space-md font-medium text-on-surface border-r border-outline-variant"><button type="button" class="ds-dept-link dept-title" onclick="jumpToEmpMatrixDept(' + safeDeptKey + ')" title="Buka Matriks Kompetensi departemen ' + escHtml(d.name) + '">' + (d.shortName || d.name) + '</button></td>'
         + cell(fmt(s.done))
         + cell(fmt(pending))
         + cell(fmt(s.total))
         + cell(formatCompliancePct(rowRates.mandatoryPct))
-        + extraCell(fmt(extra), 'bg-[#eef2ff] text-[#3730a3]')
-        + extraCell(formatCompliancePct(rowRates.extraPct), 'bg-[#eef2ff] text-[#3730a3]')
-        + extraCell(fmt(actualDone), 'bg-[#f0fdfa] text-[#115e59] font-semibold')
-        + extraCell(formatCompliancePct(rowRates.actualPct), 'bg-[#f0fdfa] text-[#115e59] font-semibold')
+        + extraCell(fmt(extra), 'bg-[#F4F7FA] text-[#364D66]')
+        + extraCell(formatCompliancePct(rowRates.extraPct), 'bg-[#F4F7FA] text-[#364D66]')
+        + extraCell(fmt(actualDone), 'bg-[#F0F7F4] text-[#235F4B] font-semibold')
+        + extraCell(formatCompliancePct(rowRates.actualPct), 'bg-[#F0F7F4] text-[#235F4B] font-semibold')
         + statusCell + '</tr>';
     }).join('');
     let sharedRow = '';
@@ -4709,17 +4472,17 @@ function renderComplianceDeptScope(scope) {
       tDone += shared.done; tTotal += shared.total; tExtra += shExtra;
       const sharedPct = shared.total > 0 ? (shared.done / shared.total) * 100 : 0;
       const sharedStatus = shared.total <= 0 ? 'unmapped' : (sharedPct >= 50.0 ? 'aman' : (sharedPct >= 40.0 ? 'moderat' : 'kritis'));
-      sharedRow = '<tr class="compliance-row hover:bg-slate-50 transition-colors border-b border-slate-200" data-category="support" data-dept="site shared & cross-divisional" data-status="' + sharedStatus + '" data-done="' + (shared.done || 0) + '" data-pending="' + (shared.pending || 0) + '" data-total="' + (shared.total || 0) + '" data-extra="' + shExtra + '" data-actual="' + shActual + '">'
-        + '<td class="py-2.5 px-space-md font-medium border-r border-slate-200"><span class="dept-title">Site Shared & Cross-Divisional Modules</span></td>'
-        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-slate-200">' + fmt(shared.done) + '</td>'
-        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-slate-200">' + fmt(shared.pending) + '</td>'
-        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-slate-200">' + fmt(shared.total) + '</td>'
-        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-slate-200">' + formatCompliancePct(shRates.mandatoryPct) + '</td>'
-        + extraCell(fmt(shExtra), 'bg-[#eef2ff] text-[#3730a3]')
-        + extraCell(formatCompliancePct(shRates.extraPct), 'bg-[#eef2ff] text-[#3730a3]')
-        + extraCell(fmt(shActual), 'bg-[#f0fdfa] text-[#115e59] font-semibold')
-        + extraCell(formatCompliancePct(shRates.actualPct), 'bg-[#f0fdfa] text-[#115e59] font-semibold')
-        + '<td class="py-2.5 px-space-md text-center bg-slate-100 text-slate-600 font-bold text-xs uppercase">Shared</td></tr>';
+      sharedRow = '<tr class="compliance-row hover:bg-surface-container-low transition-colors border-b border-outline-variant" data-category="support" data-dept="site shared & cross-divisional" data-status="' + sharedStatus + '" data-done="' + (shared.done || 0) + '" data-pending="' + (shared.pending || 0) + '" data-total="' + (shared.total || 0) + '" data-extra="' + shExtra + '" data-actual="' + shActual + '">'
+        + '<td class="py-2.5 px-space-md font-medium border-r border-outline-variant"><span class="dept-title">Site Shared & Cross-Divisional Modules</span></td>'
+        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-outline-variant">' + fmt(shared.done) + '</td>'
+        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-outline-variant">' + fmt(shared.pending) + '</td>'
+        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-outline-variant">' + fmt(shared.total) + '</td>'
+        + '<td class="py-2.5 px-space-md text-right font-mono font-medium border-r border-outline-variant">' + formatCompliancePct(shRates.mandatoryPct) + '</td>'
+        + extraCell(fmt(shExtra), 'bg-[#F4F7FA] text-[#364D66]')
+        + extraCell(formatCompliancePct(shRates.extraPct), 'bg-[#F4F7FA] text-[#364D66]')
+        + extraCell(fmt(shActual), 'bg-[#F0F7F4] text-[#235F4B] font-semibold')
+        + extraCell(formatCompliancePct(shRates.actualPct), 'bg-[#F0F7F4] text-[#235F4B] font-semibold')
+        + '<td class="py-2.5 px-space-md text-center bg-surface-container text-on-surface-variant font-semibold text-xs uppercase">Shared</td></tr>';
     }
     const empty = '<tr class="hidden" id="compliance-empty-state"><td class="py-8 px-space-md text-center bg-surface-container-low" colspan="' + (showComplianceExtraColumns ? 10 : 6) + '"><div class="flex flex-col items-center justify-center gap-2 py-4"><span class="material-symbols-outlined text-outline text-[36px]">search_off</span><span class="font-headline-sm text-headline-sm text-on-surface">Tidak ada data yang cocok</span><button class="mt-2 px-space-md py-1.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-secondary transition-colors" onclick="resetComplianceFilters()" type="button">Reset Semua Filter</button></div></td></tr>';
     tbody.innerHTML = rows + sharedRow + empty;
@@ -4745,16 +4508,10 @@ function renderCompletionTrend(tab) {
   if (!host) return;
   const $ = id => document.getElementById(id);
   const fmtN = v => Number(v || 0).toLocaleString('id-ID');
-  const label = tab === 'safety' ? 'Safety Mandatory' : (tab === 'all' ? 'All Internal Matrix' : 'External Training');
+  const label = tab === 'safety' ? 'Safety Mandatory' : 'All Internal Matrix';
   if ($('completion-trend-title')) $('completion-trend-title').textContent = `${label} Completion Trend (Cumulative %)`;
   const sub = $('completion-trend-sub'), note = $('completion-trend-note');
   const message = text => { host.innerHTML = `<p class="py-10 text-center font-body-sm text-body-sm text-on-surface-variant">${text}</p>`; };
-  if (tab === 'external') {
-    if (sub) sub.textContent = '-';
-    if (note) note.textContent = 'External: tren tidak dihitung karena realisasi belum dapat dipadankan ke peserta rencana.';
-    message('Tren kumulatif tidak tersedia untuk External Training.');
-    return;
-  }
   const src = window.TRAINING_MATRIX_TREND && window.TRAINING_MATRIX_TREND[tab];
   if (!src) { message('Menunggu data live...'); return; }
   if (!src.target || !src.events.length) {
@@ -4787,23 +4544,29 @@ function renderCompletionTrend(tab) {
   const monLabel = (p, i) => (i === 0 || p.date.getMonth() === 0) ? `${mon(p.date)} ${String(p.date.getFullYear()).slice(-2)}` : mon(p.date);
   const step = n > 26 ? 3 : (n > 14 ? 2 : 1);
   let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="${label} completion trend kumulatif per bulan" xmlns="http://www.w3.org/2000/svg">`;
+  svg += '<defs><linearGradient id="dsTrendArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3B6694" stop-opacity="0.14"/><stop offset="100%" stop-color="#3B6694" stop-opacity="0.01"/></linearGradient></defs>';
   for (let g = 0; g <= 100; g += 20) {
     const y = yAt(g).toFixed(1);
-    svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="#D9DEE6" stroke-width="1"/>`;
-    svg += `<text x="${ml - 8}" y="${y}" text-anchor="end" dominant-baseline="central" font-size="13" fill="#475569">${g}%</text>`;
+    svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="#E6EAF0" stroke-width="1"/>`;
+    svg += `<text x="${ml - 8}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="12" fill="#526071">${g}%</text>`;
   }
-  svg += `<line x1="${ml}" x2="${ml}" y1="${mt}" y2="${mt + ih}" stroke="#94A3B8" stroke-width="1"/>`;
-  svg += `<line x1="${ml}" x2="${W - mr}" y1="${mt + ih}" y2="${mt + ih}" stroke="#94A3B8" stroke-width="1"/>`;
-  svg += `<polyline fill="none" stroke="#2F6EB5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${shown.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.pct).toFixed(1)}`).join(' ')}"/>`;
+  svg += `<line x1="${ml}" x2="${ml}" y1="${mt}" y2="${mt + ih}" stroke="#CBD3DF" stroke-width="1"/>`;
+  svg += `<line x1="${ml}" x2="${W - mr}" y1="${mt + ih}" y2="${mt + ih}" stroke="#CBD3DF" stroke-width="1"/>`;
+  const polyPts = shown.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.pct).toFixed(1)}`).join(' ');
+  if (n > 1) {
+    svg += `<polygon fill="url(#dsTrendArea)" points="${xAt(0).toFixed(1)},${(mt + ih).toFixed(1)} ${polyPts} ${xAt(n - 1).toFixed(1)},${(mt + ih).toFixed(1)}"/>`;
+  }
+  svg += `<polyline fill="none" stroke="#3B6694" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${polyPts}"/>`;
   shown.forEach((p, i) => {
     const x = xAt(i).toFixed(1), y = yAt(p.pct).toFixed(1);
     const tip = `${p.date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}: ${p.pct.toFixed(1)}% (${fmtN(p.count)} dari ${fmtN(src.target)})`;
-    svg += `<circle cx="${x}" cy="${y}" r="5" fill="#2F6EB5" stroke="#fff" stroke-width="1.5"><title>${tip}</title></circle>`;
+    svg += `<g class="ds-svg-hit"><title>${tip}</title><circle cx="${x}" cy="${y}" r="4.5" fill="#3B6694" stroke="#FFFFFF" stroke-width="1.5"/>`;
     const showLabel = (i % step === 0) || i === n - 1;
     if (showLabel) {
-      svg += `<text x="${x}" y="${(yAt(p.pct) - 12).toFixed(1)}" text-anchor="middle" font-size="14" fill="#0F172A">${Math.round(p.pct)}%</text>`;
-      svg += `<text x="${x}" y="${mt + ih + 22}" text-anchor="middle" font-size="13" fill="#475569">${monLabel(p, i)}</text>`;
+      svg += `<text x="${x}" y="${(yAt(p.pct) - 12).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#1D2939">${Math.round(p.pct)}%</text>`;
+      svg += `<text x="${x}" y="${mt + ih + 22}" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="12" fill="#526071">${monLabel(p, i)}</text>`;
     }
+    svg += '</g>';
   });
   svg += '</svg>';
   host.innerHTML = svg;
@@ -4823,18 +4586,14 @@ function updateCompletionDonut(opts) {
   if (!title) return;
   title.textContent = opts.label + ' Completion';
   const sub = $('donut-completion-sub');
-  if (sub) sub.textContent = opts.isExternal
-    ? `${fmtN(opts.target)} pendaftaran peserta-kursus`
-    : `${fmtN(opts.done)} dari ${fmtN(opts.target)} target peserta`;
+  if (sub) sub.textContent = `${fmtN(opts.done)} dari ${fmtN(opts.target)} target peserta`;
   const circDone = $('donut-completion-done'), circPend = $('donut-completion-pend');
   const lblDone = $('donut-completion-lbl-done'), lblPend = $('donut-completion-lbl-pend'), lblNone = $('donut-completion-lbl-none');
   const valDone = $('donut-completion-done-val'), valPend = $('donut-completion-pend-val'), note = $('donut-completion-note');
-  const hasRate = !opts.isExternal && opts.target > 0;
+  const hasRate = opts.target > 0;
   if (valDone) valDone.textContent = hasRate ? `${fmtN(opts.done)} (${opts.rate.toFixed(1)}%)` : fmtN(opts.done);
   if (valPend) valPend.textContent = hasRate ? `${fmtN(opts.pending)} (${(100 - opts.rate).toFixed(1)}%)` : '—';
-  if (note) note.textContent = opts.isExternal
-    ? 'External: persentase tidak dihitung karena realisasi belum dapat dipadankan ke peserta rencana.'
-    : 'Mengikuti tab aktif Training Matrix.';
+  if (note) note.textContent = 'Mengikuti tab aktif Training Matrix.';
   if (!hasRate) {
     circDone.setAttribute('stroke-dasharray', `0 ${C}`);
     circPend.setAttribute('stroke-dasharray', `0 ${C}`);
@@ -4891,12 +4650,11 @@ function syncComplianceCardTimestamps() {
 }
 
 function syncComplianceAnalyticsToTrainingMatrix(tab, rows, totals) {
-  const isExternal = tab === 'external';
   const isSafety = tab === 'safety';
   const target = totals.target || 0;
   const done = totals.done || 0;
-  const pending = isExternal ? null : (totals.pending || 0);
-  const rate = !isExternal && target > 0 ? (done / target) * 100 : null;
+  const pending = totals.pending || 0;
+  const rate = target > 0 ? (done / target) * 100 : null;
   const formatCount = value => Number(value || 0).toLocaleString('id-ID');
   const rateText = rate == null ? '—' : `${rate.toFixed(1)}%`;
   const restText = rate == null ? '—' : `${(100 - rate).toFixed(1)}%`;
@@ -4904,27 +4662,23 @@ function syncComplianceAnalyticsToTrainingMatrix(tab, rows, totals) {
     const element = document.getElementById(id);
     if (element) element.textContent = value;
   };
-  const waSuffix = !isExternal ? getComplianceScopeSuffix() : '';
-  const tabLabel = isExternal ? 'External Training' : (isSafety ? 'Safety Mandatory' : 'All Internal Matrix');
-  setText('compliance-banner-desc', isExternal
-    ? `${rows.length.toLocaleString('id-ID')} kursus External • ${formatCount(target)} pendaftaran peserta-kursus • ${formatCount(done)} baris realisasi cocok judul; pending/% tidak dihitung`
-    : `${tabLabel}${waSuffix} • ${rateText} selesai • ${formatCount(done)} / ${formatCount(target)} peserta`);
-  setText('donut-safety-title', isExternal ? 'Status External Training' : `Status ${tabLabel}`);
-  setText('compliance-mandatory-sub', isExternal
-    ? `${formatCount(target)} pendaftaran peserta-kursus; ${formatCount(done)} baris realisasi cocok judul`
-    : `${formatCount(target)} target peserta${waSuffix}`);
+  const waSuffix = getComplianceScopeSuffix();
+  const tabLabel = isSafety ? 'Safety Mandatory' : 'All Internal Matrix';
+  setText('compliance-banner-desc', `${tabLabel}${waSuffix} • ${rateText} selesai • ${formatCount(done)} / ${formatCount(target)} peserta`);
+  setText('donut-safety-title', `Status ${tabLabel}`);
+  setText('compliance-mandatory-sub', `${formatCount(target)} target peserta${waSuffix}`);
   setText('donut-safety-rate', rateText);
-  setText('donut-safety-center-label', isExternal ? 'Tidak dihitung' : 'Selesai');
+  setText('donut-safety-center-label', 'Selesai');
   setText('donut-safety-done', formatCount(done));
-  setText('donut-safety-pend', pending == null ? '—' : formatCount(pending));
-  setText('donut-safety-done-pct', isExternal ? 'Baris cocok judul' : `${rateText} dari target`);
-  setText('donut-safety-pend-pct', isExternal ? 'Belum dapat dihitung' : `${restText} dari target`);
-  setText('donut-safety-done-label', isExternal ? 'Realisasi Tercatat' : 'Sudah Selesai');
-  setText('donut-safety-pend-label', isExternal ? 'Pending' : 'Belum Selesai');
-  setText('donut-safety-total-label', isExternal ? 'Total Kursus:' : 'Total Training:');
-  setText('donut-safety-module-count', isExternal ? `${rows.length.toLocaleString('id-ID')} Kursus External` : `${rows.length.toLocaleString('id-ID')} Training`);
+  setText('donut-safety-pend', formatCount(pending));
+  setText('donut-safety-done-pct', `${rateText} dari target`);
+  setText('donut-safety-pend-pct', `${restText} dari target`);
+  setText('donut-safety-done-label', 'Sudah Selesai');
+  setText('donut-safety-pend-label', 'Belum Selesai');
+  setText('donut-safety-total-label', 'Total Training:');
+  setText('donut-safety-module-count', `${rows.length.toLocaleString('id-ID')} Training`);
 
-  updateCompletionDonut({ isExternal, isSafety, label: tabLabel, done, target, pending, rate });
+  updateCompletionDonut({ isSafety, label: tabLabel, done, target, pending, rate });
   renderCompletionTrend(tab);
   syncComplianceCardTimestamps();
   const statusCircles = document.querySelectorAll('#panel-compliance .donut-safety svg circle');
@@ -4939,164 +4693,144 @@ function syncComplianceAnalyticsToTrainingMatrix(tab, rows, totals) {
   const departmentSource = document.getElementById('training-matrix-dept-source');
   const departmentBars = document.getElementById('training-matrix-dept-bars');
   const departmentNote = document.getElementById('training-matrix-dept-note');
-  const deptFilterWrap = document.getElementById('training-matrix-dept-filter-wrap');
   const deptHideCheckbox = document.getElementById('training-matrix-dept-hide-empty');
   const deptHideLabel = document.getElementById('training-matrix-dept-hide-label');
   if (departmentTitle) departmentTitle.textContent = `Pencapaian per Departemen — ${tabLabel}`;
-  if (departmentSource) departmentSource.textContent = isExternal ? 'External' : 'Live JCS';
-  if (deptFilterWrap) deptFilterWrap.classList.toggle('hidden', isExternal);
+  if (departmentSource) departmentSource.textContent = 'Live JCS';
   if (deptHideCheckbox) deptHideCheckbox.checked = Boolean(window.HIDE_EMPTY_DEPT_CHART);
-  if (isExternal) {
-    if (departmentSubtitle) departmentSubtitle.textContent = 'Persentase External belum dapat dihitung tanpa pemadanan peserta-kursus yang valid.';
-    if (departmentBars) {
-      departmentBars.innerHTML = '<p class="rounded bg-surface-container-low p-space-md font-body-sm text-body-sm text-on-surface-variant">Grafik belum tersedia untuk tab External. Data rencana dan realisasi belum dapat dipadankan sebagai pasangan peserta-kursus berdasarkan ID dan judul/kode training; angka penyelesaian per departemen tidak ditampilkan agar tidak menyesatkan.</p>';
-    }
-    if (departmentNote) departmentNote.textContent = 'Jumlah pendaftaran rencana tidak diperlakukan sebagai pencapaian atau tingkat penyelesaian.';
-  } else {
-    const departmentData = window.TRAINING_MATRIX_DEPARTMENT_STATS?.[tab];
-    const stats = departmentData?.stats;
-    const sharedTotal = stats?.sharedSiteStats?.total || 0;
-    const sharedDone = stats?.sharedSiteStats?.done || 0;
-    if (departmentSubtitle) {
-      departmentSubtitle.textContent = stats
-        ? `Live JCS × Manpower Internal${waSuffix} • ${departmentData.mappedCourseCount}/${departmentData.courseCount} training • ${departmentData.mappedTopicCount} topik JCS`
-        : 'Menunggu data JCS dan Manpower Internal.';
-    }
-    if (departmentNote) {
-      departmentNote.textContent = stats
-        ? `Sama dengan tabel di atas: dihitung untuk seluruh personel Internal ber-ID sesuai mode JCS aktif${sharedTotal ? ` (${formatCount(sharedDone)}/${formatCount(sharedTotal)} target berada di luar 16 departemen standar pada baris Site Shared di bawah)` : ''}.`
-        : 'Pencapaian departemen belum tersedia sebelum data live selesai dimuat.';
-    }
-    if (departmentBars) {
-      if (!stats) {
-        departmentBars.innerHTML = '<p class="py-8 text-center font-body-sm text-body-sm text-on-surface-variant">Menyiapkan data departemen...</p>';
+  const departmentData = window.TRAINING_MATRIX_DEPARTMENT_STATS?.[tab];
+  const stats = departmentData?.stats;
+  const sharedTotal = stats?.sharedSiteStats?.total || 0;
+  const sharedDone = stats?.sharedSiteStats?.done || 0;
+  if (departmentSubtitle) {
+    departmentSubtitle.textContent = stats
+      ? `Live JCS × Manpower Internal${waSuffix} • ${departmentData.mappedCourseCount}/${departmentData.courseCount} training • ${departmentData.mappedTopicCount} topik JCS`
+      : 'Menunggu data JCS dan Manpower Internal.';
+  }
+  if (departmentNote) {
+    departmentNote.textContent = stats
+      ? `Sama dengan tabel di atas: dihitung untuk seluruh personel Internal ber-ID sesuai mode JCS aktif${sharedTotal ? ` (${formatCount(sharedDone)}/${formatCount(sharedTotal)} target berada di luar 16 departemen standar pada baris Site Shared di bawah)` : ''}.`
+      : 'Pencapaian departemen belum tersedia sebelum data live selesai dimuat.';
+  }
+  if (departmentBars) {
+    if (!stats) {
+      departmentBars.innerHTML = '<p class="py-8 text-center font-body-sm text-body-sm text-on-surface-variant">Menyiapkan data departemen...</p>';
+    } else {
+      const wrapAxisLabel = name => {
+        const s = String(name || '').trim();
+        if (s.length <= 18) return [s];
+        const words = s.split(/\s+/);
+        let best = [s], bestDiff = Infinity;
+        for (let i = 1; i < words.length; i++) {
+          const a = words.slice(0, i).join(' ');
+          const b = words.slice(i).join(' ');
+          const diff = Math.max(a.length, b.length) * 10 + Math.abs(a.length - b.length);
+          if (diff < bestDiff) { bestDiff = diff; best = [a, b]; }
+        }
+        return best;
+      };
+      const sortedDepts = DEPT_DEFINITIONS.slice().sort((a, b) =>
+        (a.name || a.shortName).localeCompare(b.name || b.shortName, 'id-ID', { sensitivity: 'base' })
+      );
+      const allItems = sortedDepts.map(department => {
+        const value = stats.deptStats[department.key] || { total: 0, done: 0, mp: 0 };
+        const hasTarget = value.total > 0;
+        const percent = hasTarget ? (value.done / value.total) * 100 : 0;
+        const percentLabel = hasTarget ? `${percent.toFixed(1)}%` : '—';
+        const detail = hasTarget
+          ? `${formatCount(value.done)} selesai / ${formatCount(value.total)} target • ${formatCount(value.mp)} personel`
+          : `${formatCount(value.mp)} personel • tidak ada target modul terpetakan`;
+        const fullName = department.name || department.shortName;
+        const axisLines = wrapAxisLabel(fullName);
+        return { department, fullName, axisLines, hasTarget, percent, percentLabel, detail };
+      });
+
+      const emptyCount = allItems.filter(item => !item.hasTarget).length;
+      if (deptHideLabel) {
+        deptHideLabel.textContent = emptyCount > 0
+          ? `Sembunyikan tanpa target (${emptyCount})`
+          : 'Sembunyikan tanpa target';
+      }
+      const items = window.HIDE_EMPTY_DEPT_CHART ? allItems.filter(item => item.hasTarget) : allItems;
+      if (!items.length) {
+        departmentBars.innerHTML = '<p class="py-8 text-center font-body-sm text-body-sm text-on-surface-variant">Semua departemen belum memiliki target pada filter saat ini.</p>';
       } else {
-        const wrapAxisLabel = name => {
-          const s = String(name || '').trim();
-          if (s.length <= 18) return [s];
-          const words = s.split(/\s+/);
-          let best = [s], bestDiff = Infinity;
-          for (let i = 1; i < words.length; i++) {
-            const a = words.slice(0, i).join(' ');
-            const b = words.slice(i).join(' ');
-            const diff = Math.max(a.length, b.length) * 10 + Math.abs(a.length - b.length);
-            if (diff < bestDiff) { bestDiff = diff; best = [a, b]; }
+        const maxVal = Math.max(...items.map(item => (item.hasTarget ? item.percent : 0)), 0);
+        const yMax = maxVal > 80 ? 100 : 80;
+        const W = 1140, H = 408, ml = 94, mr = 24, mt = 22, mb = 128;
+        const iw = W - ml - mr, ih = H - mt - mb;
+        const baseY = mt + ih;
+        const yAt = pct => mt + (1 - Math.max(0, Math.min(yMax, pct)) / yMax) * ih;
+        const slotW = iw / Math.max(1, items.length);
+        const barW = Math.min(42, slotW * 0.62);
+        const fontFam = 'IBM Plex Sans, system-ui, sans-serif';
+
+        let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Grafik pencapaian per departemen (${esc(tabLabel)})" xmlns="http://www.w3.org/2000/svg">`;
+        for (let g = 0; g <= yMax; g += 20) {
+          const y = yAt(g).toFixed(1);
+          const isZero = g === 0;
+          svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="${isZero ? '#8C99AA' : '#E6EAF0'}" stroke-width="${isZero ? '1.1' : '1'}"/>`;
+          svg += `<text x="${ml - 10}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" fill="#526071">${g}.0%</text>`;
+        }
+        svg += `<text x="20" y="${(mt + ih / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 20 ${(mt + ih / 2).toFixed(1)})" font-family="${fontFam}" font-size="12" font-weight="500" fill="#526071">Completion %</text>`;
+
+        items.forEach((item, idx) => {
+          const cx = ml + idx * slotW + slotW / 2;
+          const x = cx - barW / 2;
+          const barH = item.hasTarget ? Math.max(0, (Math.min(yMax, item.percent) / yMax) * ih) : 0;
+          const y = baseY - barH;
+          const tip = `${item.fullName}: ${item.percentLabel} (${item.detail}) • Klik untuk filter tabel`;
+          const clickAttr = `onclick="filterComplianceByDept(${JSON.stringify(item.department.shortName || item.department.name).replace(/"/g, '&quot;')})"`;
+
+          svg += `<g class="ds-svg-hit" ${clickAttr}><title>${esc(tip)}</title>`;
+          if (item.hasTarget && barH > 0) {
+            const r = Math.min(2.5, barW / 2, barH);
+            const d = `M ${x.toFixed(1)},${(y + r).toFixed(1)} Q ${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)} L ${(x + barW - r).toFixed(1)},${y.toFixed(1)} Q ${(x + barW).toFixed(1)},${y.toFixed(1)} ${(x + barW).toFixed(1)},${(y + r).toFixed(1)} L ${(x + barW).toFixed(1)},${baseY.toFixed(1)} L ${x.toFixed(1)},${baseY.toFixed(1)} Z`;
+            svg += `<path d="${d}" fill="#3B6694"/>`;
+            if (barH >= 24) {
+              svg += `<text x="${cx.toFixed(1)}" y="${(y + 15).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#FFFFFF">${esc(item.percentLabel)}</text>`;
+            } else {
+              svg += `<text x="${cx.toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#1D2939">${esc(item.percentLabel)}</text>`;
+            }
+          } else {
+            svg += `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" fill="#D5DCE6"/>`;
+            svg += `<text x="${cx.toFixed(1)}" y="${(baseY - 8).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#7B8794">${esc(item.percentLabel)}</text>`;
           }
-          return best;
-        };
-        const sortedDepts = DEPT_DEFINITIONS.slice().sort((a, b) =>
-          (a.name || a.shortName).localeCompare(b.name || b.shortName, 'id-ID', { sensitivity: 'base' })
-        );
-        const allItems = sortedDepts.map(department => {
-          const value = stats.deptStats[department.key] || { total: 0, done: 0, mp: 0 };
-          const hasTarget = value.total > 0;
-          const percent = hasTarget ? (value.done / value.total) * 100 : 0;
-          const percentLabel = hasTarget ? `${percent.toFixed(1)}%` : '—';
-          const detail = hasTarget
-            ? `${formatCount(value.done)} selesai / ${formatCount(value.total)} target • ${formatCount(value.mp)} personel`
-            : `${formatCount(value.mp)} personel • tidak ada target modul terpetakan`;
-          const fullName = department.name || department.shortName;
-          const axisLines = wrapAxisLabel(fullName);
-          return { department, fullName, axisLines, hasTarget, percent, percentLabel, detail };
+          const lx = cx.toFixed(1), ly = (baseY + 12).toFixed(1);
+          if (item.axisLines.length === 1) {
+            svg += `<text x="${lx}" y="${ly}" text-anchor="end" transform="rotate(-35 ${lx} ${ly})" font-family="${fontFam}" font-size="11" fill="#1D2939">${esc(item.axisLines[0])}</text>`;
+          } else {
+            svg += `<text x="${lx}" y="${ly}" text-anchor="end" transform="rotate(-35 ${lx} ${ly})" font-family="${fontFam}" font-size="10.5" fill="#1D2939">`
+              + `<tspan x="${lx}" dy="-3">${esc(item.axisLines[0])}</tspan>`
+              + `<tspan x="${lx}" dy="12.5">${esc(item.axisLines[1])}</tspan>`
+              + `</text>`;
+          }
+          svg += '</g>';
         });
 
-        const emptyCount = allItems.filter(item => !item.hasTarget).length;
-        if (deptHideLabel) {
-          deptHideLabel.textContent = emptyCount > 0
-            ? `Sembunyikan tanpa target (${emptyCount})`
-            : 'Sembunyikan tanpa target';
-        }
-        const items = window.HIDE_EMPTY_DEPT_CHART ? allItems.filter(item => item.hasTarget) : allItems;
-        if (!items.length) {
-          departmentBars.innerHTML = '<p class="py-8 text-center font-body-sm text-body-sm text-on-surface-variant">Semua departemen belum memiliki target pada filter saat ini.</p>';
-        } else {
-          const maxVal = Math.max(...items.map(item => (item.hasTarget ? item.percent : 0)), 0);
-          const yMax = maxVal > 80 ? 100 : 80;
-          const W = 1140, H = 408, ml = 94, mr = 24, mt = 22, mb = 128;
-          const iw = W - ml - mr, ih = H - mt - mb;
-          const baseY = mt + ih;
-          const yAt = pct => mt + (1 - Math.max(0, Math.min(yMax, pct)) / yMax) * ih;
-          const slotW = iw / Math.max(1, items.length);
-          const barW = Math.min(42, slotW * 0.62);
-          const fontFam = 'IBM Plex Sans, system-ui, sans-serif';
-
-          let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Grafik pencapaian per departemen (${esc(tabLabel)})" xmlns="http://www.w3.org/2000/svg">`;
-          for (let g = 0; g <= yMax; g += 20) {
-            const y = yAt(g).toFixed(1);
-            const isZero = g === 0;
-            svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="${isZero ? '#475569' : '#D9DEE6'}" stroke-width="${isZero ? '1.25' : '1'}"/>`;
-            svg += `<text x="${ml - 10}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" fill="#334155">${g}.0%</text>`;
-          }
-          svg += `<text x="20" y="${(mt + ih / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 20 ${(mt + ih / 2).toFixed(1)})" font-family="${fontFam}" font-size="12" font-weight="500" fill="#334155">Completion %</text>`;
-
-          items.forEach((item, idx) => {
-            const cx = ml + idx * slotW + slotW / 2;
-            const x = cx - barW / 2;
-            const barH = item.hasTarget ? Math.max(0, (Math.min(yMax, item.percent) / yMax) * ih) : 0;
-            const y = baseY - barH;
-            const tip = `${item.fullName}: ${item.percentLabel} (${item.detail})`;
-
-            svg += `<g><title>${esc(tip)}</title>`;
-            if (item.hasTarget && barH > 0) {
-              const r = Math.min(3, barW / 2, barH);
-              const d = `M ${x.toFixed(1)},${(y + r).toFixed(1)} Q ${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)} L ${(x + barW - r).toFixed(1)},${y.toFixed(1)} Q ${(x + barW).toFixed(1)},${y.toFixed(1)} ${(x + barW).toFixed(1)},${(y + r).toFixed(1)} L ${(x + barW).toFixed(1)},${baseY.toFixed(1)} L ${x.toFixed(1)},${baseY.toFixed(1)} Z`;
-              svg += `<path d="${d}" fill="#27477A"/>`;
-              if (barH >= 24) {
-                svg += `<text x="${cx.toFixed(1)}" y="${(y + 15).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#FFFFFF">${esc(item.percentLabel)}</text>`;
-              } else {
-                svg += `<text x="${cx.toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#0F172A">${esc(item.percentLabel)}</text>`;
-              }
-            } else {
-              svg += `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" fill="#CBD5E1"/>`;
-              svg += `<text x="${cx.toFixed(1)}" y="${(baseY - 8).toFixed(1)}" text-anchor="middle" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#64748B">${esc(item.percentLabel)}</text>`;
-            }
-            const lx = cx.toFixed(1), ly = (baseY + 12).toFixed(1);
-            if (item.axisLines.length === 1) {
-              svg += `<text x="${lx}" y="${ly}" text-anchor="end" transform="rotate(-35 ${lx} ${ly})" font-family="${fontFam}" font-size="11" fill="#1E293B">${esc(item.axisLines[0])}</text>`;
-            } else {
-              svg += `<text x="${lx}" y="${ly}" text-anchor="end" transform="rotate(-35 ${lx} ${ly})" font-family="${fontFam}" font-size="10.5" fill="#1E293B">`
-                + `<tspan x="${lx}" dy="-3">${esc(item.axisLines[0])}</tspan>`
-                + `<tspan x="${lx}" dy="12.5">${esc(item.axisLines[1])}</tspan>`
-                + `</text>`;
-            }
-            svg += '</g>';
-          });
-
-          svg += `<text x="${(ml + iw / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-family="${fontFam}" font-size="11.5" font-weight="500" fill="#334155">Department</text>`;
-          svg += '</svg>';
-          departmentBars.innerHTML = svg;
-        }
+        svg += `<text x="${(ml + iw / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-family="${fontFam}" font-size="11.5" font-weight="500" fill="#526071">Department</text>`;
+        svg += '</svg>';
+        departmentBars.innerHTML = svg;
       }
     }
   }
 
   const departmentBenchmark = document.getElementById('compliance-department-benchmark');
   const departmentAudit = document.getElementById('compliance-audit-section');
-  const departmentState = document.getElementById('matrix-department-state');
-  if (isExternal) {
-    if (departmentBenchmark) departmentBenchmark.classList.add('hidden');
-    if (departmentAudit) departmentAudit.classList.add('hidden');
-    if (departmentState) {
-      departmentState.classList.remove('hidden');
-      departmentState.textContent = 'Grafik benchmark dan tabel audit kepatuhan per departemen tidak ditampilkan pada tab External Training karena data rencana (Anggaran External) dan realisasi belum dapat dipadankan sebagai pasangan peserta-kursus berdasarkan ID dan kode/judul training.';
-    }
-  } else {
-    const scopeStats = window.TRAINING_MATRIX_DEPARTMENT_STATS?.[tab]?.stats;
-    if (scopeStats) {
-      renderComplianceDeptScope({
-        tab,
-        deptStats: scopeStats.deptStats,
-        shared: scopeStats.sharedSiteStats || null,
-        label: tabLabel + waSuffix,
-        source: `Manpower Internal${waSuffix} × JCS × Realisasi Training (${tabLabel})`
-      });
-    } else if (window.COMPLIANCE_DEFAULT_SCOPE) {
-      renderComplianceDeptScope(window.COMPLIANCE_DEFAULT_SCOPE);
-    }
-    if (departmentBenchmark) departmentBenchmark.classList.remove('hidden');
-    if (departmentAudit) departmentAudit.classList.remove('hidden');
-    if (departmentState) departmentState.classList.add('hidden');
+  const scopeStats = window.TRAINING_MATRIX_DEPARTMENT_STATS?.[tab]?.stats;
+  if (scopeStats) {
+    renderComplianceDeptScope({
+      tab,
+      deptStats: scopeStats.deptStats,
+      shared: scopeStats.sharedSiteStats || null,
+      label: tabLabel + waSuffix,
+      source: `Manpower Internal${waSuffix} × JCS × Realisasi Training (${tabLabel})`
+    });
+  } else if (window.COMPLIANCE_DEFAULT_SCOPE) {
+    renderComplianceDeptScope(window.COMPLIANCE_DEFAULT_SCOPE);
   }
+  if (departmentBenchmark) departmentBenchmark.classList.remove('hidden');
+  if (departmentAudit) departmentAudit.classList.remove('hidden');
 }
 
 window.setHideEmptyDeptChart = checked => {
@@ -5124,7 +4858,7 @@ window.toggleComplianceExtraColumns = forceState => {
 window.setTrainingMatrixSearch = value => {
   trainingMatrixSearch = String(value || '');
   trainingMatrixPage = 1;
-  renderTrainingMatrixTab(activeTrainingMatrixTab, window.EXCEL_DATA || {});
+  debounceUi('tmSearch', () => renderTrainingMatrixTab(activeTrainingMatrixTab, window.EXCEL_DATA || {}), 140);
 };
 
 window.changeTrainingMatrixPage = direction => {
@@ -5147,7 +4881,7 @@ const trainerActivityGroupRegistry = { activity: [], realization: [], he: [] };
 // tidak mengubah perhitungan lain di dashboard.
 // =========================================================================
 const TRAINER_HOURS_PER_DAY = 8; // dipakai bila durasi di Competency List tertulis "n hari"
-const trainerHoursState = { mode: 'all', period: '' };
+const trainerHoursState = { mode: 'all', period: '', group: 'all' };
 const trainerHoursCache = { rows: null, comp: null, result: null };
 let trainerHoursView = [];
 const TH_MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -5155,7 +4889,7 @@ const TH_MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'S
 
 function thNorm(v) { return String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
 
-// Daftar trainer yang ditampilkan (nama dicocokkan tanpa memedulikan huruf besar/kecil, tanda baca, dan spasi ganda)
+// Daftar fallback sementara apabila sheet Lnd_Trainer_List belum termuat atau kosong dari server
 const TH_TRAINER_ROSTER = [
   { group: 'Learning & Development Leader & Other Trainers', id: 'PGP260073', name: 'Yeni Ikawati' },
   { group: 'Learning & Development Leader & Other Trainers', id: 'PGP260105', name: 'Arif Sudarmanto' },
@@ -5181,11 +4915,209 @@ const TH_TRAINER_ROSTER = [
 ];
 const TH_ROSTER_MAP = new Map(TH_TRAINER_ROSTER.map(t => [thNorm(t.name), t]));
 const TH_GROUP_ORDER = [
+  'Learning & Development Leader',
+  'Operation',
+  'Safety',
+  'Processing',
+  'Heavy Equipment',
+  'Mobile Maintenance',
   'Learning & Development Leader & Other Trainers',
   'Processing Instructor',
   'Mobile Maintenance Instructor',
   'Heavy Equipment Instructor'
 ];
+const TH_LND_GROUP_DEFAULTS = [
+  'Learning & Development Leader',
+  'Operation',
+  'Safety',
+  'Processing',
+  'Heavy Equipment',
+  'Mobile Maintenance'
+];
+const TH_ROSTER_INVALID = new Set(['', '-', '—', '–', '0', 'N/A', 'NA', 'NONE', 'NULL', 'TBA', 'TBD']);
+const lndTrainerRosterCache = { rawRef: null, rawLen: -1, result: null };
+
+function thCleanRosterText(v) {
+  const s = String(v == null ? '' : v).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  return TH_ROSTER_INVALID.has(s.toUpperCase()) ? '' : s;
+}
+
+function thCompactTrainerId(v) {
+  const s = thCleanRosterText(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Abaikan ID kosong / terlalu pendek / kode entitas non-ID tanpa angka (mis. baris tanpa ID_Employee seperti Harjoni)
+  if (!s || s.length < 3 || !/\d/.test(s)) return '';
+  return s;
+}
+
+function thCanonicalGroupKey(rawGroup) {
+  const k = thNorm(rawGroup);
+  if (!k) return '';
+  if (k.startsWith('learning development leader') || k.startsWith('l d leader') || k.startsWith('lnd leader')) return 'learning development leader';
+  if (k === 'processing instructor' || k === 'processing') return 'processing';
+  if (k === 'heavy equipment instructor' || k === 'heavy equipment' || k === 'he instructor') return 'heavy equipment';
+  if (k === 'mobile maintenance instructor' || k === 'mobile maintenance') return 'mobile maintenance';
+  return k;
+}
+
+function thMatchTrainerGroup(trainerObj, filterKey) {
+  if (!trainerObj || !filterKey) return false;
+  const fNorm = thCanonicalGroupKey(filterKey);
+  const gRaw = thNorm(trainerObj.group);
+  const gCanon = thCanonicalGroupKey(trainerObj.group);
+  return gRaw === thNorm(filterKey) || gCanon === fNorm;
+}
+
+function buildDynamicLndRoster(rawRows) {
+  const srcRows = Array.isArray(rawRows) ? rawRows : [];
+  const parsed = [];
+  const byName = new Map();
+  const byId = new Map();
+
+  srcRows.forEach(r => {
+    if (!r || typeof r !== 'object') return;
+    const name = thCleanRosterText(r.employeeName || r.Employee_Name || r['Employee Name'] || r.name || r.nama);
+    if (!name) return;
+    const nameKey = thNorm(name);
+    if (!nameKey) return;
+
+    const id = thCleanRosterText(r.employeeId || r.ID_Employee || r['ID Employee'] || r.id);
+    const idKey = thCompactTrainerId(id);
+    const positionTitle = thCleanRosterText(r.positionTitle || r.Position_Title || r['Position Title'] || r.position);
+    const lndTitle = thCleanRosterText(r.lndTitle || r['LnD Title'] || r.LnD_Title || r['L&D Title']);
+    const level = thCleanRosterText(r.level || r.Level);
+    const department = thCleanRosterText(r.department || r.Department);
+    const dateOfHire = thCleanRosterText(r.dateOfHire || r.Date_Of_Hire || r['Date Of Hire']);
+    const group = thCleanRosterText(r.trainer || r.Trainer || r.trainerCategory || r.group) || lndTitle || 'Learning & Development';
+    const groupKey = thCanonicalGroupKey(group);
+    const isHeInstructor = /heavy\s*equipment|mobile\s*maintenance/i.test(group + ' ' + lndTitle + ' ' + positionTitle);
+
+    if (byName.has(nameKey)) {
+      const ex = byName.get(nameKey);
+      if (!ex.id && id) { ex.id = id; ex.idKey = idKey; if (idKey && !byId.has(idKey)) byId.set(idKey, ex); }
+      if (!ex.positionTitle && positionTitle) ex.positionTitle = positionTitle;
+      if (!ex.lndTitle && lndTitle) ex.lndTitle = lndTitle;
+      if (!ex.level && level) ex.level = level;
+      if (!ex.department && department) ex.department = department;
+      if (!ex.dateOfHire && dateOfHire) ex.dateOfHire = dateOfHire;
+      return;
+    }
+
+    const entry = {
+      order: parsed.length,
+      id,
+      idKey,
+      name,
+      nameKey,
+      positionTitle,
+      lndTitle,
+      level,
+      department,
+      dateOfHire,
+      group,
+      groupKey,
+      isHeInstructor,
+      source: 'Lnd_Trainer_List'
+    };
+    parsed.push(entry);
+    byName.set(nameKey, entry);
+    if (idKey && !byId.has(idKey)) byId.set(idKey, entry);
+  });
+
+  const isLive = parsed.length > 0;
+  if (!isLive) {
+    TH_TRAINER_ROSTER.forEach((t, idx) => {
+      const name = thCleanRosterText(t.name);
+      const nameKey = thNorm(name);
+      if (!nameKey || byName.has(nameKey)) return;
+      const id = thCleanRosterText(t.id);
+      const idKey = thCompactTrainerId(id);
+      const group = thCleanRosterText(t.group) || 'Learning & Development';
+      const entry = {
+        order: idx,
+        id,
+        idKey,
+        name,
+        nameKey,
+        positionTitle: '',
+        lndTitle: group,
+        level: '',
+        department: 'Human Resources',
+        dateOfHire: '',
+        group,
+        groupKey: thCanonicalGroupKey(group),
+        isHeInstructor: /heavy\s*equipment|mobile\s*maintenance/i.test(group),
+        source: 'TH_TRAINER_ROSTER'
+      };
+      parsed.push(entry);
+      byName.set(nameKey, entry);
+      if (idKey && !byId.has(idKey)) byId.set(idKey, entry);
+    });
+  }
+
+  const orderNorm = TH_GROUP_ORDER.map(g => thNorm(g));
+  const groupRank = g => {
+    const k = thNorm(g);
+    const ck = thCanonicalGroupKey(g);
+    let idx = orderNorm.indexOf(k);
+    if (idx === -1) idx = orderNorm.indexOf(ck);
+    return idx === -1 ? orderNorm.length : idx;
+  };
+  const groupSet = new Map();
+  parsed.forEach(t => {
+    const gk = thNorm(t.group);
+    if (gk && !groupSet.has(gk)) groupSet.set(gk, t.group);
+  });
+  const groups = Array.from(groupSet.values()).sort((a, b) => groupRank(a) - groupRank(b) || a.localeCompare(b, 'id'));
+
+  return {
+    isLive,
+    sourceLabel: isLive ? 'Lnd_Trainer_List' : 'Fallback TH_TRAINER_ROSTER',
+    list: parsed,
+    byName,
+    byId,
+    groups,
+    groupOrder: groups
+  };
+}
+
+function getLndTrainerRoster(data) {
+  const src = data || (typeof window !== 'undefined' && window.EXCEL_DATA) || {};
+  const rawList = typeof getSheetData === 'function'
+    ? getSheetData(src, 'lndTrainerList', 'Lnd_Trainer_List', 'lnd_trainer_list')
+    : (Array.isArray(src.lndTrainerList) ? src.lndTrainerList : []);
+  const rawLen = Array.isArray(rawList) ? rawList.length : 0;
+
+  if (lndTrainerRosterCache.result && lndTrainerRosterCache.rawRef === rawList && lndTrainerRosterCache.rawLen === rawLen) {
+    return lndTrainerRosterCache.result;
+  }
+  const built = buildDynamicLndRoster(rawList);
+  lndTrainerRosterCache.rawRef = rawList;
+  lndTrainerRosterCache.rawLen = rawLen;
+  lndTrainerRosterCache.result = built;
+
+  // Sinkronkan TH_ROSTER_MAP dan reference global agar kompatibel dengan pemanggil lain
+  TH_ROSTER_MAP.clear();
+  built.byName.forEach((entry, k) => TH_ROSTER_MAP.set(k, entry));
+  if (typeof window !== 'undefined') window.ACTIVE_LND_ROSTER = built;
+  return built;
+}
+
+function lookupLndTrainer(nameOrKey, trainerId, data) {
+  const roster = getLndTrainerRoster(data);
+  const nKey = thNorm(nameOrKey);
+  if (nKey && roster.byName.has(nKey)) return roster.byName.get(nKey);
+  const tidKey = thCompactTrainerId(trainerId);
+  if (tidKey && roster.byId.has(tidKey)) return roster.byId.get(tidKey);
+  const nameAsId = thCompactTrainerId(nameOrKey);
+  if (nameAsId && roster.byId.has(nameAsId)) return roster.byId.get(nameAsId);
+  return null;
+}
+
+window.getLndTrainerRoster = getLndTrainerRoster;
+window.lookupLndTrainer = lookupLndTrainer;
+window.thMatchTrainerGroup = thMatchTrainerGroup;
+window.thCanonicalGroupKey = thCanonicalGroupKey;
+window.thCompactTrainerId = thCompactTrainerId;
 
 function thParseHours(raw) {
   if (raw == null) return null;
@@ -5314,6 +5246,7 @@ function thBuild(realizationRows, compRows) {
     if (statusKind === 'incomplete') { stats.incomplete++; return; }
 
     const trainer = cleanField(r.trainerName || r.instructorName || r.trainer || r.instructor);
+    const trainerId = cleanField(r.trainerId || r.instructorId || r.idTrainer || r.trainerEmployeeId);
     const code = cleanField(r.trainingCode).toUpperCase();
     const topic = cleanField(r.competencyTrainingTopic || r.trainingTopic || r.trainingName || r.topicTitle || r.trainingProgram);
     const empId = cleanField(r.employeeId).toUpperCase();
@@ -5353,6 +5286,7 @@ function thBuild(realizationRows, compRows) {
     rows.push({
       trainerKey: trainer ? thNorm(trainer) : '__missing__',
       trainer: trainer || 'Nama Trainer belum tersedia',
+      trainerId,
       iso,
       monthKey: iso ? iso.slice(0, 7) : '',
       weekKey: date ? thIso(thMonday(date)) : '',
@@ -5377,35 +5311,56 @@ function thBuild(realizationRows, compRows) {
 
 const TH_OTHER_GROUP = 'Trainer Lainnya';
 
-function thAggregate(rows) {
+function thAggregate(rows, data) {
+  const roster = getLndTrainerRoster(data);
   const trainers = new Map();
-  TH_TRAINER_ROSTER.forEach((t, order) => {
-    const key = thNorm(t.name);
-    trainers.set(key, { key, name: t.name, id: t.id, group: t.group, order, isOther: false, peserta: 0, jamPeserta: 0, sessions: new Map(), trainings: new Map() });
+  roster.list.forEach((t, order) => {
+    trainers.set(t.nameKey, {
+      key: t.nameKey,
+      name: t.name,
+      id: t.id,
+      group: t.group,
+      groupKey: t.groupKey,
+      positionTitle: t.positionTitle || '',
+      lndTitle: t.lndTitle || '',
+      order,
+      isOther: false,
+      peserta: 0,
+      jamPeserta: 0,
+      sessions: new Map(),
+      trainings: new Map()
+    });
   });
   let missingTrainerRows = 0;
   let otherTrainerCount = 0;
   rows.forEach(r => {
-    if (!r.trainerKey || r.trainerKey === '__missing__') {
+    if ((!r.trainerKey || r.trainerKey === '__missing__') && !r.trainerId) {
       missingTrainerRows++;
       return;
     }
-    let t = trainers.get(r.trainerKey);
+    const matchedRoster = lookupLndTrainer(r.trainerKey !== '__missing__' ? r.trainer : '', r.trainerId, data);
+    const resolvedKey = matchedRoster ? matchedRoster.nameKey : r.trainerKey;
+    if (!resolvedKey || resolvedKey === '__missing__') {
+      missingTrainerRows++;
+      return;
+    }
+    let t = trainers.get(resolvedKey);
     if (!t) {
       otherTrainerCount++;
       t = {
-        key: r.trainerKey,
+        key: resolvedKey,
         name: r.trainer,
-        id: 'Di luar roster resmi L&D',
+        id: 'Di luar Lnd_Trainer_List',
         group: TH_OTHER_GROUP,
-        order: TH_TRAINER_ROSTER.length + otherTrainerCount,
+        groupKey: thNorm(TH_OTHER_GROUP),
+        order: roster.list.length + otherTrainerCount,
         isOther: true,
         peserta: 0,
         jamPeserta: 0,
         sessions: new Map(),
         trainings: new Map()
       };
-      trainers.set(r.trainerKey, t);
+      trainers.set(resolvedKey, t);
     }
     t.peserta++;
     t.jamPeserta += r.hours;
@@ -5421,8 +5376,8 @@ function thAggregate(rows) {
     if (r.iso || !r.isUntitled) tr.sessions.add(sessionKey);
   });
   const groupRank = g => {
-    const idx = TH_GROUP_ORDER.indexOf(g);
-    return idx === -1 ? TH_GROUP_ORDER.length : idx;
+    const idx = roster.groupOrder.indexOf(g);
+    return idx === -1 ? roster.groupOrder.length : idx;
   };
   const all = Array.from(trainers.values()).map(t => {
     let jamMengajar = 0;
@@ -5434,7 +5389,7 @@ function thAggregate(rows) {
   const otherList = all.filter(t => t.isOther && t.peserta > 0)
     .sort((a, b) => b.jamPeserta - a.jamPeserta || b.peserta - a.peserta || a.name.localeCompare(b.name, 'id'));
   const list = rosterList.concat(otherList);
-  return { list, rosterList, otherList, missingTrainerRows, otherTrainerCount };
+  return { list, rosterList, otherList, missingTrainerRows, otherTrainerCount, roster };
 }
 
 function syncTrainerHoursToggleAllBtn() {
@@ -5497,9 +5452,35 @@ function renderTrainerHoursSection(data) {
   const filtered = state.mode === 'all'
     ? built.rows
     : built.rows.filter(r => (state.mode === 'month' ? r.monthKey : r.weekKey) === state.period);
-  const agg = thAggregate(filtered);
-  // Tabel utama menampilkan seluruh 4 kelompok roster resmi L&D dalam urutan baku
-  const rosterList = agg.rosterList;
+  const agg = thAggregate(filtered, source);
+  const rosterMeta = agg.roster;
+
+  // Sinkronkan filter kelompok Trainer L&D secara dinamis dari kolom Trainer (Kolom H) Lnd_Trainer_List
+  const groupSelect = document.getElementById('trainer-hours-group');
+  const dynamicGroups = rosterMeta.groups.length ? rosterMeta.groups : TH_LND_GROUP_DEFAULTS;
+  const validGroupVals = new Set(['all', ...dynamicGroups.map(g => 'cat:' + thCanonicalGroupKey(g))]);
+  if (!validGroupVals.has(state.group)) state.group = 'all';
+  if (groupSelect) {
+    groupSelect.innerHTML = '<option value="all">Semua Trainer L&amp;D</option>'
+      + dynamicGroups.map(g => {
+        const val = 'cat:' + thCanonicalGroupKey(g);
+        return `<option value="${escHtml(val)}"${state.group === val ? ' selected' : ''}>${escHtml(g)}</option>`;
+      }).join('');
+    groupSelect.value = state.group;
+  }
+
+  const thSubEl = document.getElementById('trainer-hours-subtitle');
+  if (thSubEl) {
+    thSubEl.textContent = rosterMeta.isLive
+      ? `Sumber roster dinamis: Lnd_Trainer_List (${thFmt(rosterMeta.list.length)} trainer dalam ${thFmt(rosterMeta.groups.length)} kelompok); Trainer Non-L&D ditampilkan pada tabel terpisah di bawah.`
+      : `Sumber roster fallback (Lnd_Trainer_List belum termuat · ${thFmt(rosterMeta.list.length)} trainer); Trainer Non-L&D ditampilkan pada tabel terpisah di bawah.`;
+  }
+
+  // Tabel utama menampilkan seluruh kelompok resmi dari Lnd_Trainer_List (atau sesuai filter kategori Kolom H)
+  const activeCatKey = state.group && state.group.startsWith('cat:') ? state.group.slice(4) : '';
+  const rosterList = activeCatKey
+    ? agg.rosterList.filter(t => thMatchTrainerGroup(t, activeCatKey))
+    : agg.rosterList;
   const otherAll = agg.otherList;
   const namedRows = filtered.filter(r => r.trainerKey && r.trainerKey !== '__missing__');
   trainerHoursView = rosterList;
@@ -5519,12 +5500,34 @@ function renderTrainerHoursSection(data) {
   const kpi = document.getElementById('trainer-hours-kpi');
   if (kpi) {
     const tile = (label, value, sub) => `<div class="rounded bg-surface-container-low p-space-sm"><span class="font-label-sm text-label-sm text-on-surface-variant">${label}</span><p class="font-headline-sm text-headline-sm font-semibold text-on-surface mt-1 tabular-nums">${value}</p>${sub ? `<span class="block font-mono text-[11px] text-on-surface-variant mt-0.5">${sub}</span>` : ''}</div>`;
-    const subFor = extra => otherAll.length ? `+ ${thFmt(extra)} di Trainer Lainnya` : '4 Kelompok Resmi L&amp;D';
+    const subFor = extra => otherAll.length ? `+ ${thFmt(extra)} di Non-L&amp;D / Lainnya` : `${escHtml(rosterMeta.sourceLabel)} (${thFmt(rosterMeta.groups.length)} kelompok)`;
     kpi.innerHTML = tile('Jam Peserta', thFmt(totalJamPeserta), subFor(oAllJamPeserta))
       + tile('Peserta', thFmt(totalPeserta), subFor(oAllPeserta))
       + tile('Sesi', thFmt(totalSesi), subFor(oAllSesi))
       + tile('Jam Mengajar', thFmt(totalJamMengajar), subFor(oAllJamMengajar));
   }
+
+  const linkIndex = getTrainerEvaluationLinkIndex(source);
+  const sumTrainerMatchedEval = t => {
+    let sum = 0, count = 0, sessions = 0;
+    const seenSess = new Set();
+    t.trainings.forEach(tr => {
+      if (!tr || tr.isUntitled) return;
+      tr.sessions.forEach(sessStr => {
+        const iso = String(sessStr || '').split('|')[0];
+        if (!iso || iso === 'nodate') return;
+        const key = teSessionKey(iso, tr.label, t.name);
+        if (!key || seenSess.has(key)) return;
+        seenSess.add(key);
+        const ev = linkIndex.evalBySession.get(key);
+        if (ev) { sum += ev.sumRating; count += ev.count; sessions++; }
+      });
+    });
+    return count ? { count, avg: sum / count, sessions } : null;
+  };
+  const renderTrainerEvalPill = (trainerName, stats) => stats
+    ? `<button type="button" data-eval-date="${escHtml(state.mode === 'month' ? state.period : '')}" data-eval-module="" data-eval-trainer="${escHtml(trainerName)}" onclick="openEvaluationFromButton(this)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer transition-colors" title="Lihat ${stats.count.toLocaleString('id-ID')} evaluasi terhubung (${stats.sessions} sesi)">★ ${stats.avg.toFixed(2)} (${stats.count.toLocaleString('id-ID')})</button>`
+    : '';
 
   const body = document.getElementById('trainer-hours-tbody');
   if (body) {
@@ -5537,20 +5540,24 @@ function renderTrainerHoursSection(data) {
         lastGroup = t.group;
       }
       const moduleCount = Array.from(t.trainings.values()).filter(tr => !tr.isUntitled).length;
+      const evalStats = sumTrainerMatchedEval(t);
       return header + `<tr class="hover:bg-surface-container-low/60 transition-colors${t.peserta ? '' : ' text-on-surface-variant'}">
-        <td class="py-2.5 px-3"><button type="button" class="flex items-center gap-2 text-left font-medium ${t.peserta ? 'text-on-surface' : 'text-on-surface-variant'} hover:text-primary transition-colors cursor-pointer" aria-expanded="false" data-th-toggle="${i}" onclick="toggleTrainerHoursDetail(${i})"><span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant" data-th-chevron>+</span><span title="${escHtml(t.id)}">${escHtml(t.name)}</span><span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] font-normal text-on-surface-variant">${thFmt(moduleCount)} topik</span></button></td>
+        <td class="py-2.5 px-3"><div class="flex flex-wrap items-center gap-1.5"><button type="button" class="flex items-center gap-2 text-left font-medium ${t.peserta ? 'text-on-surface' : 'text-on-surface-variant'} hover:text-primary transition-colors cursor-pointer" aria-expanded="false" data-th-toggle="${i}" onclick="toggleTrainerHoursDetail(${i})"><span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant" data-th-chevron>+</span><span title="${escHtml(t.id)}">${escHtml(t.name)}</span><span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] font-normal text-on-surface-variant">${thFmt(moduleCount)} topik</span></button>${renderTrainerEvalPill(t.name, evalStats)}</div></td>
         <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.peserta)}</td>
         <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.sesi)}</td>
         <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.jamMengajar)}</td>
         <td class="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">${thFmt(t.jamPeserta)}</td>
       </tr>
-      <tr class="hidden bg-surface-container-low/50" id="trainer-hours-detail-${i}"><td colspan="5" class="px-4 py-3">${t.peserta ? thDetailMarkup(t) : '<span class="text-on-surface-variant">Belum ada training pada periode ini.</span>'}</td></tr>`;
+      <tr class="hidden bg-surface-container-low/50" id="trainer-hours-detail-${i}"><td colspan="5" class="px-4 py-3">${t.peserta ? thDetailMarkup(t, linkIndex) : '<span class="text-on-surface-variant">Belum ada training pada periode ini.</span>'}</td></tr>`;
     }).join('');
   }
   syncTrainerHoursToggleAllBtn();
   const foot = document.getElementById('trainer-hours-tfoot');
   if (foot) {
-    foot.innerHTML = !rosterList.length ? '' : `<tr><td class="py-2.5 px-3">Total (4 Kelompok Resmi L&amp;D)</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalPeserta)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalSesi)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamMengajar)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamPeserta)}</td></tr>`;
+    const totalLbl = activeCatKey
+      ? `Total (${escHtml(dynamicGroups.find(g => thCanonicalGroupKey(g) === activeCatKey) || 'Kelompok Terpilih')})`
+      : `Total Trainer L&amp;D (${escHtml(rosterMeta.sourceLabel)})`;
+    foot.innerHTML = !rosterList.length ? '' : `<tr><td class="py-2.5 px-3">${totalLbl}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalPeserta)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalSesi)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamMengajar)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamPeserta)}</td></tr>`;
   }
 
   // Tabel terpisah khusus Trainer Lainnya (tanpa header kelompok, datar & bisa dicari)
@@ -5571,24 +5578,25 @@ function renderTrainerHoursSection(data) {
   const otherSubEl = document.getElementById('trainer-hours-other-subtitle');
   if (otherSubEl) {
     otherSubEl.textContent = !otherAll.length
-      ? 'Tidak ada trainer di luar 4 kelompok roster resmi L&D pada periode ini.'
+      ? `Tidak ada trainer di luar ${rosterMeta.sourceLabel} pada periode ini.`
       : (oq
-        ? `Menampilkan ${thFmt(otherList.length)} dari ${thFmt(otherAll.length)} trainer lainnya • ${thFmt(oPeserta)} peserta • ${thFmt(oJamPeserta)} jam peserta.`
-        : `${thFmt(otherAll.length)} trainer di luar 4 kelompok roster resmi L&D • ${thFmt(oAllPeserta)} peserta • ${thFmt(oAllJamPeserta)} jam peserta.`);
+        ? `Menampilkan ${thFmt(otherList.length)} dari ${thFmt(otherAll.length)} trainer Non-L&D • ${thFmt(oPeserta)} peserta • ${thFmt(oJamPeserta)} jam peserta.`
+        : `${thFmt(otherAll.length)} trainer di luar ${rosterMeta.sourceLabel} • ${thFmt(oAllPeserta)} peserta • ${thFmt(oAllJamPeserta)} jam peserta.`);
   }
   const otherBody = document.getElementById('trainer-hours-other-tbody');
   if (otherBody) {
     otherBody.innerHTML = otherList.length
       ? otherList.map((t, i) => {
         const moduleCount = Array.from(t.trainings.values()).filter(tr => !tr.isUntitled).length;
+        const evalStats = sumTrainerMatchedEval(t);
         return `<tr class="hover:bg-surface-container-low/60 transition-colors">
-          <td class="py-2.5 px-3"><button type="button" class="flex items-center gap-2 text-left font-medium text-on-surface hover:text-primary transition-colors cursor-pointer" aria-expanded="false" data-th-other-toggle="${i}" onclick="toggleTrainerHoursOtherDetail(${i})"><span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant" data-th-other-chevron>+</span><span>${escHtml(t.name)}</span><span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] font-normal text-on-surface-variant">${thFmt(moduleCount)} topik</span></button></td>
+          <td class="py-2.5 px-3"><div class="flex flex-wrap items-center gap-1.5"><button type="button" class="flex items-center gap-2 text-left font-medium text-on-surface hover:text-primary transition-colors cursor-pointer" aria-expanded="false" data-th-other-toggle="${i}" onclick="toggleTrainerHoursOtherDetail(${i})"><span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant" data-th-other-chevron>+</span><span>${escHtml(t.name)}</span><span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] font-normal text-on-surface-variant">${thFmt(moduleCount)} topik</span></button>${renderTrainerEvalPill(t.name, evalStats)}</div></td>
           <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.peserta)}</td>
           <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.sesi)}</td>
           <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.jamMengajar)}</td>
           <td class="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">${thFmt(t.jamPeserta)}</td>
         </tr>
-        <tr class="hidden bg-surface-container-low/50" id="trainer-hours-other-detail-${i}"><td colspan="5" class="px-4 py-3">${thDetailMarkup(t)}</td></tr>`;
+        <tr class="hidden bg-surface-container-low/50" id="trainer-hours-other-detail-${i}"><td colspan="5" class="px-4 py-3">${thDetailMarkup(t, linkIndex)}</td></tr>`;
       }).join('')
       : `<tr><td class="py-4 px-3 text-center text-on-surface-variant" colspan="5">${oq ? 'Tidak ada nama trainer lainnya yang cocok dengan pencarian.' : 'Belum ada Trainer Lainnya pada periode ini.'}</td></tr>`;
   }
@@ -5620,17 +5628,33 @@ function renderTrainerHoursSection(data) {
   if (note) { note.textContent = noteText; note.title = noteTitle; note.classList.toggle('hidden', !noteText); }
 }
 
-function thDetailMarkup(t) {
+function thDetailMarkup(t, linkIndex) {
   const items = Array.from(t.trainings.values()).sort((a, b) =>
     (a.isUntitled ? 1 : 0) - (b.isUntitled ? 1 : 0) || b.jamPeserta - a.jamPeserta || b.peserta - a.peserta || a.label.localeCompare(b.label, 'id')
   );
   return `<div class="rounded-md border border-surface-container bg-surface-container-lowest overflow-hidden"><table class="w-full text-left font-body-sm text-body-sm"><thead class="bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm uppercase border-b border-surface-container"><tr><th class="py-2 px-3">Training</th><th class="py-2 px-3 text-right w-20">Sesi</th><th class="py-2 px-3 text-right w-24">Peserta</th><th class="py-2 px-3 text-right w-28">Jam/Peserta</th><th class="py-2 px-3 text-right w-28">Jam Peserta</th></tr></thead><tbody class="divide-y divide-surface-container/70">`
     + items.map(x => {
+      let evalBadge = '';
+      if (linkIndex && !x.isUntitled && x.sessions && x.sessions.size) {
+        let eSum = 0, eCnt = 0;
+        const seenEv = new Set();
+        x.sessions.forEach(sessStr => {
+          const iso = String(sessStr || '').split('|')[0];
+          const k = teSessionKey(iso, x.label, t.name);
+          if (!k || seenEv.has(k)) return;
+          seenEv.add(k);
+          const ev = linkIndex.evalBySession.get(k);
+          if (ev) { eSum += ev.sumRating; eCnt += ev.count; }
+        });
+        if (eCnt > 0) {
+          evalBadge = ` <button type="button" data-eval-date="" data-eval-module="${escHtml(x.label)}" data-eval-trainer="${escHtml(t.name)}" onclick="openEvaluationFromButton(this)" class="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer transition-colors" title="Lihat ${eCnt.toLocaleString('id-ID')} evaluasi terhubung untuk topik ini">★ ${(eSum / eCnt).toFixed(2)} (${eCnt.toLocaleString('id-ID')})</button>`;
+        }
+      }
       const titleCell = x.isUntitled
         ? `<span class="italic text-on-surface-variant">${escHtml(x.label)}</span> <span class="ml-1.5 inline-block rounded bg-surface-container px-1.5 py-0.5 font-label-sm text-[11px] text-on-surface-variant">Topik kosong di sumber</span>`
         : (!x.hours
-          ? `<span>${escHtml(x.label)}</span> <span class="ml-1.5 inline-block rounded bg-secondary-fixed px-1.5 py-0.5 font-label-sm text-[11px] text-on-secondary-fixed">Belum ada durasi</span>`
-          : escHtml(x.label));
+          ? `<span>${escHtml(x.label)}</span> <span class="ml-1.5 inline-block rounded bg-secondary-fixed px-1.5 py-0.5 font-label-sm text-[11px] text-on-secondary-fixed">Belum ada durasi</span>${evalBadge}`
+          : `${escHtml(x.label)}${evalBadge}`);
       const sesiCell = x.sessions.size ? thFmt(x.sessions.size) : '—';
       return `<tr class="${x.isUntitled ? 'bg-surface-container-low/40 text-on-surface-variant' : 'hover:bg-surface-container-low/50'}"><td class="py-2 px-3">${titleCell}</td><td class="py-2 px-3 text-right font-mono tabular-nums">${sesiCell}</td><td class="py-2 px-3 text-right font-mono tabular-nums">${thFmt(x.peserta)}</td><td class="py-2 px-3 text-right font-mono tabular-nums">${x.hours ? thFmt(x.hours) : '—'}</td><td class="py-2 px-3 text-right font-mono tabular-nums ${x.jamPeserta ? 'font-semibold text-on-surface' : 'text-on-surface-variant'}">${thFmt(x.jamPeserta)}</td></tr>`;
     }).join('')
@@ -5673,6 +5697,10 @@ window.setTrainerHoursPeriod = value => {
   trainerHoursState.period = String(value || '');
   renderTrainerHoursSection(window.EXCEL_DATA || {});
 };
+window.setTrainerHoursGroup = value => {
+  trainerHoursState.group = String(value || 'all');
+  renderTrainerHoursSection(window.EXCEL_DATA || {});
+};
 window.toggleTrainerHoursOtherDetail = index => {
   const row = document.getElementById('trainer-hours-other-detail-' + index);
   const button = document.querySelector(`[data-th-other-toggle="${index}"]`);
@@ -5713,6 +5741,12 @@ window.setTrainerHoursOtherSearch = value => {
 const heTrainerHoursState = { mode: 'all', period: '', scope: 'all' };
 const heTrainerHoursCache = { rows: null, result: null };
 const HE_TH_GROUP_ORDER = [
+  'Heavy Equipment',
+  'Mobile Maintenance',
+  'Processing',
+  'Operation',
+  'Safety',
+  'Learning & Development Leader',
   'Heavy Equipment Instructor',
   'Mobile Maintenance Instructor',
   'Processing Instructor',
@@ -5749,6 +5783,7 @@ function heThBuild(heRows) {
     if (isPendingRefreshOnly) { stats.pendingRefresh++; return; }
 
     const trainer = cleanField(r.trainerName || r.instructorName || r.trainer || r.instructor);
+    const trainerId = cleanField(r.trainerId || r.instructorId || r.idTrainer || r.trainerEmployeeId);
     const empId = cleanField(r.employeeId).toUpperCase();
     const empName = cleanField(r.employeeName);
     const personKey = empId || thNorm(empName);
@@ -5772,6 +5807,7 @@ function heThBuild(heRows) {
     rows.push({
       trainerKey: trainer ? thNorm(trainer) : '__missing__',
       trainer: trainer || 'Nama Instruktur belum tersedia',
+      trainerId,
       iso,
       monthKey: iso ? iso.slice(0, 7) : '',
       weekKey: date ? thIso(thMonday(date)) : '',
@@ -5788,36 +5824,42 @@ function heThBuild(heRows) {
   return { rows, stats };
 }
 
-function heThAggregate(rows) {
+function heThAggregate(rows, data) {
+  const roster = getLndTrainerRoster(data);
   const trainers = new Map();
-  TH_TRAINER_ROSTER.forEach((t, order) => {
-    const key = thNorm(t.name);
-    trainers.set(key, { key, name: t.name, id: t.id, group: t.group, order, isOther: false, peserta: 0, jamPeserta: 0, sessions: new Map(), trainings: new Map() });
+  roster.list.forEach((t, order) => {
+    trainers.set(t.nameKey, { key: t.nameKey, name: t.name, id: t.id, group: t.group, order, isOther: false, peserta: 0, jamPeserta: 0, sessions: new Map(), trainings: new Map() });
   });
   let missingTrainerRows = 0;
   let otherTrainerCount = 0;
 
   rows.forEach(r => {
-    if (!r.trainerKey || r.trainerKey === '__missing__') {
+    if ((!r.trainerKey || r.trainerKey === '__missing__') && !r.trainerId) {
       missingTrainerRows++;
       return;
     }
-    let t = trainers.get(r.trainerKey);
+    const matchedRoster = lookupLndTrainer(r.trainerKey !== '__missing__' ? r.trainer : '', r.trainerId, data);
+    const resolvedKey = matchedRoster ? matchedRoster.nameKey : r.trainerKey;
+    if (!resolvedKey || resolvedKey === '__missing__') {
+      missingTrainerRows++;
+      return;
+    }
+    let t = trainers.get(resolvedKey);
     if (!t) {
       otherTrainerCount++;
       t = {
-        key: r.trainerKey,
+        key: resolvedKey,
         name: r.trainer,
-        id: 'Instruktur HE / Di luar roster L&D',
+        id: 'Instruktur HE / Di luar Lnd_Trainer_List',
         group: TH_OTHER_GROUP,
-        order: TH_TRAINER_ROSTER.length + otherTrainerCount,
+        order: roster.list.length + otherTrainerCount,
         isOther: true,
         peserta: 0,
         jamPeserta: 0,
         sessions: new Map(),
         trainings: new Map()
       };
-      trainers.set(r.trainerKey, t);
+      trainers.set(resolvedKey, t);
     }
     t.peserta++;
     t.jamPeserta += r.hours;
@@ -5836,9 +5878,11 @@ function heThAggregate(rows) {
     tr.sessions.add(sessionKey);
   });
 
+  const heOrderNorm = HE_TH_GROUP_ORDER.map(g => thNorm(g));
   const groupRank = g => {
-    const idx = HE_TH_GROUP_ORDER.indexOf(g);
-    return idx === -1 ? HE_TH_GROUP_ORDER.length : idx;
+    let idx = heOrderNorm.indexOf(thNorm(g));
+    if (idx === -1) idx = heOrderNorm.indexOf(thCanonicalGroupKey(g));
+    return idx === -1 ? heOrderNorm.length : idx;
   };
   const list = Array.from(trainers.values()).map(t => {
     let jamMengajar = 0;
@@ -5846,7 +5890,7 @@ function heThAggregate(rows) {
     return { ...t, sesi: t.sessions.size, jamMengajar };
   }).sort((a, b) => groupRank(a.group) - groupRank(b.group) || b.jamPeserta - a.jamPeserta || b.peserta - a.peserta || a.order - b.order);
 
-  return { list, missingTrainerRows, otherTrainerCount };
+  return { list, missingTrainerRows, otherTrainerCount, roster };
 }
 
 function syncHeTrainerHoursToggleAllBtn() {
@@ -5906,7 +5950,7 @@ function renderHeTrainerHoursSection(data) {
   const filtered = state.mode === 'all'
     ? scopedRows
     : scopedRows.filter(r => (state.mode === 'month' ? r.monthKey : r.weekKey) === state.period);
-  const agg = heThAggregate(filtered);
+  const agg = heThAggregate(filtered, source);
   const list = agg.list.filter(t => t.peserta > 0);
   const namedRows = filtered.filter(r => r.trainerKey && r.trainerKey !== '__missing__');
 
@@ -5999,15 +6043,1107 @@ window.setHeTrainerHoursScope = scope => {
   renderHeTrainerHoursSection(window.EXCEL_DATA || {});
 };
 
+let activeTrainerActivitySubTab = 'activity';
+const TE_ASPECTS = [
+  { key: 'kesesuaianPelatihan', label: 'Kesesuaian Pelatihan', short: 'Kesesuaian', group: 'program' },
+  { key: 'kualitasMateri', label: 'Kualitas Materi', short: 'Kualitas Materi', group: 'program' },
+  { key: 'metodePembelajaran', label: 'Metode Pembelajaran', short: 'Metode', group: 'program' },
+  { key: 'fasilitasPelatihan', label: 'Fasilitas Pelatihan', short: 'Fasilitas', group: 'program' },
+  { key: 'manfaatPelatihan', label: 'Manfaat Pelatihan', short: 'Manfaat', group: 'program' },
+  { key: 'penguasaanMateri', label: 'Penguasaan Materi', short: 'Penguasaan Materi', group: 'trainer' },
+  { key: 'komunikasiPelatih', label: 'Komunikasi Pelatih', short: 'Komunikasi', group: 'trainer' },
+  { key: 'kompetensiPelatih', label: 'Kompetensi & Pemahaman', short: 'Kompetensi', group: 'trainer' },
+  { key: 'keterlibatanPeserta', label: 'Keterlibatan Peserta', short: 'Keterlibatan', group: 'trainer' },
+  { key: 'responsivitasPelatih', label: 'Responsivitas Pelatih', short: 'Responsivitas', group: 'trainer' }
+];
+const TE_SESSIONS_PAGE_SIZE = 15;
+const TE_ROWS_PAGE_SIZE = 25;
+const trainingEvalState = {
+  search: '',
+  month: 'ALL',
+  trainer: 'ALL',
+  module: 'ALL',
+  link: 'all',
+  dateIso: '',
+  rankMode: 'trainer',
+  viewMode: 'sessions',
+  sessionsPage: 1,
+  rowsPage: 1,
+  expandedSessions: new Set(),
+  showAllFeedbackSessions: new Set()
+};
+let trainingEvalSearchTimer = null;
+const trainerEvalLinkCache = { evalRef: null, realRef: null, actRef: null, heRef: null, compRef: null, result: null };
+
+function teTopicMatchKey(v) {
+  return thNorm(v)
+    .replace(/\b(at|di|in|on|the|and|dan|for|untuk)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s+(training|pelatihan)$/g, '')
+    .trim();
+}
+function teSessionKey(iso, topic, trainer) {
+  const d = String(iso || '').trim();
+  const m = teTopicMatchKey(topic);
+  const t = thNorm(trainer);
+  return (d && m && t) ? `${d}|${m}|${t}` : '';
+}
+function teParseScore(raw) {
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 && raw <= 5 ? raw : null;
+  const n = parseFloat(String(raw).replace(',', '.').trim());
+  return Number.isFinite(n) && n > 0 && n <= 5 ? n : null;
+}
+function teCleanText(raw) {
+  const s = String(raw == null ? '' : raw).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  return s;
+}
+function teIsMeaningfulComment(raw) {
+  const s = teCleanText(raw);
+  if (!s) return false;
+  const alnum = s.replace(/[^a-zA-Z0-9]/g, '');
+  return alnum.length >= 3;
+}
+function teScoreBadgeClass(score) {
+  if (score == null) return 'bg-surface-container text-on-surface-variant border-outline-variant/50';
+  if (score >= 4.5) return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+  if (score >= 4.0) return 'bg-sky-50 text-sky-900 border-sky-200';
+  return 'bg-amber-50 text-amber-800 border-amber-200';
+}
+function teBarColor(score) {
+  if (score == null) return 'bg-outline-variant';
+  if (score >= 4.7) return 'bg-primary';
+  if (score >= 4.2) return 'bg-tertiary';
+  return 'bg-warning';
+}
+function teStarsMarkup(score) {
+  if (score == null || !Number.isFinite(score)) return '';
+  let html = '';
+  for (let i = 1; i <= 5; i++) {
+    const icon = score >= i - 0.25 ? 'star' : (score >= i - 0.75 ? 'star_half' : 'star_border');
+    html += `<span class="material-symbols-outlined text-[16px]" style="color:#C8A55F">${icon}</span>`;
+  }
+  return html;
+}
+function tePickDisplayLabel(freqMap, fallback) {
+  let best = fallback || '', bestCnt = -1;
+  freqMap.forEach((cnt, label) => {
+    if (cnt > bestCnt) { best = label; bestCnt = cnt; }
+  });
+  return best;
+}
+
+function getTrainerEvaluationLinkIndex(data) {
+  const source = data || {};
+  const evalRowsRaw = Array.isArray(source.trainingEvaluation) ? source.trainingEvaluation : [];
+  const realRowsRaw = Array.isArray(source.trainingRealization) ? source.trainingRealization : [];
+  const actRowsRaw = Array.isArray(source.trainerActivity) ? source.trainerActivity : [];
+  const heRowsRaw = getSheetData(source, 'heRecord', 'refreshOperator', 'miningEngineeringOperators');
+  const compRowsRaw = Array.isArray(source.competencyList) ? source.competencyList : [];
+
+  if (
+    trainerEvalLinkCache.result
+    && trainerEvalLinkCache.evalRef === evalRowsRaw
+    && trainerEvalLinkCache.realRef === realRowsRaw
+    && trainerEvalLinkCache.actRef === actRowsRaw
+    && trainerEvalLinkCache.heRef === heRowsRaw
+    && trainerEvalLinkCache.compRef === compRowsRaw
+  ) {
+    return trainerEvalLinkCache.result;
+  }
+
+  const invalidNames = new Set(['', '-', '—', '–', '0', 'N/A', 'NA', 'NONE', 'NULL', 'TBA', 'TBD']);
+  const cleanField = v => {
+    const s = teCleanText(v);
+    return invalidNames.has(s.toUpperCase()) ? '' : s;
+  };
+
+  // Parse all evaluation rows first so we know which dates need cross-referencing in large sheets
+  const evalDateSet = new Set();
+  const parsedEvalRows = evalRowsRaw.map((raw, idx) => {
+    const dt = thParseDate(raw.trainingDate);
+    const dateIso = dt ? thIso(dt) : '';
+    if (dateIso) evalDateSet.add(dateIso);
+    const monthKey = dateIso ? dateIso.slice(0, 7) : '';
+    const company = cleanField(raw.company);
+    const moduleRaw = cleanField(raw.trainingModule || raw.competencyTrainingTopic || raw.trainingTopic);
+    const trainerRaw = cleanField(raw.trainerName || raw.instructorName || raw.trainer);
+    const moduleKey = teTopicMatchKey(moduleRaw);
+    const trainerKey = thNorm(trainerRaw);
+
+    const scores = {};
+    let allSum = 0, allCnt = 0, progSum = 0, progCnt = 0, trnSum = 0, trnCnt = 0;
+    TE_ASPECTS.forEach(a => {
+      const sc = teParseScore(raw[a.key]);
+      scores[a.key] = sc;
+      if (sc != null) {
+        allSum += sc; allCnt++;
+        if (a.group === 'program') { progSum += sc; progCnt++; }
+        else { trnSum += sc; trnCnt++; }
+      }
+    });
+    const avgFromCol = teParseScore(raw.averageRating);
+    const averageRating = avgFromCol != null ? avgFromCol : (allCnt ? allSum / allCnt : null);
+    const programAvg = progCnt ? progSum / progCnt : null;
+    const trainerAvg = trnCnt ? trnSum / trnCnt : null;
+
+    const sessionKey = teSessionKey(dateIso, moduleRaw, trainerRaw);
+    const groupKey = `${dateIso || 'nodate'}|${moduleKey || 'nomod'}|${trainerKey || 'notrainer'}`;
+    return {
+      idx,
+      dateIso,
+      dateLabel: thFmtDateDisplay(raw.trainingDate),
+      monthKey,
+      company: company || '—',
+      moduleRaw: moduleRaw || 'Modul belum diisi',
+      trainerRaw: trainerRaw || 'Trainer belum diisi',
+      moduleKey,
+      trainerKey,
+      sessionKey,
+      groupKey,
+      scores,
+      averageRating,
+      programAvg,
+      trainerAvg,
+      sudahBagus: teCleanText(raw.sudahBagus),
+      perluDitingkatkan: teCleanText(raw.perluDitingkatkan)
+    };
+  });
+
+  // Lookup competency durations (192 rows)
+  const compDurationByTopic = new Map();
+  compRowsRaw.forEach(c => {
+    const k = teTopicMatchKey(c.competencyName);
+    const dur = cleanField(c.trainingDuration);
+    if (k && dur && !compDurationByTopic.has(k)) compDurationByTopic.set(k, dur);
+  });
+
+  // Cross-reference only on dates present in trainingEvaluation for O(N) fast scanning
+  const realizationIndex = new Map();
+  const activityIndex = new Map();
+  const heIndex = new Map();
+
+  if (evalDateSet.size > 0) {
+    realRowsRaw.forEach(r => {
+      const dt = thParseDate(r.trainingDate);
+      if (!dt) return;
+      const iso = thIso(dt);
+      if (!evalDateSet.has(iso)) return;
+      if (typeof classifyRealizationStatus === 'function' && classifyRealizationStatus(r) === 'cancelled') return;
+      const trainer = cleanField(r.trainerName || r.instructorName || r.trainer || r.instructor);
+      const topic = cleanField(r.competencyTrainingTopic || r.trainingTopic || r.trainingName || r.topicTitle);
+      const key = teSessionKey(iso, topic, trainer);
+      if (!key) return;
+
+      let entry = realizationIndex.get(key);
+      if (!entry) {
+        entry = {
+          dateIso: iso,
+          topicLabel: topic,
+          trainerName: trainer,
+          participantKeys: new Set(),
+          rowCount: 0,
+          departments: new Map(),
+          categories: new Set(),
+          durationLabel: compDurationByTopic.get(teTopicMatchKey(topic)) || ''
+        };
+        realizationIndex.set(key, entry);
+      }
+      const empId = cleanField(r.employeeId).toUpperCase();
+      const empName = cleanField(r.employeeName);
+      const personKey = empId || thNorm(empName);
+      if (personKey) {
+        if (entry.participantKeys.has(personKey)) return;
+        entry.participantKeys.add(personKey);
+      }
+      entry.rowCount++;
+      const dept = cleanField(r.department);
+      if (dept) entry.departments.set(dept, (entry.departments.get(dept) || 0) + 1);
+      const cat = cleanField(r.trainingCategory || r.competencyType);
+      if (cat) entry.categories.add(cat);
+    });
+
+    actRowsRaw.forEach(r => {
+      const dt = thParseDate(r.timestampInput);
+      if (!dt) return;
+      const iso = thIso(dt);
+      if (!evalDateSet.has(iso)) return;
+      const trainer = cleanField(r.instructorName || r.trainerName || r.trainer || r.instructor);
+      const topic = cleanField(r.trainingProgram);
+      const key = teSessionKey(iso, topic, trainer);
+      if (!key) return;
+      if (!activityIndex.has(key)) activityIndex.set(key, []);
+      activityIndex.get(key).push({
+        idLaporan: cleanField(r.iDLaporan),
+        shift: cleanField(r.shift),
+        location: cleanField(r.location),
+        totalPeserta: cleanField(r.totalPeserta),
+        remark: cleanField(r.remark),
+        docUrl: cleanField(r.linkDokumentasiGDrive),
+        trainerName: trainer,
+        trainingProgram: topic
+      });
+    });
+
+    heRowsRaw.forEach(r => {
+      const dt = thParseDate(r.startDate) || thParseDate(r.endDate) || thParseDate(r.refresherDate);
+      if (!dt) return;
+      const iso = thIso(dt);
+      if (!evalDateSet.has(iso)) return;
+      const trainer = cleanField(r.trainerName || r.instructorName || r.trainer || r.instructor);
+      const topic = cleanField(r.trainingType || r.sourceSheet);
+      const key = teSessionKey(iso, topic, trainer);
+      if (!key) return;
+      if (!heIndex.has(key)) heIndex.set(key, []);
+      heIndex.get(key).push({
+        unitName: cleanField(r.unitName),
+        company: cleanField(r.company),
+        durationHours: cleanField(r.durationHours),
+        status: cleanField(r.refresherStatus || r.statusKimper || r.remarks),
+        trainerName: trainer,
+        trainingType: topic
+      });
+    });
+  }
+
+  // Group evaluation rows into sessions & attach connections
+  const sessionMap = new Map();
+  const evalBySession = new Map();
+  const evalByTrainer = new Map();
+  const trainerLabelFreq = new Map();
+  const moduleLabelFreq = new Map();
+
+  parsedEvalRows.forEach(row => {
+    if (row.trainerKey) {
+      if (!trainerLabelFreq.has(row.trainerKey)) trainerLabelFreq.set(row.trainerKey, new Map());
+      const fm = trainerLabelFreq.get(row.trainerKey);
+      fm.set(row.trainerRaw, (fm.get(row.trainerRaw) || 0) + 1);
+    }
+    if (row.moduleKey) {
+      if (!moduleLabelFreq.has(row.moduleKey)) moduleLabelFreq.set(row.moduleKey, new Map());
+      const fm = moduleLabelFreq.get(row.moduleKey);
+      fm.set(row.moduleRaw, (fm.get(row.moduleRaw) || 0) + 1);
+    }
+
+    const linkedReal = row.sessionKey ? (realizationIndex.get(row.sessionKey) || null) : null;
+    const linkedAct = row.sessionKey ? (activityIndex.get(row.sessionKey) || null) : null;
+    const linkedHe = row.sessionKey ? (heIndex.get(row.sessionKey) || null) : null;
+    row.linkedRealization = linkedReal;
+    row.linkedActivity = linkedAct;
+    row.linkedHe = linkedHe;
+    row.isLinked = Boolean(linkedReal || linkedAct || linkedHe);
+
+    let sess = sessionMap.get(row.groupKey);
+    if (!sess) {
+      sess = {
+        key: row.groupKey,
+        sessionKey: row.sessionKey,
+        dateIso: row.dateIso,
+        dateLabel: row.dateLabel,
+        monthKey: row.monthKey,
+        moduleKey: row.moduleKey,
+        trainerKey: row.trainerKey,
+        moduleLabel: row.moduleRaw,
+        trainerLabel: row.trainerRaw,
+        rows: [],
+        companies: new Set(),
+        sumRating: 0,
+        ratingCount: 0,
+        aspectSums: Object.fromEntries(TE_ASPECTS.map(a => [a.key, 0])),
+        aspectCounts: Object.fromEntries(TE_ASPECTS.map(a => [a.key, 0])),
+        linkedRealization: linkedReal,
+        linkedActivity: linkedAct,
+        linkedHe: linkedHe,
+        isLinked: row.isLinked
+      };
+      sessionMap.set(row.groupKey, sess);
+    }
+    sess.rows.push(row);
+    if (row.company && row.company !== '—') sess.companies.add(row.company);
+    if (row.averageRating != null) { sess.sumRating += row.averageRating; sess.ratingCount++; }
+    TE_ASPECTS.forEach(a => {
+      const sc = row.scores[a.key];
+      if (sc != null) { sess.aspectSums[a.key] += sc; sess.aspectCounts[a.key]++; }
+    });
+  });
+
+  const evalSessions = Array.from(sessionMap.values()).map(s => {
+    const moduleLabel = s.moduleKey ? tePickDisplayLabel(moduleLabelFreq.get(s.moduleKey), s.moduleLabel) : s.moduleLabel;
+    const trainerLabel = s.trainerKey ? tePickDisplayLabel(trainerLabelFreq.get(s.trainerKey), s.trainerLabel) : s.trainerLabel;
+    const avgRating = s.ratingCount ? s.sumRating / s.ratingCount : null;
+    const aspectAvgs = {};
+    TE_ASPECTS.forEach(a => {
+      aspectAvgs[a.key] = s.aspectCounts[a.key] ? s.aspectSums[a.key] / s.aspectCounts[a.key] : null;
+    });
+    const out = {
+      ...s,
+      moduleLabel,
+      trainerLabel,
+      count: s.rows.length,
+      avgRating,
+      aspectAvgs
+    };
+    if (out.sessionKey) evalBySession.set(out.sessionKey, out);
+    if (out.trainerKey) {
+      let trAgg = evalByTrainer.get(out.trainerKey);
+      if (!trAgg) {
+        trAgg = { key: out.trainerKey, name: trainerLabel, count: 0, sumRating: 0, ratingCount: 0, sessions: 0, linkedSessions: 0 };
+        evalByTrainer.set(out.trainerKey, trAgg);
+      }
+      trAgg.count += out.count;
+      trAgg.sumRating += out.sumRating;
+      trAgg.ratingCount += out.ratingCount;
+      trAgg.sessions++;
+      if (out.isLinked) trAgg.linkedSessions++;
+    }
+    return out;
+  }).sort((a, b) => (b.dateIso || '').localeCompare(a.dateIso || '') || b.count - a.count || a.moduleLabel.localeCompare(b.moduleLabel, 'id'));
+
+  // Standardize canonical display labels on parsedEvalRows too
+  parsedEvalRows.forEach(r => {
+    if (r.trainerKey && trainerLabelFreq.has(r.trainerKey)) r.trainerLabel = tePickDisplayLabel(trainerLabelFreq.get(r.trainerKey), r.trainerRaw);
+    else r.trainerLabel = r.trainerRaw;
+    if (r.moduleKey && moduleLabelFreq.has(r.moduleKey)) r.moduleLabel = tePickDisplayLabel(moduleLabelFreq.get(r.moduleKey), r.moduleRaw);
+    else r.moduleLabel = r.moduleRaw;
+  });
+
+  const linkedSessionCount = evalSessions.filter(s => s.isLinked).length;
+  const linkedRowCount = parsedEvalRows.filter(r => r.isLinked).length;
+  const result = {
+    evalRows: parsedEvalRows,
+    evalSessions,
+    evalBySession,
+    evalByTrainer,
+    trainerLabelFreq,
+    moduleLabelFreq,
+    linkedSessionCount,
+    linkedRowCount
+  };
+  trainerEvalLinkCache.evalRef = evalRowsRaw;
+  trainerEvalLinkCache.realRef = realRowsRaw;
+  trainerEvalLinkCache.actRef = actRowsRaw;
+  trainerEvalLinkCache.heRef = heRowsRaw;
+  trainerEvalLinkCache.compRef = compRowsRaw;
+  trainerEvalLinkCache.result = result;
+  return result;
+}
+
+window.switchTrainerActivitySubTab = tab => {
+  if (!['activity', 'evaluation'].includes(tab)) return;
+  activeTrainerActivitySubTab = tab;
+  ['activity', 'evaluation'].forEach(key => {
+    const active = key === tab;
+    const panel = document.getElementById('ta-subpanel-' + key);
+    if (panel) panel.classList.toggle('hidden', !active);
+    const btn = document.getElementById('ta-subtab-btn-' + key);
+    if (btn) {
+      btn.setAttribute('aria-selected', String(active));
+      btn.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-md font-label-md text-label-md cursor-pointer transition-colors ' + (active
+        ? 'font-semibold bg-primary text-on-primary shadow-xs'
+        : 'font-medium text-on-surface-variant hover:bg-surface-container');
+      const badge = document.getElementById('ta-subtab-count-' + key);
+      if (badge) {
+        badge.className = 'font-mono text-[11px] px-1.5 py-0.5 rounded ' + (active ? 'bg-white/20 text-on-primary' : 'bg-surface-container-high text-on-surface-variant');
+      }
+    }
+  });
+  if (tab === 'evaluation') {
+    try { renderTrainingEvaluationSection(window.EXCEL_DATA || {}); } catch (err) { console.error('Evaluasi pelatihan gagal dirender:', err); }
+  }
+  window.dispatchEvent(new CustomEvent('dash:tabchange', { detail: { subtab: tab } }));
+};
+
+window.openEvaluationFromButton = button => {
+  if (!button || !button.dataset) return;
+  const evalDate = String(button.dataset.evalDate || '').trim();
+  const evalModule = String(button.dataset.evalModule || '').trim();
+  const evalTrainer = String(button.dataset.evalTrainer || '').trim();
+
+  trainingEvalState.search = '';
+  trainingEvalState.link = 'all';
+  trainingEvalState.viewMode = 'sessions';
+  trainingEvalState.sessionsPage = 1;
+  trainingEvalState.rowsPage = 1;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(evalDate)) {
+    trainingEvalState.dateIso = evalDate;
+    trainingEvalState.month = 'ALL';
+  } else if (/^\d{4}-\d{2}$/.test(evalDate)) {
+    trainingEvalState.month = evalDate;
+    trainingEvalState.dateIso = '';
+  } else {
+    trainingEvalState.month = 'ALL';
+    trainingEvalState.dateIso = '';
+  }
+  trainingEvalState.trainer = evalTrainer ? thNorm(evalTrainer) : 'ALL';
+  trainingEvalState.module = evalModule ? teTopicMatchKey(evalModule) : 'ALL';
+
+  const exactKey = (trainingEvalState.dateIso && evalModule && evalTrainer)
+    ? `${trainingEvalState.dateIso}|${teTopicMatchKey(evalModule)}|${thNorm(evalTrainer)}`
+    : '';
+  if (exactKey) trainingEvalState.expandedSessions.add(exactKey);
+
+  if (typeof switchDashboardTab === 'function') switchDashboardTab(11);
+  window.switchTrainerActivitySubTab('evaluation');
+  const target = document.getElementById('ta-subpanel-evaluation');
+  if (target) target.scrollIntoView({ behavior: motionBehavior(), block: 'start' });
+};
+
+window.openTrainerActivityFromButton = button => {
+  if (!button || !button.dataset) return;
+  const sourceTarget = String(button.dataset.taTarget || 'realization');
+  const trainerName = String(button.dataset.taTrainer || '').trim();
+  const query = String(button.dataset.taQuery || trainerName || '').trim();
+  if (!trainerActivityPageState[sourceTarget]) return;
+
+  trainerActivityPageState[sourceTarget].search = query;
+  window.switchTrainerActivitySubTab('activity');
+  renderTrainerActivityDashboard(window.EXCEL_DATA || {});
+
+  const bodyId = sourceTarget === 'activity' ? 'trainer-activity-tbody'
+    : sourceTarget === 'he' ? 'he-trainer-records-tbody'
+    : 'training-realization-tbody';
+  const body = document.getElementById(bodyId);
+  if (body && trainerName) {
+    const groups = trainerActivityGroupRegistry[sourceTarget] || [];
+    const targetNorm = thNorm(trainerName);
+    const idx = groups.findIndex(g => thNorm(g.name) === targetNorm);
+    if (idx !== -1) {
+      const btn = body.querySelector(`button[data-trainer-source="${sourceTarget}"][data-trainer-group="${idx}"]`);
+      if (btn && btn.getAttribute('aria-expanded') !== 'true') window.toggleTrainerActivityGroup(btn);
+    }
+  }
+  const titleId = sourceTarget === 'activity' ? 'trainer-activity-source-title'
+    : sourceTarget === 'he' ? 'he-trainer-records-title'
+    : 'training-realization-source-title';
+  const el = document.getElementById(titleId);
+  if (el) el.scrollIntoView({ behavior: motionBehavior(), block: 'start' });
+};
+
+let lastTeFilteredRows = [];
+let lastTeFilteredSessions = [];
+
+function renderTrainingEvaluationRowsTable() {
+  const tbody = document.getElementById('training-evaluation-tbody');
+  if (!tbody) return;
+  const rows = lastTeFilteredRows;
+  const countText = v => Number(v || 0).toLocaleString('id-ID');
+  const total = rows.length;
+  const pageCount = Math.max(1, Math.ceil(total / TE_ROWS_PAGE_SIZE));
+  trainingEvalState.rowsPage = Math.min(Math.max(1, trainingEvalState.rowsPage), pageCount);
+  const start = window.__csvAll ? 0 : (trainingEvalState.rowsPage - 1) * TE_ROWS_PAGE_SIZE;
+  const slice = window.__csvAll ? rows : rows.slice(start, start + TE_ROWS_PAGE_SIZE);
+
+  tbody.innerHTML = slice.length
+    ? slice.map((r, i) => {
+      const linkBadge = r.isLinked
+        ? `<span class="inline-flex items-center gap-1 rounded-full bg-success-container text-on-success-container px-2 py-0.5 font-label-sm text-[11px] font-semibold">Terhubung</span>`
+        : `<span class="inline-flex items-center rounded-full bg-surface-container text-on-surface-variant px-2 py-0.5 font-label-sm text-[11px]">Belum</span>`;
+      const scoreTxt = r.averageRating != null ? r.averageRating.toFixed(1) : '—';
+      const bagusTxt = r.sudahBagus ? escHtml(r.sudahBagus) : '<span class="text-on-surface-variant">—</span>';
+      const kurangTxt = r.perluDitingkatkan ? escHtml(r.perluDitingkatkan) : '<span class="text-on-surface-variant">—</span>';
+      return `<tr class="hover:bg-surface-container-low/60">
+        <td class="py-2 px-3 font-mono text-on-surface-variant tabular-nums">${start + i + 1}</td>
+        <td class="py-2 px-3 whitespace-nowrap font-mono">${escHtml(r.dateLabel)}</td>
+        <td class="py-2 px-3 max-w-[180px] break-words">${escHtml(r.company)}</td>
+        <td class="py-2 px-3 max-w-[220px] break-words font-medium">${escHtml(r.moduleLabel)}</td>
+        <td class="py-2 px-3 max-w-[180px] break-words">${escHtml(r.trainerLabel)}</td>
+        <td class="py-2 px-3 whitespace-nowrap">${linkBadge}</td>
+        <td class="py-2 px-3 text-right font-mono font-semibold tabular-nums"><span class="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-xs ${teScoreBadgeClass(r.averageRating)}">★ ${scoreTxt}</span></td>
+        <td class="py-2 px-3 max-w-[260px] break-words">${bagusTxt}</td>
+        <td class="py-2 px-3 max-w-[260px] break-words text-on-surface-variant">${kurangTxt}</td>
+      </tr>`;
+    }).join('')
+    : `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="9">Tidak ada responden evaluasi yang cocok dengan filter.</td></tr>`;
+
+  const rangeEl = document.getElementById('te-rows-range');
+  const infoEl = document.getElementById('te-rows-page-info');
+  const prevBtn = document.getElementById('te-rows-prev');
+  const nextBtn = document.getElementById('te-rows-next');
+  const end = Math.min(start + slice.length, total);
+  if (rangeEl) rangeEl.textContent = total ? `Menampilkan ${countText(start + 1)}–${countText(end)} dari ${countText(total)} responden` : '0 responden';
+  if (infoEl) infoEl.textContent = `${trainingEvalState.rowsPage} / ${pageCount}`;
+  if (prevBtn) prevBtn.disabled = trainingEvalState.rowsPage <= 1;
+  if (nextBtn) nextBtn.disabled = trainingEvalState.rowsPage >= pageCount;
+}
+
+function teBuildSessionDetailHtml(s) {
+  const countText = v => Number(v || 0).toLocaleString('id-ID');
+  let linkHtml = '';
+  if (s.isLinked) {
+    const cards = [];
+    if (s.linkedRealization) {
+      const lr = s.linkedRealization;
+      const pCount = lr.rowCount;
+      const covPct = pCount > 0 ? Math.min(999, (s.count / pCount) * 100).toFixed(0) : null;
+      const topDepts = Array.from(lr.departments.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4)
+        .map(([d, n]) => `${d} (${n})`).join(', ');
+      cards.push(`<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="text-body-sm text-on-surface">
+          <span class="font-semibold text-emerald-900">Realisasi Training:</span>
+          <span class="font-mono font-semibold">${countText(pCount)}</span> peserta tercatat vs <span class="font-mono font-semibold">${countText(s.count)}</span> responden evaluasi${covPct ? ` <span class="text-emerald-800 font-mono text-xs">(${covPct}% rasio)</span>` : ''}
+          ${lr.durationLabel ? ` • Durasi standar: <span class="font-medium">${escHtml(lr.durationLabel)}</span>` : ''}
+          ${topDepts ? `<span class="block text-xs text-on-surface-variant mt-0.5">Departemen: ${escHtml(topDepts)}</span>` : ''}
+        </div>
+        <button type="button" data-ta-target="realization" data-ta-trainer="${escHtml(s.trainerLabel)}" data-ta-query="${escHtml(s.dateIso || s.trainerLabel)}" onclick="openTrainerActivityFromButton(this)" class="shrink-0 inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2.5 py-1 font-label-sm text-[11px] font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer transition-colors">
+          <span>Lihat di Realisasi</span><span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+        </button>
+      </div>`);
+    }
+    if (s.linkedActivity && s.linkedActivity.length) {
+      const acts = s.linkedActivity.map(a => {
+        const meta = [a.shift ? `Shift ${a.shift}` : '', a.location, a.totalPeserta ? `${a.totalPeserta} peserta log` : ''].filter(Boolean).join(' • ');
+        const docBtn = /^https?:\/\//i.test(a.docUrl)
+          ? ` <a href="${escHtml(a.docUrl)}" target="_blank" rel="noopener noreferrer" class="underline font-semibold text-primary ml-1">Dokumentasi</a>`
+          : '';
+        return `${escHtml(meta)}${a.remark ? ` — "${escHtml(a.remark)}"` : ''}${docBtn}`;
+      }).join(' | ');
+      cards.push(`<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1.5 border-t border-emerald-200/70">
+        <div class="text-body-sm text-on-surface"><span class="font-semibold text-emerald-900">Log Aktivitas Trainer:</span> ${acts}</div>
+        <button type="button" data-ta-target="activity" data-ta-trainer="${escHtml(s.trainerLabel)}" data-ta-query="${escHtml(s.dateIso || s.trainerLabel)}" onclick="openTrainerActivityFromButton(this)" class="shrink-0 inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2.5 py-1 font-label-sm text-[11px] font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer transition-colors">
+          <span>Lihat Log</span><span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+        </button>
+      </div>`);
+    }
+    if (s.linkedHe && s.linkedHe.length) {
+      const units = Array.from(new Set(s.linkedHe.map(h => h.unitName).filter(Boolean))).slice(0, 4).join(', ');
+      cards.push(`<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1.5 border-t border-emerald-200/70">
+        <div class="text-body-sm text-on-surface"><span class="font-semibold text-emerald-900">Rekaman HE:</span> ${countText(s.linkedHe.length)} rekaman${units ? ` (Unit: ${escHtml(units)})` : ''}</div>
+        <button type="button" data-ta-target="he" data-ta-trainer="${escHtml(s.trainerLabel)}" data-ta-query="${escHtml(s.dateIso || s.trainerLabel)}" onclick="openTrainerActivityFromButton(this)" class="shrink-0 inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2.5 py-1 font-label-sm text-[11px] font-semibold text-emerald-900 hover:bg-emerald-50 cursor-pointer transition-colors">
+          <span>Lihat HE</span><span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+        </button>
+      </div>`);
+    }
+    linkHtml = `<div class="rounded-md border border-emerald-200 bg-emerald-50/50 px-3 py-2.5 flex flex-col gap-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-1 font-label-sm text-[11px] font-semibold uppercase tracking-wide text-emerald-900"><span class="material-symbols-outlined text-[15px]">link</span>Terhubung dengan Aktivitas Trainer</span>
+        <span class="font-mono text-[11px] text-emerald-800">Cocok: Tanggal • Pelatihan • Trainer</span>
+      </div>
+      ${cards.join('')}
+    </div>`;
+  } else {
+    linkHtml = `<div class="rounded-md border border-surface-container bg-surface-container-low/70 px-3 py-2 text-xs text-on-surface-variant flex items-center gap-1.5">
+      <span class="material-symbols-outlined text-[15px]">link_off</span>
+      <span>Belum ditemukan catatan Tanggal, Nama Pelatihan, dan Trainer yang sama pada Realisasi Training, Log Aktivitas Trainer, atau HE Record.</span>
+    </div>`;
+  }
+
+  const aspectChips = TE_ASPECTS.map(a => {
+    const val = s.aspectAvgs[a.key];
+    return `<div class="rounded border border-surface-container bg-surface-container-lowest px-2 py-1.5 flex items-center justify-between gap-2">
+      <span class="text-[11px] text-on-surface-variant truncate" title="${escHtml(a.label)}">${escHtml(a.short)}</span>
+      <span class="font-mono text-xs font-semibold tabular-nums ${val != null && val < 4.2 ? 'text-warning' : 'text-on-surface'}">${val != null ? val.toFixed(2) : '—'}</span>
+    </div>`;
+  }).join('');
+
+  const meaningful = [];
+  let minimalCount = 0;
+  s.rows.forEach(r => {
+    const hasPos = teIsMeaningfulComment(r.sudahBagus);
+    const hasImp = teIsMeaningfulComment(r.perluDitingkatkan);
+    if (hasPos || hasImp) meaningful.push({ r, hasPos, hasImp });
+    else minimalCount++;
+  });
+  meaningful.sort((a, b) => (a.r.averageRating || 5) - (b.r.averageRating || 5));
+  const showAll = trainingEvalState.showAllFeedbackSessions.has(s.key);
+  const visibleComments = showAll ? meaningful : meaningful.slice(0, 10);
+
+  const commentsHtml = visibleComments.length
+    ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">${visibleComments.map(({ r, hasPos, hasImp }) => `
+        <div class="rounded border border-surface-container bg-surface-container-lowest p-2.5 flex flex-col gap-1.5 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium text-on-surface truncate">${escHtml(r.company)}</span>
+            <span class="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${teScoreBadgeClass(r.averageRating)}">★ ${r.averageRating != null ? r.averageRating.toFixed(1) : '—'}</span>
+          </div>
+          ${hasPos ? `<div class="flex items-start gap-1.5 text-on-surface"><span class="material-symbols-outlined text-[15px] text-success shrink-0 mt-0.5">thumb_up</span><span class="break-words">${escHtml(r.sudahBagus)}</span></div>` : ''}
+          ${hasImp ? `<div class="flex items-start gap-1.5 text-on-surface-variant"><span class="material-symbols-outlined text-[15px] text-warning shrink-0 mt-0.5">edit_note</span><span class="break-words">${escHtml(r.perluDitingkatkan)}</span></div>` : ''}
+        </div>`).join('')}</div>`
+    : '<p class="text-xs text-on-surface-variant italic">Belum ada catatan komentar tertulis pada sesi ini.</p>';
+
+  const moreCommentsBtn = meaningful.length > 10
+    ? `<button type="button" data-te-more-key="${escHtml(s.key)}" onclick="toggleTrainingEvaluationSessionComments(this)" class="text-xs font-semibold text-primary hover:underline cursor-pointer">${showAll ? 'Sembunyikan sebagian komentar' : `Tampilkan semua ${countText(meaningful.length)} komentar`}</button>`
+    : '';
+  const minimalNote = minimalCount > 0
+    ? `<span class="text-[11px] text-on-surface-variant">+ ${countText(minimalCount)} responden memberi rating tanpa catatan tambahan.</span>`
+    : '';
+
+  return `<div class="flex flex-col gap-3 pt-2.5">
+    ${linkHtml}
+    <div>
+      <span class="block font-label-sm text-[11px] uppercase font-semibold text-on-surface-variant mb-1.5">Skor 10 Aspek Sesi Ini</span>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">${aspectChips}</div>
+    </div>
+    <div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+        <span class="font-label-sm text-[11px] uppercase font-semibold text-on-surface-variant">Umpan Balik Peserta (${countText(meaningful.length)} catatan)</span>
+        ${moreCommentsBtn}
+      </div>
+      ${commentsHtml}
+      ${minimalNote ? `<div class="mt-1.5">${minimalNote}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+function syncTrainingEvaluationToggleAllBtn() {
+  const btn = document.getElementById('te-sessions-toggle-all');
+  if (!btn) return;
+  const visibleBtns = Array.from(document.querySelectorAll('#te-sessions-list [data-te-sess-toggle]'));
+  const show = trainingEvalState.viewMode === 'sessions' && visibleBtns.length > 0;
+  btn.classList.toggle('hidden', !show);
+  if (!show) return;
+  const allOpen = visibleBtns.every(b => b.getAttribute('aria-expanded') === 'true');
+  btn.textContent = allOpen ? 'Tutup semua' : 'Buka semua';
+}
+
+function renderTrainingEvaluationSessionsList() {
+  const host = document.getElementById('te-sessions-list');
+  if (!host) return;
+  const sessions = lastTeFilteredSessions;
+  const countText = v => Number(v || 0).toLocaleString('id-ID');
+  const total = sessions.length;
+  const pageCount = Math.max(1, Math.ceil(total / TE_SESSIONS_PAGE_SIZE));
+  trainingEvalState.sessionsPage = Math.min(Math.max(1, trainingEvalState.sessionsPage), pageCount);
+  const start = (trainingEvalState.sessionsPage - 1) * TE_SESSIONS_PAGE_SIZE;
+  const slice = sessions.slice(start, start + TE_SESSIONS_PAGE_SIZE);
+
+  host.innerHTML = slice.length
+    ? slice.map(s => {
+      const open = trainingEvalState.expandedSessions.has(s.key);
+      const linkParts = [];
+      if (s.linkedRealization) linkParts.push(`Realisasi (${countText(s.linkedRealization.rowCount)})`);
+      if (s.linkedActivity) linkParts.push(`Log (${countText(s.linkedActivity.length)})`);
+      if (s.linkedHe) linkParts.push(`HE (${countText(s.linkedHe.length)})`);
+      const linkPill = s.isLinked
+        ? `<span class="inline-flex items-center gap-1 rounded-full bg-success-container text-on-success-container px-2.5 py-0.5 font-label-sm text-[11px] font-semibold"><span class="material-symbols-outlined text-[13px]">link</span>${escHtml(linkParts.join(' • '))}</span>`
+        : `<span class="inline-flex items-center rounded-full bg-surface-container text-on-surface-variant px-2.5 py-0.5 font-label-sm text-[11px]">Belum terhubung</span>`;
+      const scoreLabel = s.avgRating != null ? s.avgRating.toFixed(2) : '—';
+      const compMeta = s.companies.size ? ` • ${countText(s.companies.size)} perusahaan` : '';
+
+      return `<div class="rounded-lg border border-surface-container bg-surface-container-low/40 px-3 py-2.5 transition-colors">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <button type="button" data-te-sess-toggle="${escHtml(s.key)}" aria-expanded="${open}" onclick="toggleTrainingEvaluationSession(this)" class="flex items-start sm:items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer group">
+            <span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant mt-0.5 sm:mt-0" data-te-sess-chevron>${open ? '−' : '+'}</span>
+            <span class="shrink-0 rounded bg-surface-container px-2 py-0.5 font-mono text-[11px] font-medium text-on-surface">${escHtml(s.dateLabel)}</span>
+            <div class="min-w-0 flex-1">
+              <span class="font-semibold text-on-surface group-hover:text-primary transition-colors block truncate" title="${escHtml(s.moduleLabel)}">${escHtml(s.moduleLabel)}</span>
+              <span class="text-xs text-on-surface-variant block truncate">${escHtml(s.trainerLabel)}${escHtml(compMeta)}</span>
+            </div>
+          </button>
+          <div class="flex flex-wrap items-center gap-2 pl-7 sm:pl-0 shrink-0">
+            ${linkPill}
+            <span class="rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-on-surface-variant">${countText(s.count)} resp</span>
+            <span class="inline-flex items-center gap-0.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold ${teScoreBadgeClass(s.avgRating)}">★ ${scoreLabel}</span>
+          </div>
+        </div>
+        <div class="${open ? '' : 'hidden'} mt-2 border-t border-surface-container/70" data-te-sess-body="${escHtml(s.key)}">${open ? teBuildSessionDetailHtml(s) : ''}</div>
+      </div>`;
+    }).join('')
+    : '<p class="py-8 text-center text-on-surface-variant font-body-sm">Tidak ada sesi evaluasi yang cocok dengan filter saat ini.</p>';
+
+  const rangeEl = document.getElementById('te-sessions-range');
+  const infoEl = document.getElementById('te-sessions-page-info');
+  const prevBtn = document.getElementById('te-sessions-prev');
+  const nextBtn = document.getElementById('te-sessions-next');
+  const end = Math.min(start + slice.length, total);
+  if (rangeEl) rangeEl.textContent = total ? `Menampilkan ${countText(start + 1)}–${countText(end)} dari ${countText(total)} sesi` : '0 sesi';
+  if (infoEl) infoEl.textContent = `${trainingEvalState.sessionsPage} / ${pageCount}`;
+  if (prevBtn) prevBtn.disabled = trainingEvalState.sessionsPage <= 1;
+  if (nextBtn) nextBtn.disabled = trainingEvalState.sessionsPage >= pageCount;
+  syncTrainingEvaluationToggleAllBtn();
+}
+
+function renderTrainingEvaluationSection(data) {
+  const source = data || {};
+  const linkIndex = getTrainerEvaluationLinkIndex(source);
+  const allRows = linkIndex.evalRows;
+  const countText = v => Number(v || 0).toLocaleString('id-ID');
+
+  // Populate filter dropdowns from full dataset
+  const monthMap = new Map();
+  const trainerMap = new Map();
+  const moduleMap = new Map();
+  allRows.forEach(r => {
+    if (r.monthKey) monthMap.set(r.monthKey, (monthMap.get(r.monthKey) || 0) + 1);
+    if (r.trainerKey) {
+      const cur = trainerMap.get(r.trainerKey) || { key: r.trainerKey, label: r.trainerLabel, count: 0 };
+      cur.count++;
+      trainerMap.set(r.trainerKey, cur);
+    }
+    if (r.moduleKey) {
+      const cur = moduleMap.get(r.moduleKey) || { key: r.moduleKey, label: r.moduleLabel, count: 0 };
+      cur.count++;
+      moduleMap.set(r.moduleKey, cur);
+    }
+  });
+
+  if (trainingEvalState.month !== 'ALL' && !monthMap.has(trainingEvalState.month)) trainingEvalState.month = 'ALL';
+  if (trainingEvalState.trainer !== 'ALL' && !trainerMap.has(trainingEvalState.trainer)) trainingEvalState.trainer = 'ALL';
+  if (trainingEvalState.module !== 'ALL' && !moduleMap.has(trainingEvalState.module)) trainingEvalState.module = 'ALL';
+
+  const monthSel = document.getElementById('te-month-select');
+  if (monthSel) {
+    const months = Array.from(monthMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+    monthSel.innerHTML = '<option value="ALL">Semua Periode</option>'
+      + months.map(([m, n]) => `<option value="${escHtml(m)}"${m === trainingEvalState.month ? ' selected' : ''}>${escHtml(thMonthLabel(m))} (${countText(n)})</option>`).join('');
+  }
+  const trainerSel = document.getElementById('te-trainer-select');
+  if (trainerSel) {
+    const trainers = Array.from(trainerMap.values()).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+    trainerSel.innerHTML = '<option value="ALL">Semua Trainer</option>'
+      + trainers.map(t => `<option value="${escHtml(t.key)}"${t.key === trainingEvalState.trainer ? ' selected' : ''}>${escHtml(t.label)} (${countText(t.count)})</option>`).join('');
+  }
+  const moduleSel = document.getElementById('te-module-select');
+  if (moduleSel) {
+    const modules = Array.from(moduleMap.values()).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+    moduleSel.innerHTML = '<option value="ALL">Semua Modul</option>'
+      + modules.map(m => `<option value="${escHtml(m.key)}"${m.key === trainingEvalState.module ? ' selected' : ''}>${escHtml(m.label)} (${countText(m.count)})</option>`).join('');
+  }
+  const searchEl = document.getElementById('te-search');
+  if (searchEl && searchEl.value !== trainingEvalState.search) searchEl.value = trainingEvalState.search;
+
+  document.querySelectorAll('[data-te-link]').forEach(btn => {
+    const active = btn.getAttribute('data-te-link') === trainingEvalState.link;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.className = 'rounded-full px-3 py-1 font-label-sm text-label-sm cursor-pointer transition-colors ' + (active
+      ? 'font-semibold bg-primary text-on-primary shadow-xs'
+      : 'font-medium bg-surface-container text-on-surface-variant hover:bg-surface-container-high');
+  });
+  document.querySelectorAll('[data-te-rank]').forEach(btn => {
+    const active = btn.getAttribute('data-te-rank') === trainingEvalState.rankMode;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.className = 'rounded-md px-3 py-1 font-label-sm text-label-sm cursor-pointer ' + (active
+      ? 'bg-surface-container-lowest font-semibold text-on-surface shadow-sm'
+      : 'font-medium text-on-surface-variant');
+  });
+  document.querySelectorAll('[data-te-view]').forEach(btn => {
+    const active = btn.getAttribute('data-te-view') === trainingEvalState.viewMode;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.className = 'rounded-md px-3 py-1 font-label-sm text-label-sm cursor-pointer ' + (active
+      ? 'bg-surface-container-lowest font-semibold text-on-surface shadow-sm'
+      : 'font-medium text-on-surface-variant');
+  });
+
+  // Apply filters
+  const q = trainingEvalState.search.trim().toLocaleLowerCase('id-ID');
+  const filteredRows = allRows.filter(r => {
+    if (trainingEvalState.month !== 'ALL' && r.monthKey !== trainingEvalState.month) return false;
+    if (trainingEvalState.trainer !== 'ALL' && r.trainerKey !== trainingEvalState.trainer) return false;
+    if (trainingEvalState.module !== 'ALL' && r.moduleKey !== trainingEvalState.module) return false;
+    if (trainingEvalState.dateIso && r.dateIso !== trainingEvalState.dateIso) return false;
+    if (trainingEvalState.link === 'linked' && !r.isLinked) return false;
+    if (trainingEvalState.link === 'unlinked' && r.isLinked) return false;
+    if (q) {
+      const hay = [r.dateLabel, r.dateIso, r.company, r.moduleLabel, r.trainerLabel, r.sudahBagus, r.perluDitingkatkan].join(' ').toLocaleLowerCase('id-ID');
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const filteredKeySet = new Set(filteredRows.map(r => r.idx));
+  const filteredSessions = [];
+  linkIndex.evalSessions.forEach(s => {
+    const matching = s.rows.filter(r => filteredKeySet.has(r.idx));
+    if (!matching.length) return;
+    let sum = 0, cnt = 0;
+    const aspectSums = {}, aspectCounts = {};
+    TE_ASPECTS.forEach(a => { aspectSums[a.key] = 0; aspectCounts[a.key] = 0; });
+    const companies = new Set();
+    matching.forEach(r => {
+      if (r.company && r.company !== '—') companies.add(r.company);
+      if (r.averageRating != null) { sum += r.averageRating; cnt++; }
+      TE_ASPECTS.forEach(a => {
+        const sc = r.scores[a.key];
+        if (sc != null) { aspectSums[a.key] += sc; aspectCounts[a.key]++; }
+      });
+    });
+    const aspectAvgs = {};
+    TE_ASPECTS.forEach(a => { aspectAvgs[a.key] = aspectCounts[a.key] ? aspectSums[a.key] / aspectCounts[a.key] : null; });
+    filteredSessions.push({
+      ...s,
+      rows: matching,
+      companies,
+      count: matching.length,
+      sumRating: sum,
+      ratingCount: cnt,
+      avgRating: cnt ? sum / cnt : null,
+      aspectAvgs
+    });
+  });
+
+  lastTeFilteredRows = filteredRows;
+  lastTeFilteredSessions = filteredSessions;
+
+  const isFiltered = Boolean(
+    q || trainingEvalState.month !== 'ALL' || trainingEvalState.trainer !== 'ALL'
+    || trainingEvalState.module !== 'ALL' || trainingEvalState.link !== 'all' || trainingEvalState.dateIso
+  );
+  const resetBtn = document.getElementById('te-reset-btn');
+  if (resetBtn) resetBtn.classList.toggle('hidden', !isFiltered);
+  const sumEl = document.getElementById('te-filter-summary');
+  if (sumEl) {
+    const dateTag = trainingEvalState.dateIso ? ` • Tanggal ${thFmtDateDisplay(trainingEvalState.dateIso)}` : '';
+    sumEl.textContent = `${countText(filteredRows.length)} responden • ${countText(filteredSessions.length)} sesi${dateTag}`;
+  }
+
+  // Compute KPI metrics
+  let avgSum = 0, avgCnt = 0, satisfiedCnt = 0;
+  let progSum = 0, progCnt = 0, trnSum = 0, trnCnt = 0;
+  const aspectTotals = Object.fromEntries(TE_ASPECTS.map(a => [a.key, { sum: 0, cnt: 0 }]));
+  const uniqModules = new Set(), uniqTrainers = new Set();
+
+  filteredRows.forEach(r => {
+    if (r.moduleKey) uniqModules.add(r.moduleKey);
+    if (r.trainerKey) uniqTrainers.add(r.trainerKey);
+    if (r.averageRating != null) {
+      avgSum += r.averageRating;
+      avgCnt++;
+      if (r.averageRating >= 4.0) satisfiedCnt++;
+    }
+    if (r.programAvg != null) { progSum += r.programAvg; progCnt++; }
+    if (r.trainerAvg != null) { trnSum += r.trainerAvg; trnCnt++; }
+    TE_ASPECTS.forEach(a => {
+      const sc = r.scores[a.key];
+      if (sc != null) { aspectTotals[a.key].sum += sc; aspectTotals[a.key].cnt++; }
+    });
+  });
+
+  const overallAvg = avgCnt ? avgSum / avgCnt : null;
+  const progAvg = progCnt ? progSum / progCnt : null;
+  const trnAvg = trnCnt ? trnSum / trnCnt : null;
+  const satPct = avgCnt ? (satisfiedCnt / avgCnt) * 100 : null;
+  const linkedSessions = filteredSessions.filter(s => s.isLinked).length;
+  const linkedRows = filteredRows.filter(r => r.isLinked).length;
+  const linkedPct = filteredSessions.length ? (linkedSessions / filteredSessions.length) * 100 : 0;
+
+  const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setText('te-kpi-avg', overallAvg != null ? overallAvg.toFixed(2) : '—');
+  const starsEl = document.getElementById('te-kpi-stars');
+  if (starsEl) starsEl.innerHTML = teStarsMarkup(overallAvg);
+  setText('te-kpi-avg-sub', overallAvg != null
+    ? `${satPct.toFixed(1)}% memberi skor ≥ 4.0 • ${countText(avgCnt)} evaluasi`
+    : 'Belum ada data evaluasi pelatihan.');
+  setText('te-kpi-count', countText(filteredRows.length));
+  setText('te-kpi-count-sub', `${countText(filteredSessions.length)} sesi • ${countText(uniqModules.size)} modul • ${countText(uniqTrainers.size)} trainer`);
+  setText('te-kpi-program', progAvg != null ? progAvg.toFixed(2) : '—');
+  setText('te-kpi-trainer', trnAvg != null ? trnAvg.toFixed(2) : '—');
+
+  const aspectAvgsList = TE_ASPECTS.map(a => {
+    const st = aspectTotals[a.key];
+    return { ...a, avg: st.cnt ? st.sum / st.cnt : null, cnt: st.cnt };
+  });
+  const lowestAspect = aspectAvgsList.filter(a => a.avg != null).sort((a, b) => a.avg - b.avg)[0];
+  setText('te-kpi-split-sub', lowestAspect
+    ? `Aspek terendah: ${lowestAspect.label} (${lowestAspect.avg.toFixed(2)})`
+    : '—');
+  setText('te-kpi-linked', `${countText(linkedSessions)} / ${countText(filteredSessions.length)}`);
+  setText('te-kpi-linked-pct', `${linkedPct.toFixed(0)}%`);
+  setText('te-kpi-linked-sub', filteredRows.length
+    ? `${countText(linkedRows)} dari ${countText(filteredRows.length)} responden terhubung ke data trainer`
+    : 'Cocok tanggal, pelatihan & trainer');
+
+  // Render 10 Aspects Bars
+  const aspectsEl = document.getElementById('te-aspects-container');
+  if (aspectsEl) {
+    if (!filteredRows.length) {
+      aspectsEl.innerHTML = '<p class="py-6 text-center text-on-surface-variant font-body-sm">Tidak ada data aspek untuk filter ini.</p>';
+    } else {
+      const renderGroup = (title, items) => `<div>
+        <span class="block font-label-sm text-[11px] uppercase font-semibold text-on-surface-variant mb-2">${escHtml(title)}</span>
+        <div class="flex flex-col gap-2">${items.map(a => {
+          const pct = a.avg != null ? Math.max(0, Math.min(100, (a.avg / 5) * 100)) : 0;
+          return `<div class="flex items-center gap-2.5 text-xs">
+            <span class="w-40 sm:w-44 truncate text-on-surface" title="${escHtml(a.label)}">${escHtml(a.label)}</span>
+            <div class="flex-1 h-2 rounded-full bg-surface-container overflow-hidden">
+              <div class="h-full rounded-full ${teBarColor(a.avg)} transition-all" style="width:${pct.toFixed(1)}%"></div>
+            </div>
+            <span class="w-9 text-right font-mono font-semibold tabular-nums text-on-surface">${a.avg != null ? a.avg.toFixed(2) : '—'}</span>
+          </div>`;
+        }).join('')}</div>
+      </div>`;
+      aspectsEl.innerHTML = renderGroup('Pelatihan & Fasilitas', aspectAvgsList.filter(a => a.group === 'program'))
+        + '<div class="border-t border-surface-container/70 pt-2.5">'
+        + renderGroup('Kompetensi & Penyampaian Trainer', aspectAvgsList.filter(a => a.group === 'trainer'))
+        + '</div>';
+    }
+  }
+
+  // Render Breakdown Table (Per Trainer / Per Modul)
+  const rankMode = trainingEvalState.rankMode;
+  const theadEl = document.getElementById('te-breakdown-thead');
+  const tbodyEl = document.getElementById('te-breakdown-tbody');
+  if (theadEl) {
+    theadEl.innerHTML = `<th class="py-2 px-3">${rankMode === 'trainer' ? 'Nama Trainer' : 'Nama Modul'}</th><th class="py-2 px-3 text-right">Sesi</th><th class="py-2 px-3 text-right">Responden</th><th class="py-2 px-3 text-right">Rata-Rata</th>`;
+  }
+  if (tbodyEl) {
+    const map = new Map();
+    filteredSessions.forEach(s => {
+      const key = rankMode === 'trainer' ? s.trainerKey : s.moduleKey;
+      const label = rankMode === 'trainer' ? s.trainerLabel : s.moduleLabel;
+      const k = key || label;
+      let item = map.get(k);
+      if (!item) {
+        item = { key, label, sessions: 0, linkedSessions: 0, count: 0, sumRating: 0, ratingCount: 0 };
+        map.set(k, item);
+      }
+      item.sessions++;
+      if (s.isLinked) item.linkedSessions++;
+      item.count += s.count;
+      item.sumRating += s.sumRating;
+      item.ratingCount += s.ratingCount;
+    });
+    const list = Array.from(map.values()).sort((a, b) => b.count - a.count || ((b.ratingCount ? b.sumRating / b.ratingCount : 0) - (a.ratingCount ? a.sumRating / a.ratingCount : 0)));
+    tbodyEl.innerHTML = list.length
+      ? list.map(item => {
+        const avg = item.ratingCount ? item.sumRating / item.ratingCount : null;
+        const isSelected = rankMode === 'trainer'
+          ? (item.key && trainingEvalState.trainer === item.key)
+          : (item.key && trainingEvalState.module === item.key);
+        const linkNote = item.linkedSessions > 0
+          ? `<span class="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-success-container text-on-success-container px-1.5 py-0.5 font-mono text-[10px] font-semibold" title="${item.linkedSessions} dari ${item.sessions} sesi terhubung ke Aktivitas Trainer">${item.linkedSessions} link</span>`
+          : '';
+        return `<tr class="${isSelected ? 'bg-primary/10 font-semibold' : 'hover:bg-surface-container-low/60'} transition-colors">
+          <td class="py-2 px-3">
+            <button type="button" data-te-pick-kind="${rankMode}" data-te-pick-key="${escHtml(item.key || '')}" onclick="toggleTrainingEvaluationPick(this)" class="text-left hover:text-primary cursor-pointer inline-flex flex-wrap items-center gap-1">
+              <span>${escHtml(item.label)}</span>${linkNote}
+            </button>
+          </td>
+          <td class="py-2 px-3 text-right font-mono tabular-nums">${countText(item.sessions)}</td>
+          <td class="py-2 px-3 text-right font-mono tabular-nums">${countText(item.count)}</td>
+          <td class="py-2 px-3 text-right font-mono tabular-nums"><span class="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-xs font-semibold ${teScoreBadgeClass(avg)}">★ ${avg != null ? avg.toFixed(2) : '—'}</span></td>
+        </tr>`;
+      }).join('')
+      : '<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="4">Tidak ada data evaluasi pada filter ini.</td></tr>';
+  }
+
+  // Render active view mode (Per Sesi / Semua Responden)
+  const sessView = document.getElementById('te-sessions-view');
+  const rowsView = document.getElementById('te-respondents-view');
+  if (sessView) sessView.classList.toggle('hidden', trainingEvalState.viewMode !== 'sessions');
+  if (rowsView) rowsView.classList.toggle('hidden', trainingEvalState.viewMode !== 'rows');
+  if (trainingEvalState.viewMode === 'sessions') renderTrainingEvaluationSessionsList();
+  else renderTrainingEvaluationRowsTable();
+  syncTrainingEvaluationToggleAllBtn();
+}
+
+window.setTrainingEvaluationFilter = (field, value) => {
+  if (field === 'search') {
+    trainingEvalState.search = String(value || '');
+    trainingEvalState.sessionsPage = 1;
+    trainingEvalState.rowsPage = 1;
+    clearTimeout(trainingEvalSearchTimer);
+    trainingEvalSearchTimer = setTimeout(() => renderTrainingEvaluationSection(window.EXCEL_DATA || {}), 180);
+    return;
+  }
+  if (field === 'month') trainingEvalState.month = String(value || 'ALL');
+  else if (field === 'trainer') trainingEvalState.trainer = String(value || 'ALL');
+  else if (field === 'module') trainingEvalState.module = String(value || 'ALL');
+  else if (field === 'link') trainingEvalState.link = String(value || 'all');
+  trainingEvalState.dateIso = '';
+  trainingEvalState.sessionsPage = 1;
+  trainingEvalState.rowsPage = 1;
+  renderTrainingEvaluationSection(window.EXCEL_DATA || {});
+};
+window.resetTrainingEvaluationFilters = () => {
+  trainingEvalState.search = '';
+  trainingEvalState.month = 'ALL';
+  trainingEvalState.trainer = 'ALL';
+  trainingEvalState.module = 'ALL';
+  trainingEvalState.link = 'all';
+  trainingEvalState.dateIso = '';
+  trainingEvalState.sessionsPage = 1;
+  trainingEvalState.rowsPage = 1;
+  renderTrainingEvaluationSection(window.EXCEL_DATA || {});
+};
+window.setTrainingEvaluationRankMode = mode => {
+  if (!['trainer', 'module'].includes(mode)) return;
+  trainingEvalState.rankMode = mode;
+  renderTrainingEvaluationSection(window.EXCEL_DATA || {});
+};
+window.setTrainingEvaluationViewMode = mode => {
+  if (!['sessions', 'rows'].includes(mode)) return;
+  trainingEvalState.viewMode = mode;
+  renderTrainingEvaluationSection(window.EXCEL_DATA || {});
+};
+window.toggleTrainingEvaluationPick = btn => {
+  const kind = btn && btn.dataset ? btn.dataset.tePickKind : '';
+  const key = btn && btn.dataset ? btn.dataset.tePickKey : '';
+  if (!key) return;
+  if (kind === 'trainer') trainingEvalState.trainer = trainingEvalState.trainer === key ? 'ALL' : key;
+  else if (kind === 'module') trainingEvalState.module = trainingEvalState.module === key ? 'ALL' : key;
+  trainingEvalState.dateIso = '';
+  trainingEvalState.sessionsPage = 1;
+  trainingEvalState.rowsPage = 1;
+  renderTrainingEvaluationSection(window.EXCEL_DATA || {});
+};
+window.toggleTrainingEvaluationSession = btn => {
+  const key = btn && btn.dataset ? btn.dataset.teSessToggle : '';
+  if (!key) return;
+  const card = btn.closest('.rounded-lg');
+  const body = card ? card.querySelector('[data-te-sess-body]') : null;
+  const chevron = btn.querySelector('[data-te-sess-chevron]');
+  const open = !trainingEvalState.expandedSessions.has(key);
+  if (open) trainingEvalState.expandedSessions.add(key);
+  else trainingEvalState.expandedSessions.delete(key);
+  btn.setAttribute('aria-expanded', String(open));
+  if (chevron) chevron.textContent = open ? '−' : '+';
+  if (body) {
+    if (open && !body.innerHTML) {
+      const sess = lastTeFilteredSessions.find(s => s.key === key);
+      if (sess) body.innerHTML = teBuildSessionDetailHtml(sess);
+    }
+    body.classList.toggle('hidden', !open);
+  }
+  syncTrainingEvaluationToggleAllBtn();
+};
+window.toggleAllTrainingEvaluationSessions = () => {
+  const visibleBtns = Array.from(document.querySelectorAll('#te-sessions-list [data-te-sess-toggle]'));
+  if (!visibleBtns.length) return;
+  const shouldOpen = !visibleBtns.every(b => b.getAttribute('aria-expanded') === 'true');
+  visibleBtns.forEach(btn => {
+    const key = btn.getAttribute('data-te-sess-toggle');
+    if (!key) return;
+    if (shouldOpen) trainingEvalState.expandedSessions.add(key);
+    else trainingEvalState.expandedSessions.delete(key);
+  });
+  renderTrainingEvaluationSessionsList();
+};
+window.toggleTrainingEvaluationSessionComments = btn => {
+  const key = btn && btn.dataset ? btn.dataset.teMoreKey : '';
+  if (!key) return;
+  if (trainingEvalState.showAllFeedbackSessions.has(key)) trainingEvalState.showAllFeedbackSessions.delete(key);
+  else trainingEvalState.showAllFeedbackSessions.add(key);
+  const sess = lastTeFilteredSessions.find(s => s.key === key);
+  const card = btn.closest('[data-te-sess-body]');
+  if (sess && card) card.innerHTML = teBuildSessionDetailHtml(sess);
+};
+window.changeTrainingEvaluationPage = (mode, delta) => {
+  if (mode === 'sessions') {
+    trainingEvalState.sessionsPage = Math.max(1, trainingEvalState.sessionsPage + (Number(delta) || 0));
+    renderTrainingEvaluationSessionsList();
+  } else {
+    trainingEvalState.rowsPage = Math.max(1, trainingEvalState.rowsPage + (Number(delta) || 0));
+    renderTrainingEvaluationRowsTable();
+  }
+};
+
 function renderTrainerActivityDashboard(data) {
   const source = data || {};
   const activityRows = Array.isArray(source.trainerActivity) ? source.trainerActivity : [];
   const realizationRows = Array.isArray(source.trainingRealization) ? source.trainingRealization : [];
+  const linkIndex = getTrainerEvaluationLinkIndex(source);
   const activityTrainerName = row => String(row.instructorName || row.trainerName || row.trainer || row.instructor || '').trim();
   const realizationTrainerName = row => String(row.trainerName || row.instructorName || row.trainer || row.instructor || '').trim();
   const hasName = value => value && !['-', '—', '–', '0', 'N/A', 'NONE', 'TBA', 'TBD'].includes(value.trim().toUpperCase());
   const countText = value => Number(value || 0).toLocaleString('id-ID');
   const display = value => String(value == null || value === '' ? '—' : value);
+  const renderRowEvalPill = (dateRaw, topicRaw, trainerRaw) => {
+    const dt = thParseDate(dateRaw);
+    const iso = dt ? thIso(dt) : '';
+    const key = teSessionKey(iso, topicRaw, trainerRaw);
+    const ev = key ? linkIndex.evalBySession.get(key) : null;
+    if (!ev || ev.avgRating == null) return '';
+    return `<div><button type="button" data-eval-date="${escHtml(ev.dateIso)}" data-eval-module="${escHtml(ev.moduleLabel)}" data-eval-trainer="${escHtml(ev.trainerLabel)}" onclick="openEvaluationFromButton(this)" class="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer transition-colors" title="Terhubung ke ${countText(ev.count)} evaluasi peserta (klik untuk buka)">★ ${ev.avgRating.toFixed(2)} (${countText(ev.count)} eval)</button></div>`;
+  };
   const renderTrainerGroups = (rows, sourceName, columnCount, getTrainerName, renderRow) => {
     const groups = new Map();
     rows.forEach((row, index) => {
@@ -6031,13 +7167,20 @@ function renderTrainerActivityDashboard(data) {
     });
     return orderedGroups.map((group, groupIndex) => {
       const groupId = String(groupIndex);
+      const trEval = group.key !== '__missing__' ? linkIndex.evalByTrainer.get(thNorm(group.name)) : null;
+      const trEvalBtn = trEval && trEval.ratingCount
+        ? `<button type="button" data-eval-date="" data-eval-module="" data-eval-trainer="${escHtml(group.name)}" onclick="openEvaluationFromButton(this)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer transition-colors" title="Buka ${countText(trEval.count)} evaluasi peserta untuk ${escHtml(group.name)}">★ ${(trEval.sumRating / trEval.ratingCount).toFixed(2)} (${countText(trEval.count)} eval)</button>`
+        : '';
       return `<tr class="bg-surface-container-low/80" data-trainer-source="${sourceName}" data-trainer-group-header="${groupId}">
         <td class="py-2 px-3" colspan="${columnCount}">
-          <button type="button" class="flex w-full items-center gap-2 text-left text-on-surface hover:text-primary transition-colors cursor-pointer" data-trainer-source="${sourceName}" data-trainer-group="${groupId}" aria-expanded="false" onclick="toggleTrainerActivityGroup(this)">
-            <span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant" data-group-chevron>+</span>
-            <span class="font-semibold">${escHtml(group.name)}</span>
-            <span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] text-on-surface-variant">${countText(group.rows.length)} baris</span>
-          </button>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" class="flex items-center gap-2 text-left text-on-surface hover:text-primary transition-colors cursor-pointer" data-trainer-source="${sourceName}" data-trainer-group="${groupId}" aria-expanded="false" onclick="toggleTrainerActivityGroup(this)">
+              <span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant" data-group-chevron>+</span>
+              <span class="font-semibold">${escHtml(group.name)}</span>
+              <span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] text-on-surface-variant">${countText(group.rows.length)} baris</span>
+            </button>
+            ${trEvalBtn}
+          </div>
         </td>
       </tr>`;
     }).join('');
@@ -6105,11 +7248,13 @@ function renderTrainerActivityDashboard(data) {
         const documentation = /^https?:\/\//i.test(docUrl)
           ? `<a href="${escHtml(docUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded bg-secondary-fixed px-2 py-0.5 font-label-sm text-label-sm font-medium text-on-secondary-fixed hover:bg-secondary hover:text-white transition-colors">Buka</a>`
           : `<span class="text-on-surface-variant">${escHtml(display(docUrl))}</span>`;
+        const trainerVal = activityTrainerName(row);
+        const evalPill = renderRowEvalPill(row.timestampInput, row.trainingProgram, trainerVal);
         return `<tr data-trainer-source="activity" data-trainer-detail-group="${groupId}" class="hover:bg-surface-container-low/60">
           <td class="py-2 px-3 font-mono text-on-surface-variant tabular-nums">${index + 1}</td>
           <td class="py-2 px-3 whitespace-nowrap">${escHtml(thFmtDateDisplay(row.timestampInput))}</td>
-          <td class="py-2 px-3 font-medium">${escHtml(display(activityTrainerName(row)))}</td>
-          <td class="py-2 px-3 max-w-[260px] break-words">${escHtml(display(row.trainingProgram))}</td>
+          <td class="py-2 px-3 font-medium">${escHtml(display(trainerVal))}</td>
+          <td class="py-2 px-3 max-w-[260px] break-words">${escHtml(display(row.trainingProgram))}${evalPill}</td>
           <td class="py-2 px-3 whitespace-nowrap">${escHtml(display(row.shift))}</td>
           <td class="py-2 px-3 max-w-[180px] break-words">${escHtml(display(row.location))}</td>
           <td class="py-2 px-3 text-right font-mono tabular-nums">${escHtml(display(row.totalPeserta))}</td>
@@ -6137,16 +7282,20 @@ function renderTrainerActivityDashboard(data) {
   const realizationBody = document.getElementById('training-realization-tbody');
   if (realizationBody) {
     realizationBody.innerHTML = filteredRealization.length
-      ? renderTrainerGroups(filteredRealization, 'realization', 8, realizationTrainerName, (row, index, groupId) => `<tr data-trainer-source="realization" data-trainer-detail-group="${groupId}" class="hover:bg-surface-container-low/60">
+      ? renderTrainerGroups(filteredRealization, 'realization', 8, realizationTrainerName, (row, index, groupId) => {
+        const trainerVal = realizationTrainerName(row);
+        const evalPill = renderRowEvalPill(row.trainingDate, row.competencyTrainingTopic, trainerVal);
+        return `<tr data-trainer-source="realization" data-trainer-detail-group="${groupId}" class="hover:bg-surface-container-low/60">
           <td class="py-2 px-3 font-mono text-on-surface-variant tabular-nums">${index + 1}</td>
-          <td class="py-2 px-3 font-medium">${escHtml(display(realizationTrainerName(row)))}</td>
+          <td class="py-2 px-3 font-medium">${escHtml(display(trainerVal))}</td>
           <td class="py-2 px-3 whitespace-nowrap">${escHtml(thFmtDateDisplay(row.trainingDate))}</td>
           <td class="py-2 px-3 font-mono whitespace-nowrap">${escHtml(display(row.employeeId))}</td>
           <td class="py-2 px-3">${escHtml(display(row.employeeName))}</td>
           <td class="py-2 px-3">${escHtml(display(row.department))}</td>
-          <td class="py-2 px-3 max-w-[280px] break-words">${escHtml(display(row.competencyTrainingTopic))}</td>
+          <td class="py-2 px-3 max-w-[280px] break-words">${escHtml(display(row.competencyTrainingTopic))}${evalPill}</td>
           <td class="py-2 px-3 whitespace-nowrap">${escHtml(display(row.trainingCategory || row.competencyType))}</td>
-        </tr>`)
+        </tr>`;
+      })
       : `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="8">${realizationQuery ? 'Tidak ada realisasi training yang cocok dengan pencarian.' : 'Belum ada data pada sumber Training Realization.'}</td></tr>`;
   }
   setText('training-realization-result-count', realizationQuery
@@ -6194,15 +7343,17 @@ function renderTrainerActivityDashboard(data) {
           .map(v => String(v || '').trim()).filter(hasName);
         const statusTxt = statusParts.length ? Array.from(new Set(statusParts)).slice(0, 2).join(' • ') : '—';
         const dateTxt = typeof heFormatDateRange === 'function' ? heFormatDateRange(row) : thFmtDateDisplay(row.startDate || row.endDate || row.refresherDate);
+        const trainerVal = heTrainerName(row);
+        const evalPill = renderRowEvalPill(row.startDate || row.endDate || row.refresherDate, row.trainingType || row.sourceSheet, trainerVal);
         return `<tr data-trainer-source="he" data-trainer-detail-group="${groupId}" class="hover:bg-surface-container-low/60">
           <td class="py-2 px-3 font-mono text-on-surface-variant tabular-nums">${index + 1}</td>
-          <td class="py-2 px-3 font-medium">${escHtml(display(heTrainerName(row)))}</td>
+          <td class="py-2 px-3 font-medium">${escHtml(display(trainerVal))}</td>
           <td class="py-2 px-3 whitespace-nowrap font-mono">${escHtml(dateTxt)}</td>
           <td class="py-2 px-3 font-mono whitespace-nowrap">${escHtml(display(row.employeeId))}</td>
           <td class="py-2 px-3">${escHtml(display(row.employeeName))}</td>
           <td class="py-2 px-3">${escHtml(display(row.company))}</td>
           <td class="py-2 px-3 font-semibold text-secondary whitespace-nowrap">${escHtml(display(row.unitName))}</td>
-          <td class="py-2 px-3 max-w-[240px] break-words">${escHtml(activityTxt)}</td>
+          <td class="py-2 px-3 max-w-[240px] break-words">${escHtml(activityTxt)}${evalPill}</td>
           <td class="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">${escHtml(hrsCell)}</td>
           <td class="py-2 px-3 max-w-[240px] break-words text-on-surface-variant">${escHtml(statusTxt)}</td>
         </tr>`;
@@ -6214,8 +7365,26 @@ function renderTrainerActivityDashboard(data) {
     : `${countText(heRows.length)} baris`);
   setText('he-trainer-records-groups-count', `${countText(trainerActivityGroupRegistry.he.length)} grup instruktur`);
 
+  // Update Sub-Tab badges & connection summary
+  setText('ta-subtab-count-activity', countText(activityRows.length + realizationNamedRows + heNamedRows));
+  setText('ta-subtab-count-evaluation', countText(linkIndex.evalRows.length));
+  setText('ta-banner-summary', linkIndex.evalRows.length
+    ? `${countText(linkIndex.evalRows.length)} evaluasi • ${countText(linkIndex.linkedSessionCount)} sesi terhubung`
+    : `${countText(activityRows.length)} log aktivitas trainer`);
+  const linkDot = document.getElementById('ta-subtab-link-dot');
+  const linkStatus = document.getElementById('ta-subtab-link-status');
+  if (linkDot) {
+    linkDot.className = 'w-2 h-2 rounded-full ' + (linkIndex.linkedSessionCount > 0 ? 'bg-success' : (linkIndex.evalRows.length ? 'bg-warning' : 'bg-surface-container-highest'));
+  }
+  if (linkStatus) {
+    linkStatus.textContent = !linkIndex.evalRows.length
+      ? 'Menunggu data trainingEvaluation'
+      : `${countText(linkIndex.linkedSessionCount)} dari ${countText(linkIndex.evalSessions.length)} sesi evaluasi terhubung ke Aktivitas Trainer`;
+  }
+
   try { renderTrainerHoursSection(source); } catch (error) { console.error('Jam training trainer gagal dirender:', error); }
   try { renderHeTrainerHoursSection(source); } catch (error) { console.error('Jam kegiatan instruktur HE gagal dirender:', error); }
+  try { renderTrainingEvaluationSection(source); } catch (error) { console.error('Evaluasi pelatihan gagal dirender:', error); }
 }
 
 window.toggleTrainerActivityGroup = button => {
@@ -6274,3 +7443,170 @@ window.setTrainerActivitySearch = (source, value) => {
   clearTimeout(trainerActivitySearchTimers[source]);
   trainerActivitySearchTimers[source] = setTimeout(() => renderTrainerActivityDashboard(window.EXCEL_DATA || {}), 180);
 };
+
+// =========================================================================
+// INTERAKTIVITAS LINTAS PANEL, TOOLTIP GRAFIK INSTAN & NAVIGASI KEYBOARD
+// =========================================================================
+window.jumpToEmpMatrixDept = function (deptName) {
+  const raw = String(deptName || '').trim();
+  if (!raw) return;
+  switchDashboardTab(12);
+  const sel = document.getElementById('emp-matrix-dept-select');
+  if (sel) {
+    const matched = typeof matchDepartment === 'function' ? matchDepartment(raw) : null;
+    const targetKey = matched ? matched.key : raw;
+    const opt = Array.from(sel.options).find(o => o.value.toLowerCase() === targetKey.toLowerCase());
+    if (opt) {
+      sel.value = opt.value;
+      if (typeof window.onEmpMatrixFilterChange === 'function') window.onEmpMatrixFilterChange();
+      showToastNotification(`Matriks Kompetensi difilter: ${opt.textContent.trim()}`);
+      return;
+    }
+    const search = document.getElementById('emp-matrix-search');
+    if (search) {
+      sel.value = 'ALL';
+      search.value = raw;
+      if (typeof window.onEmpMatrixFilterChange === 'function') window.onEmpMatrixFilterChange();
+      if (typeof window.onEmpMatrixSearch === 'function') window.onEmpMatrixSearch(raw);
+      showToastNotification(`Mencari departemen "${raw}" di Matriks Kompetensi`);
+    }
+  }
+};
+
+window.jumpToComplianceSearch = function (query) {
+  const q = String(query || '').trim();
+  switchDashboardTab(1);
+  if (typeof window.setTrainingMatrixTab === 'function') window.setTrainingMatrixTab('safety');
+  const inp = document.getElementById('training-matrix-search');
+  if (inp) {
+    inp.value = q;
+    trainingMatrixSearch = q;
+    trainingMatrixPage = 1;
+    renderTrainingMatrixTab(activeTrainingMatrixTab, window.EXCEL_DATA || {});
+    inp.scrollIntoView({ behavior: motionBehavior(), block: 'center' });
+    showToastNotification(`Menampilkan modul "${q}"`);
+  }
+};
+
+window.filterComplianceByDept = function (deptName) {
+  const q = String(deptName || '').trim();
+  if (!q) return;
+  const inp = document.getElementById('compliance-search-input');
+  if (!inp) return;
+  const same = inp.value.trim().toLowerCase() === q.toLowerCase();
+  inp.value = same ? '' : q;
+  currentChipStatus = 'ALL';
+  updateChipStyles();
+  applyComplianceFilters();
+  const auditEl = document.getElementById('compliance-audit-section');
+  if (auditEl && !same) auditEl.scrollIntoView({ behavior: motionBehavior(), block: 'nearest' });
+  showToastNotification(same ? 'Filter departemen direset' : `Tabel Audit difilter: ${q}`);
+};
+
+(function initDashboardInteractivity() {
+  const setup = () => {
+    // 1. Tooltip mengambang instan untuk seluruh elemen SVG dengan <title>
+    const tip = document.getElementById('chart-float-tip');
+    const main = document.querySelector('main');
+    if (tip && main) {
+      let activeHost = null;
+      const moveTip = e => {
+        const pad = 12;
+        const tw = tip.offsetWidth || 180;
+        const th = tip.offsetHeight || 36;
+        let x = e.clientX + pad;
+        let y = e.clientY - th - pad;
+        if (x + tw > window.innerWidth - 8) x = Math.max(8, e.clientX - tw - pad);
+        if (y < 8) y = e.clientY + pad + 6;
+        tip.style.left = x + 'px';
+        tip.style.top = y + 'px';
+      };
+      const findTipHost = el => {
+        let cur = el;
+        while (cur && cur !== main) {
+          if (cur.namespaceURI === 'http://www.w3.org/2000/svg') {
+            if (cur.dataset && cur.dataset.tip) return cur;
+            const t = cur.querySelector(':scope > title');
+            if (t && t.textContent.trim()) {
+              cur.setAttribute('data-tip', t.textContent.trim());
+              t.remove();
+              return cur;
+            }
+          }
+          cur = cur.parentNode;
+        }
+        return null;
+      };
+      main.addEventListener('mouseover', e => {
+        const host = findTipHost(e.target);
+        if (!host) return;
+        activeHost = host;
+        tip.textContent = host.getAttribute('data-tip') || '';
+        tip.classList.add('is-visible');
+        tip.setAttribute('aria-hidden', 'false');
+        moveTip(e);
+      });
+      main.addEventListener('mousemove', e => {
+        if (activeHost) moveTip(e);
+      });
+      main.addEventListener('mouseout', e => {
+        if (!activeHost) return;
+        if (!e.relatedTarget || !activeHost.contains(e.relatedTarget)) {
+          activeHost = null;
+          tip.classList.remove('is-visible');
+          tip.setAttribute('aria-hidden', 'true');
+        }
+      });
+    }
+
+    // 2. Aksesibilitas keyboard: Enter/Space pada [role="button"], panah tab, dan "/" fokus cari
+    document.addEventListener('keydown', e => {
+      const target = e.target;
+      const isField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+      if ((e.key === 'Enter' || e.key === ' ') && target && target.getAttribute && target.getAttribute('role') === 'button' && target.tagName !== 'BUTTON') {
+        e.preventDefault();
+        target.click();
+        return;
+      }
+      if (!isField && e.key === '/') {
+        const visiblePanel = document.querySelector('main section[role="tabpanel"]:not(.hidden)');
+        const search = visiblePanel && visiblePanel.querySelector('input[type="search"], input[type="text"]');
+        if (search) {
+          e.preventDefault();
+          search.focus();
+          search.select();
+        }
+      }
+    });
+
+    const tabBar = document.getElementById('dashboard-tab-bar');
+    if (tabBar) {
+      tabBar.addEventListener('keydown', e => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        const tabs = Array.from(tabBar.querySelectorAll('[role="tab"]'));
+        const idx = tabs.indexOf(document.activeElement);
+        if (idx === -1) return;
+        e.preventDefault();
+        const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+        next.focus();
+        next.click();
+      });
+    }
+
+    // 3. Tombol Kembali ke Atas (passive scroll)
+    const topBtn = document.getElementById('scroll-top-btn');
+    if (topBtn) {
+      let ticking = false;
+      const syncScrollBtn = () => {
+        topBtn.classList.toggle('is-visible', window.scrollY > 360);
+        ticking = false;
+      };
+      window.addEventListener('scroll', () => {
+        if (!ticking) { ticking = true; requestAnimationFrame(syncScrollBtn); }
+      }, { passive: true });
+      syncScrollBtn();
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
+  else setup();
+})();

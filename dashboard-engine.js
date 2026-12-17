@@ -211,9 +211,8 @@
   function renderAllDashboardFromExcel(data) {
     if (!data) return;
 
-    // 10 Tab Pemetaan Standardisasi (Nama Baru camelCase, Nama Lama & Excel)
+    // Tab Pemetaan Standardisasi (Nama Baru camelCase, Nama Lama & Excel)
     const realisasi = getSheetData(data, 'trainingRealization');
-    const budget = getSheetData(data, 'trainingBudget');
     let allManpower = getSheetData(data, 'manpower');
     const mpInternal = getSheetData(data, 'manpowerInternal', 'manpower_internal');
     const mpMitra = getSheetData(data, 'manpowerMitra', 'manpower_mitra');
@@ -473,11 +472,19 @@
       const extraMandatoryTopicStats = collectTopicStats ? new Map() : null;
       const topicDates = collectTopicStats ? new Map() : null;
       const mandatoryTopicDates = collectTopicStats ? new Map() : null;
-      const recordTopicDate = (store, topic, isDone, ts) => {
+      const recordTopicDate = (store, topic, departmentKey, isDone, ts) => {
         if (!isDone) return;
-        if (!store.has(topic)) store.set(topic, { ts: [], undated: 0 });
+        if (!store.has(topic)) store.set(topic, { ts: [], undated: 0, byDept: {} });
         const entry = store.get(topic);
-        if (ts == null) entry.undated++; else entry.ts.push(ts);
+        const dk = departmentKey || '__shared__';
+        if (!entry.byDept[dk]) entry.byDept[dk] = { ts: [], undated: 0 };
+        if (ts == null) {
+          entry.undated++;
+          entry.byDept[dk].undated++;
+        } else {
+          entry.ts.push(ts);
+          entry.byDept[dk].ts.push(ts);
+        }
       };
       const recordTopicStat = (statsMap, topic, departmentKey, isDone) => {
         if (!statsMap.has(topic)) statsMap.set(topic, {});
@@ -581,10 +588,10 @@
             if (topicStats) {
               const departmentKey = matchedKey || '__shared__';
               recordTopicStat(topicStats, reqTopic, departmentKey, isDone);
-              recordTopicDate(topicDates, reqTopic, isDone, doneTs);
+              recordTopicDate(topicDates, reqTopic, departmentKey, isDone, doneTs);
               if (mandatoryReqSet && mandatoryReqSet.has(reqTopic)) {
                 recordTopicStat(mandatoryTopicStats, reqTopic, departmentKey, isDone);
-                recordTopicDate(mandatoryTopicDates, reqTopic, isDone, doneTs);
+                recordTopicDate(mandatoryTopicDates, reqTopic, departmentKey, isDone, doneTs);
               }
             }
           });
@@ -769,6 +776,7 @@
     const buildTrainingMatrixTrend = (matrixRows, sourceTopicStats, sourceTopicDates) => {
       let target = 0, undated = 0;
       const events = [];
+      const deptEvents = {};
       const seenTopics = new Set();
       const canonLookup = buildCanonTopicLookup(sourceTopicStats);
       matrixRows.forEach(row => {
@@ -780,11 +788,22 @@
             if (c) target += c.total;
           });
           const dated = sourceTopicDates && sourceTopicDates.get(topic);
-          if (dated) { dated.ts.forEach(t => events.push(t)); undated += dated.undated; }
+          if (dated) {
+            dated.ts.forEach(t => events.push(t));
+            undated += dated.undated;
+            if (dated.byDept) {
+              Object.entries(dated.byDept).forEach(([dk, de]) => {
+                if (!deptEvents[dk]) deptEvents[dk] = { ts: [], undated: 0 };
+                de.ts.forEach(t => deptEvents[dk].ts.push(t));
+                deptEvents[dk].undated += de.undated;
+              });
+            }
+          }
         });
       });
       events.sort((x, y) => x - y);
-      return { target, events, undated };
+      Object.values(deptEvents).forEach(de => de.ts.sort((x, y) => x - y));
+      return { target, events, undated, deptEvents };
     };
 
     const safetyMatrixRows = TRAINING_MATRIX_INTERNAL.filter(row => row.safety);
@@ -924,6 +943,9 @@
         safety: buildTrainingMatrixTrend(safetyMatrixRows, scopedStats.mandatoryTopicStats, scopedStats.mandatoryTopicDates),
         all: buildTrainingMatrixTrend(TRAINING_MATRIX_INTERNAL, scopedStats.topicStats, scopedStats.topicDates)
       };
+      if (typeof renderReportDashboard === 'function') {
+        lazyPanel(13, () => renderReportDashboard(data));
+      }
     };
 
     window.__applyComplianceScopeFilters = applyComplianceScopeFilters;
@@ -968,7 +990,7 @@
       qualityNote.classList.toggle('hidden', qualityMessages.length === 0);
     }
 
-    // Fallback scope kepatuhan (dipakai saat tab External aktif di panel Kepatuhan)
+    // Fallback scope kepatuhan (dipakai jika data tab spesifik belum tersedia)
     const deptStats = statsTotal.deptStats;
     const sharedSiteStats = statsTotal.sharedSiteStats || { total: 0, done: 0, pending: 0, mp: 0 };
     window.COMPLIANCE_DEFAULT_SCOPE = { deptStats, shared: sharedSiteStats, label: 'Seluruh standar JCS (Internal + Mitra)', source: 'Manpower (Internal & Mitra) × Job Competency Standards × Realisasi Training' };
@@ -1079,151 +1101,6 @@
     if (elJobComp) elJobComp.textContent = `${compList.length.toLocaleString('id-ID')} Standar Modul`;
     if (elJobMp) elJobMp.textContent = `${totalManpowerCount.toLocaleString('id-ID')} Karyawan`;
 
-    // =========================================================================
-    // 2. PANEL 2: RENCANA & ANGGARAN PELATIHAN (BUDGET 2027)
-    // =========================================================================
-    let totalAnggaran = 0;
-    const deptBudgetMap = {};
-    const topicBudgetMap = {};
-    const topicTypeMap = {};
-    const allBudgetDepts = new Set();
-    const allBudgetTopics = new Set();
-    let esdmTotal = 0;
-
-    const hasEsdmKeyword = text => /\b(POP|POM|POU)\b/i.test(String(text || ''));
-    budget.forEach(b => {
-      const rawCost = b.hoCost;
-      const cost = bersihkanRupiah(rawCost);
-      totalAnggaran += cost;
-
-      const dept = (b.divisionDepartment || b.department || 'Lainnya').toString().trim();
-      if (dept) {
-        allBudgetDepts.add(dept);
-        deptBudgetMap[dept] = (deptBudgetMap[dept] || 0) + cost;
-      }
-
-      const topic = (b.topicTitle || b.trainingName || 'Lainnya').toString().trim();
-      if (topic) {
-        allBudgetTopics.add(topic);
-        topicBudgetMap[topic] = (topicBudgetMap[topic] || 0) + cost;
-        topicTypeMap[topic] = b.type || b.category || 'Learning';
-      }
-
-      if (hasEsdmKeyword(topic)) {
-        esdmTotal += cost;
-      }
-    });
-
-    const totalRencana = budget.length;
-    const rataRata = totalRencana > 0 ? totalAnggaran / totalRencana : 0;
-
-    lazyPanel(4, () => {
-    // 5 KPI Cards di Panel Budget
-    const elAnggaran = document.getElementById('kpiAnggaran');
-    const elRencana = document.getElementById('kpiRencana');
-    const elRataRata = document.getElementById('kpiRataRata');
-    const elDept = document.getElementById('kpiDept');
-    const elTopik = document.getElementById('kpiTopik');
-    const elTotalBadge = document.getElementById('budget-total-badge');
-
-    if (elAnggaran) elAnggaran.textContent = formatIDR(totalAnggaran);
-    if (elRencana) elRencana.textContent = totalRencana.toLocaleString('id-ID');
-    if (elRataRata) elRataRata.textContent = formatIDR(rataRata);
-    if (elDept) elDept.textContent = allBudgetDepts.size.toLocaleString('id-ID');
-    if (elTopik) elTopik.textContent = allBudgetTopics.size.toLocaleString('id-ID');
-    if (elTotalBadge) elTotalBadge.textContent = 'Rp' + (totalAnggaran / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' Juta';
-
-    // Top 14 Departemen Table & Visual Bars
-    const sortedDepts = Object.entries(deptBudgetMap).sort((a, b) => b[1] - a[1]).slice(0, 14);
-    const maxDeptVal = sortedDepts.length > 0 ? sortedDepts[0][1] : 1;
-
-    const deptTbody = document.getElementById('budget-dept-tbody');
-    if (deptTbody && sortedDepts.length > 0) {
-      deptTbody.innerHTML = sortedDepts.map(([deptName, val], idx) => {
-        const pct = totalAnggaran > 0 ? ((val / totalAnggaran) * 100).toFixed(1) : '0.0';
-        return `<tr class="hover:bg-surface-container-low transition-colors">
-          <td class="py-2 px-3 font-medium">${idx + 1}. ${escHtml(deptName)}</td>
-          <td class="py-2 px-3 text-right font-mono font-semibold">${formatIDR(val)}</td>
-          <td class="py-2 px-3 text-right font-mono">${pct}%</td>
-          <td class="py-2 px-3"><div class="w-full bg-surface-container h-2 rounded overflow-hidden"><div class="bg-secondary h-full rounded" style="width: ${Math.min(100, parseFloat(pct) * 4)}%;"></div></div></td>
-        </tr>`;
-      }).join('');
-    }
-
-    const deptBars = document.getElementById('budget-dept-bars');
-    if (deptBars && sortedDepts.length > 0) {
-      deptBars.innerHTML = sortedDepts.slice(0, 10).map(([deptName, val], idx) => {
-        const pct = totalAnggaran > 0 ? ((val / totalAnggaran) * 100).toFixed(1) : '0.0';
-        const widthPct = maxDeptVal > 0 ? ((val / maxDeptVal) * 100).toFixed(1) : '0';
-        const barColor = idx === 0 ? 'bg-primary text-on-primary' : (idx < 4 ? 'bg-secondary text-on-secondary' : (idx < 7 ? 'bg-surface-tint text-on-primary' : 'bg-outline-variant'));
-        return `<div class="flex items-center gap-2 font-body-sm text-body-sm">
-          <span class="w-36 truncate text-on-surface" title="${escHtml(deptName)}">${escHtml(deptName)}</span>
-          <div class="flex-1 bg-surface-container h-4 rounded overflow-hidden">
-            <div class="${barColor} h-full rounded flex items-center justify-end pr-1 font-mono text-[12px]" style="width: ${widthPct}%;">${idx < 7 ? formatShortMillion(val) : ''}</div>
-          </div>
-          <span class="font-mono text-label-sm text-on-surface-variant w-10 text-right">${pct}%</span>
-        </div>`;
-      }).join('');
-    }
-
-    // Top 3 Konsentrasi
-    const top3Sum = sortedDepts.slice(0, 3).reduce((acc, cur) => acc + cur[1], 0);
-    const top3Pct = totalAnggaran > 0 ? ((top3Sum / totalAnggaran) * 100).toFixed(1) : '0.0';
-    const elTop3Lbl = document.getElementById('budget-top3-label');
-    const elTop3Val = document.getElementById('budget-top3-val');
-    if (elTop3Lbl) elTop3Lbl.textContent = `Top 3 departemen: ${top3Pct}%`;
-    if (elTop3Val) elTop3Val.textContent = formatIDR(top3Sum);
-
-    // Top 14 Topik Table & Bars
-    const sortedTopics = Object.entries(topicBudgetMap).sort((a, b) => b[1] - a[1]).slice(0, 14);
-    const maxTopicVal = sortedTopics.length > 0 ? sortedTopics[0][1] : 1;
-
-    const topicTbody = document.getElementById('budget-topic-tbody');
-    if (topicTbody && sortedTopics.length > 0) {
-      topicTbody.innerHTML = sortedTopics.map(([topicName, val], idx) => {
-        const pct = totalAnggaran > 0 ? ((val / totalAnggaran) * 100).toFixed(1) : '0.0';
-        const tType = topicTypeMap[topicName] || 'External';
-        const isMandatory = hasEsdmKeyword(topicName) || topicName.toUpperCase().includes('K3');
-        const badgeCls = isMandatory ? 'bg-error-container text-on-error-container font-semibold' : 'bg-secondary-fixed text-on-secondary-fixed font-semibold';
-        return `<tr class="hover:bg-surface-container-low transition-colors">
-          <td class="py-2 px-3 font-medium">${idx + 1}. ${escHtml(topicName)}</td>
-          <td class="py-2 px-3 text-right font-mono font-semibold">${formatIDR(val)}</td>
-          <td class="py-2 px-3 text-right font-mono">${pct}%</td>
-          <td class="py-2 px-3 text-center"><span class="px-1.5 py-0.5 rounded ${badgeCls} font-label-sm text-label-sm">${escHtml(tType)}</span></td>
-        </tr>`;
-      }).join('');
-    }
-
-    const topicBars = document.getElementById('budget-topic-bars');
-    if (topicBars && sortedTopics.length > 0) {
-      topicBars.innerHTML = sortedTopics.slice(0, 10).map(([topicName, val], idx) => {
-        const pct = totalAnggaran > 0 ? ((val / totalAnggaran) * 100).toFixed(1) : '0.0';
-        const widthPct = maxTopicVal > 0 ? ((val / maxTopicVal) * 100).toFixed(1) : '0';
-        const barColor = idx === 0 ? 'bg-primary text-on-primary' : (idx < 4 ? 'bg-secondary text-on-secondary' : (idx < 7 ? 'bg-surface-tint text-on-primary' : 'bg-outline-variant'));
-        return `<div class="flex items-center gap-2 font-body-sm text-body-sm">
-          <span class="w-40 truncate text-on-surface ${idx === 0 ? 'font-medium' : ''}" title="${escHtml(topicName)}">${idx + 1}. ${escHtml(topicName)}</span>
-          <div class="flex-1 bg-surface-container h-4 rounded overflow-hidden">
-            <div class="${barColor} h-full rounded flex items-center justify-end pr-1 font-mono text-[12px]" style="width: ${widthPct}%;">${idx < 7 ? formatShortMillion(val) : ''}</div>
-          </div>
-          <span class="font-mono text-label-sm text-on-surface-variant w-10 text-right">${pct}%</span>
-        </div>`;
-      }).join('');
-    }
-
-    if (sortedTopics.length > 0) {
-      const top1Name = sortedTopics[0][0];
-      const top1Pct = totalAnggaran > 0 ? ((sortedTopics[0][1] / totalAnggaran) * 100).toFixed(1) : '0.0';
-      const elTop1 = document.getElementById('budget-top1-topic');
-      if (elTop1) elTop1.textContent = `${top1Name.substring(0, 24)} (${top1Pct}%)`;
-    }
-
-    const elEsdm = document.getElementById('budget-esdm-val');
-    if (elEsdm && esdmTotal > 0) {
-      const esdmPct = totalAnggaran > 0 ? ((esdmTotal / totalAnggaran) * 100).toFixed(1) : '0.0';
-      elEsdm.textContent = `${formatIDR(esdmTotal)} (${esdmPct}%)`;
-    }
-    }, 'budget');
-
     // Siapkan daftar manpower terdeduplikasi untuk modal rumus, Matriks Karyawan, & modul tambahan
     window.allManpowerList = allManpower;
     window.internalManpowerList = internalManpower;
@@ -1240,7 +1117,7 @@
     const headerLiveDot = document.getElementById('header-live-dot');
     const headerLiveText = document.getElementById('header-live-text');
     if (headerLiveText) headerLiveText.textContent = 'Tersinkron';
-    if (headerLiveDot) headerLiveDot.className = 'w-1.5 h-1.5 rounded-full bg-on-tertiary-container animate-pulse';
+    if (headerLiveDot) headerLiveDot.className = 'w-1.5 h-1.5 rounded-full bg-success';
 
     if (typeof renderTrainingMatrixTab === 'function') {
       lazyPanel(1, () => renderTrainingMatrixTab(activeTrainingMatrixTab, data), 'matrix');
@@ -1253,6 +1130,9 @@
     }
     if (typeof renderEmployeeMatrixDashboard === 'function') {
       lazyPanel(12, () => renderEmployeeMatrixDashboard(data));
+    }
+    if (typeof renderReportDashboard === 'function') {
+      lazyPanel(13, () => renderReportDashboard(data));
     }
   }
 
@@ -1465,23 +1345,11 @@
     window.UNMAPPED_DEPARTMENTS = Array.from(unmapped).sort((a, b) => a.localeCompare(b, 'id'));
   }
 
-  // Tampilkan tahun anggaran dominan hanya pada elemen target tahun anggaran (tidak menimpa teks tanggal di panel lain)
-  function applyBudgetYear(budget) {
-    const cnt = {};
-    (budget || []).forEach(b => { const y = String(b.year || '').trim(); if (/^\d{4}$/.test(y)) cnt[y] = (cnt[y] || 0) + 1; });
-    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
-    const yearText = top ? top[0] : '';
-    const bty = document.getElementById('budget-tab-year');
-    if (bty) bty.textContent = yearText;
-    document.querySelectorAll('[data-budget-year]').forEach(el => { el.textContent = yearText; });
-  }
-
   // =========================================================================
   // TAB "DATA SPREADSHEET": tampilkan SEMUA tab & kolom apa adanya
   // =========================================================================
   const TAB_LABELS = {
     trainingRealization: 'Realisasi Pelatihan',
-    trainingBudget: 'Anggaran Pelatihan',
     manpower: 'Manpower',
     manpowerInternal: 'Manpower Internal',
     manpowerMitra: 'Manpower Mitra',
@@ -1492,6 +1360,8 @@
     assessmentResults: 'Hasil Asesmen',
     simulatorResults: 'Hasil Simulator',
     trainerActivity: 'Aktivitas Trainer',
+    trainingEvaluation: 'Evaluasi Pelatihan',
+    lndTrainerList: 'Daftar Trainer L&D',
     summary: 'Summary',
     schedule: 'Schedule'
   };
@@ -1520,8 +1390,8 @@
     const box = document.getElementById('explorer-chips'); if (!box) return;
     box.innerHTML = SHEET_KEYS.map(k => {
       const n = (window.EXCEL_DATA[k] || []).length, missing = PAYLOADS[k] && PAYLOADS[k].found === false;
-      const act = k === exKey ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-high text-on-surface hover:bg-surface-variant';
-      return `<button type="button" data-k="${k}" class="px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-all ${act}">${esc(TAB_LABELS[k] || k)} <span class="opacity-70 font-mono">${missing ? 'tidak ada' : n.toLocaleString('id-ID')}</span></button>`;
+      const act = k === exKey ? 'bg-primary text-on-primary' : 'bg-white border border-outline-variant text-on-surface hover:bg-surface-container-low';
+      return `<button type="button" data-k="${k}" class="px-2.5 py-1 rounded font-label-sm text-label-sm font-medium transition-colors ${act}">${esc(TAB_LABELS[k] || k)} <span class="opacity-75 font-mono">${missing ? 'tidak ada' : n.toLocaleString('id-ID')}</span></button>`;
     }).join('');
     box.querySelectorAll('button').forEach(b => b.onclick = () => { exKey = b.dataset.k; exPage = 0; exQuery = ''; document.getElementById('explorer-search').value = ''; renderExplorer(); });
   }
@@ -1540,8 +1410,8 @@
   function renderNow() {
     const d = window.EXCEL_DATA;
     syncDepartments(d);
+    if (typeof getLndTrainerRoster === 'function') getLndTrainerRoster(d);
     renderAllDashboardFromExcel(d);
-    applyBudgetYear(d.trainingBudget || []);
     if (!document.getElementById('panel-data').classList.contains('hidden')) renderExplorer();
     const t = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
     const upd = document.getElementById('data-updated-label');
@@ -1560,6 +1430,145 @@
     const j = await fetchJson('sheets=' + (keys || SHEET_KEYS).map(encodeURIComponent).join(','), force, 90000, 1);
     if (!j.success || !j.payloads) throw new Error(j.error || 'Respons batch tidak valid');
     return j;
+  }
+
+  const GVIZ_EVAL_FIELDS = [
+    ['trainingDate', ['trainingdate', 'tanggal', 'date', 'tanggalpelatihan', 'tanggaltraining'], 'Tanggal'],
+    ['company', ['company', 'perusahaan', 'pt'], 'Company'],
+    ['trainingModule', ['trainingmodule', 'namamodul', 'namapelatihan', 'trainingtopic', 'modulename'], 'Nama Modul'],
+    ['trainerName', ['trainername', 'namatrainer', 'trainer', 'instructor', 'namapengajar'], 'Nama Trainer'],
+    ['kesesuaianPelatihan', ['kesesuaianpelatihan'], 'Kesesuaian Pelatihan'],
+    ['kualitasMateri', ['kualitasmateri'], 'Kualitas Materi'],
+    ['metodePembelajaran', ['metodepembelajaran'], 'Metode Pembelajaran'],
+    ['fasilitasPelatihan', ['fasilitaspelatihan'], 'Fasilitas Pelatihan'],
+    ['manfaatPelatihan', ['manfaatpelatihan'], 'Manfaat Pelatihan'],
+    ['penguasaanMateri', ['penguasaanmateri'], 'Penguasaan Materi'],
+    ['komunikasiPelatih', ['komunikasipelatih', 'kemampuankomunikasipelatih'], 'Kemampuan Komunikasi Pelatih'],
+    ['kompetensiPelatih', ['kompetensipelatih', 'kompetensipemahamanpelatih'], 'Kompetensi Pemahaman Pelatih'],
+    ['keterlibatanPeserta', ['keterlibatanpeserta'], 'Keterlibatan Peserta'],
+    ['responsivitasPelatih', ['responsivitaspelatih'], 'Responsivitas Pelatih'],
+    ['averageRating', ['averagerating', 'rataratarating', 'rating', 'skorratarata'], 'Rata-Rata Rating'],
+    ['perluDitingkatkan', ['perluditingkatkan', 'saran', 'masukan'], 'Perlu Ditingkatkan'],
+    ['sudahBagus', ['sudahbagus', 'halpositif', 'komentarpositif'], 'Sudah Bagus']
+  ];
+  function parseGvizEvalDate(cell) {
+    if (!cell) return '';
+    const v = cell.v != null ? String(cell.v) : '';
+    const m = v.match(/^Date\((\d+),(\d+),(\d+)/);
+    if (m) return `${m[1]}-${String(Number(m[2]) + 1).padStart(2, '0')}-${String(Number(m[3])).padStart(2, '0')}`;
+    const txt = String(cell.f != null ? cell.f : v).trim();
+    const dmy = txt.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    return txt;
+  }
+  function loadGvizEvalJsonp(sheetName) {
+    return new Promise((resolve, reject) => {
+      if (typeof document === 'undefined' || !document.head) return reject(new Error('DOM tidak tersedia'));
+      const cb = '__paniGvizEval_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const s = document.createElement('script');
+      let done = false;
+      const cleanup = () => {
+        try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+        if (s.parentNode) s.parentNode.removeChild(s);
+      };
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        cleanup();
+        reject(new Error('Timeout membaca gviz trainingEvaluation'));
+      }, 25000);
+      window[cb] = payload => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve(payload);
+      };
+      s.onerror = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error('Gagal memuat gviz trainingEvaluation'));
+      };
+      s.src = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=${encodeURIComponent('out:json;responseHandler:' + cb)}&headers=1&sheet=${encodeURIComponent(sheetName)}&_=${Date.now()}`;
+      document.head.appendChild(s);
+    });
+  }
+  async function fetchTrainingEvaluationGviz() {
+    if (typeof SPREADSHEET_ID === 'undefined' || !SPREADSHEET_ID) return null;
+    const sheetName = 'trainingEvaluation';
+    let obj = null;
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 25000);
+      const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(sheetName)}&_=${Date.now()}`;
+      const res = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const text = await res.text();
+        const m = text.match(/setResponse\(([\s\S]*)\);?\s*$/);
+        if (m) obj = JSON.parse(m[1]);
+      }
+    } catch (e) {
+      obj = null;
+    }
+    if (!obj) {
+      obj = await loadGvizEvalJsonp(sheetName);
+    }
+    if (!obj || obj.status === 'error' || !obj.table || !Array.isArray(obj.table.cols)) {
+      throw new Error('Respons gviz trainingEvaluation tidak valid');
+    }
+    const normCol = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const aliasToField = new Map();
+    GVIZ_EVAL_FIELDS.forEach(([field, aliases, defaultLabel]) => {
+      aliases.forEach(a => aliasToField.set(a, { field, defaultLabel }));
+    });
+    const colMap = [];
+    const used = new Set();
+    obj.table.cols.forEach((col, idx) => {
+      const hit = aliasToField.get(normCol(col && col.label));
+      if (hit && !used.has(hit.field)) {
+        used.add(hit.field);
+        colMap.push({ idx, field: hit.field, label: String((col && col.label) || hit.defaultLabel).replace(/_/g, ' ').trim() });
+      }
+    });
+    if (!colMap.length) return { success: true, key: 'trainingEvaluation', found: false, headers: [], labels: [], rows: [] };
+    const rows = [];
+    (obj.table.rows || []).forEach(r => {
+      const cells = (r && r.c) || [];
+      const rec = new Array(colMap.length);
+      let hasAny = false;
+      for (let i = 0; i < colMap.length; i++) {
+        const { idx, field } = colMap[i];
+        const cell = cells[idx];
+        let val = '';
+        if (cell) {
+          if (field === 'trainingDate') {
+            val = parseGvizEvalDate(cell);
+          } else if (typeof cell.v === 'number' && Number.isFinite(cell.v)) {
+            val = cell.v;
+          } else {
+            const raw = cell.v != null ? cell.v : (cell.f != null ? cell.f : '');
+            val = String(raw).replace(/[\u00A0\u200B\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (/^#(N\/A|REF!|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!|ERROR!)/i.test(val)) val = '';
+          }
+        }
+        rec[i] = val;
+        if (val !== '' && val != null) hasAny = true;
+      }
+      if (hasAny) rows.push(rec);
+    });
+    return {
+      success: true,
+      key: 'trainingEvaluation',
+      found: true,
+      tab: sheetName,
+      timestamp: new Date().toISOString(),
+      headers: colMap.map(c => c.field),
+      labels: colMap.map(c => c.label),
+      rows
+    };
   }
 
   async function loadAll(hasCache, force, silent) {
@@ -1594,6 +1603,14 @@
       })()));
       if (!hasCache) setLoadingUi(40, 'Membaca Google Sheets...', 'Tab besar dimuat paralel');
       await Promise.all(tasks);
+      if (!fresh.trainingEvaluation || fresh.trainingEvaluation.found === false) {
+        try {
+          const gvizEval = await fetchTrainingEvaluationGviz();
+          if (gvizEval && gvizEval.found) fresh.trainingEvaluation = gvizEval;
+        } catch (evalErr) {
+          console.warn('Fallback gviz trainingEvaluation gagal:', evalErr);
+        }
+      }
       if (Object.keys(fresh).length === 0 && Object.keys(window.EXCEL_DATA).length === 0) {
         showLoadError(errors[0] || 'Tidak ada data yang bisa dibaca.');
         return;
@@ -1749,7 +1766,8 @@
   window.onEmpMatrixSearch = function(val) {
     empMatrixSearch = String(val || '').trim().toLowerCase();
     empMatrixPage = 1;
-    applyAndRenderEmpMatrix();
+    if (typeof debounceUi === 'function') debounceUi('empMatrixSearch', applyAndRenderEmpMatrix, 140);
+    else applyAndRenderEmpMatrix();
   };
 
   window.onEmpMatrixFilterChange = function() {
@@ -1899,60 +1917,98 @@
       }
     });
 
-    function checkTrainingDone(empId, mod) {
+    // Prakomputasi metadata modul sekali saja (hindari jutaan regex di dalam loop karyawan x modul)
+    const precomputedModules = empMatrixActiveModules.map(mod => {
+      const modKey = cleanTopic(mod.name);
+      const modCode = mod.code && mod.code !== '-' ? String(mod.code).trim().toUpperCase() : '';
+      const knownCodesSet = competencyCodesByName.get(modKey);
+      const knownNamesSet = modCode ? competencyNamesByCode.get(modCode) : null;
+      const canonMod = canonicalTrainingTopic(mod.name);
+      return {
+        mod,
+        modKey,
+        modCode,
+        knownCodes: knownCodesSet ? Array.from(knownCodesSet) : null,
+        knownNamesByCode: knownNamesSet ? Array.from(knownNamesSet) : null,
+        canonMod: canonMod && canonMod.length >= 6 ? canonMod : ''
+      };
+    });
+
+    function checkTrainingDoneFast(empId, meta) {
       if (!empId) return false;
       const doneSet = trDoneMap.get(empId);
-      const canonSet = trDoneCanonMap.get(empId);
+      if (doneSet && doneSet.has(meta.modKey)) return true;
       const codeSet = trDoneCodesMap.get(empId);
-      const modKey = cleanTopic(mod.name);
-      if (doneSet && doneSet.has(modKey)) return true;
       if (codeSet) {
-        const modCode = mod.code && mod.code !== '-' ? String(mod.code).trim().toUpperCase() : '';
-        if (modCode && codeSet.has(modCode)) return true;
-        const knownCodes = competencyCodesByName.get(modKey);
-        if (knownCodes) {
-          for (const c of knownCodes) {
-            if (codeSet.has(c)) return true;
+        if (meta.modCode && codeSet.has(meta.modCode)) return true;
+        if (meta.knownCodes) {
+          for (let i = 0; i < meta.knownCodes.length; i++) {
+            if (codeSet.has(meta.knownCodes[i])) return true;
           }
         }
       }
-      if (canonSet) {
-        const canonMod = canonicalTrainingTopic(mod.name);
-        if (canonMod && canonMod.length >= 6 && canonSet.has(canonMod)) return true;
+      if (meta.canonMod) {
+        const canonSet = trDoneCanonMap.get(empId);
+        if (canonSet && canonSet.has(meta.canonMod)) return true;
       }
       return false;
     }
 
-    function lookupPosRule(empRules, mod) {
-      if (!empRules || !empRules.size) return undefined;
-      const modKey = cleanTopic(mod.name);
-      if (empRules.has(modKey)) return empRules.get(modKey).mandatory;
-      const modCode = mod.code && mod.code !== '-' ? String(mod.code).trim().toUpperCase() : '';
-      if (modCode) {
-        const names = competencyNamesByCode.get(modCode);
-        if (names) {
+    // Memoisasi profil aturan JCS per kombinasi (departemen + jabatan + level)
+    const jcsProfileCache = new Map();
+    function getEmployeeJcsProfile(employee) {
+      const deptKey = canonicalJcsDeptKey(employee.department);
+      const posKey = cleanJcsText(employee.position);
+      const lvlKey = resolveEmployeeJcsLevel(employee);
+      const cacheKey = `${deptKey}|${posKey}|${lvlKey}`;
+      let profile = jcsProfileCache.get(cacheKey);
+      if (profile) return profile;
+
+      const resolved = resolveEmployeeJcsRuleMap(jcsIndex, employee);
+      const rules = resolved.rules;
+      const canonMandatoryMap = new Map();
+      const ruleChecks = [];
+      rules.forEach((info, trnKey) => {
+        const c = canonicalTrainingTopic(trnKey);
+        if (c && c.length >= 6) {
+          const prev = canonMandatoryMap.get(c);
+          canonMandatoryMap.set(c, Boolean(prev || info.mandatory));
+        }
+        const rawCode = ruleCodeMap.get(trnKey) || '-';
+        const modCode = rawCode !== '-' ? rawCode.toUpperCase() : '';
+        const knownCodesSet = competencyCodesByName.get(trnKey);
+        ruleChecks.push({
+          mandatory: Boolean(info.mandatory),
+          modKey: trnKey,
+          modCode,
+          knownCodes: knownCodesSet ? Array.from(knownCodesSet) : null,
+          canonMod: c && c.length >= 6 ? c : ''
+        });
+      });
+
+      const moduleRuleVals = precomputedModules.map(pm => {
+        if (!rules.size) return undefined;
+        if (rules.has(pm.modKey)) return rules.get(pm.modKey).mandatory;
+        if (pm.knownNamesByCode) {
           let foundNonMand = false;
-          for (const n of names) {
-            if (empRules.has(n)) {
-              if (empRules.get(n).mandatory) return true;
+          for (let i = 0; i < pm.knownNamesByCode.length; i++) {
+            const n = pm.knownNamesByCode[i];
+            if (rules.has(n)) {
+              if (rules.get(n).mandatory) return true;
               foundNonMand = true;
             }
           }
           if (foundNonMand) return false;
         }
-      }
-      const canonMod = canonicalTrainingTopic(mod.name);
-      if (canonMod && canonMod.length >= 6) {
-        let matchedNonMand = false;
-        for (const [trnKey, info] of empRules.entries()) {
-          if (canonicalTrainingTopic(trnKey) === canonMod) {
-            if (info.mandatory) return true;
-            matchedNonMand = true;
-          }
+        if (pm.canonMod && canonMandatoryMap.has(pm.canonMod)) {
+          return canonMandatoryMap.get(pm.canonMod);
         }
-        if (matchedNonMand) return false;
-      }
-      return undefined;
+        return undefined;
+      });
+
+      profile = { mapped: rules.size > 0, ruleChecks, moduleRuleVals };
+      jcsProfileCache.set(cacheKey, profile);
+      return profile;
     }
 
     // 5. Gunakan daftar manpower aktif yang sudah dinormalisasi & dideduplikasi lintas sheet
@@ -1974,7 +2030,7 @@
           ).rows;
     }
 
-    // 6. Evaluasi setiap karyawan (selaras dengan calculateComplianceStats: karyawan tanpa ID valid tidak dipadankan ke realisasi/target)
+    // 6. Evaluasi setiap karyawan (O(N * M) tanpa regex berulang)
     empMatrixCachedRows = activeManpower.map(m => {
       const rawEmpId = String(m.employeeId || m.idEmployee || m.id || '').trim().toUpperCase();
       const identity = typeof getManpowerSourceIdentity === 'function' ? getManpowerSourceIdentity(m) : null;
@@ -1990,49 +2046,40 @@
         : String(m.entity || '').toLowerCase().includes('labour');
       const entity = String(m.entity || '').trim() || (isMitra ? 'Labour Supply' : 'Organik MDKA');
       const posKey = cleanTopic(pos);
-      const resolvedJcs = resolveEmployeeJcsRuleMap(jcsIndex, m);
-      const posRules = resolvedJcs.rules;
-      const mapped = posRules.size > 0;
+      const profile = getEmployeeJcsProfile(m);
+      const mapped = profile.mapped;
 
       let totalMandatory = 0;
       let totalNonMandatory = 0;
-      let hasPendingMandatory = false;
-
       let doneMandatory = 0;
       let doneNonMandatory = 0;
 
       if (idVerified && mapped) {
-        posRules.forEach((info, trnKey) => {
-          const done = checkTrainingDone(empId, { name: trnKey, code: ruleCodeMap.get(trnKey) || '-' });
-          if (info.mandatory) { totalMandatory++; if (done) doneMandatory++; }
+        const checks = profile.ruleChecks;
+        for (let i = 0; i < checks.length; i++) {
+          const rc = checks[i];
+          const done = checkTrainingDoneFast(empId, rc);
+          if (rc.mandatory) { totalMandatory++; if (done) doneMandatory++; }
           else { totalNonMandatory++; if (done) doneNonMandatory++; }
-        });
+        }
       }
 
-      const moduleStatuses = empMatrixActiveModules.map(mod => {
-        if (!idVerified) return { mod, status: '-', isDone: false };
-        const isDone = checkTrainingDone(empId, mod);
-        const ruleVal = lookupPosRule(posRules, mod);
+      const moduleStatuses = precomputedModules.map((pm, idx) => {
+        if (!idVerified) return { mod: pm.mod, status: '-', isDone: false };
+        const isDone = checkTrainingDoneFast(empId, pm);
+        const ruleVal = profile.moduleRuleVals[idx];
         let status = '-';
-
         if (ruleVal !== undefined) {
-          if (ruleVal) {
-            status = isDone ? 'D-M' : 'M';
-            if (!isDone) hasPendingMandatory = true;
-          } else {
-            status = isDone ? 'D-NM' : 'NM';
-          }
+          status = ruleVal ? (isDone ? 'D-M' : 'M') : (isDone ? 'D-NM' : 'NM');
         } else {
-          // Tidak diwajibkan dalam JCS jabatan: bila sudah diikuti, tandai D-NM agar tidak mengubah target wajib (D-M/M)
           status = isDone ? 'D-NM' : '-';
         }
-
-        return { mod, status, isDone };
+        return { mod: pm.mod, status, isDone };
       });
 
       const totalTraining = totalMandatory + totalNonMandatory;
       const pct = idVerified && totalMandatory > 0 ? Math.round(doneMandatory / totalMandatory * 100) : null;
-      hasPendingMandatory = idVerified && totalMandatory > doneMandatory;
+      const hasPendingMandatory = idVerified && totalMandatory > doneMandatory;
 
       return {
         empId: rawEmpId,
@@ -2174,8 +2221,8 @@
       });
       let bx = document.getElementById('emp-kpi-basis');
       if (!bx) { bx = document.createElement('div'); bx.id = 'emp-kpi-basis'; bx.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 8px'; kpiEl.parentNode.insertBefore(bx, kpiEl); }
-      const bBtn = (k, label) => `<button type="button" onclick="setEmpKpiBasis('${k}')" aria-pressed="${basis === k}" style="padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid #c4c6cf;${basis === k ? 'background:#171717;color:#fff;border-color:#171717' : 'background:#fff;color:#444'}">${label}</button>`;
-      bx.innerHTML = `<span style="font-size:12px;color:#666">Hitung ringkasan dari:</span>${bBtn('cols', 'Modul di tabel (' + mods.length + ')')}${bBtn('all', 'Semua kewajiban jabatan')}`;
+      const bBtn = (k, label) => `<button type="button" onclick="setEmpKpiBasis('${k}')" aria-pressed="${basis === k}" style="padding:4px 10px;border-radius:4px;font-size:12px;font-weight:500;cursor:pointer;border:1px solid ${basis === k ? '#243B53' : '#D5DCE6'};${basis === k ? 'background:#243B53;color:#FFFFFF' : 'background:#FFFFFF;color:#526071'}">${label}</button>`;
+      bx.innerHTML = `<span style="font-size:12px;color:#526071">Hitung ringkasan dari:</span>${bBtn('cols', 'Modul di tabel (' + mods.length + ')')}${bBtn('all', 'Semua kewajiban jabatan')}`;
       const basisLabel = basis === 'cols' ? 'Pencapaian wajib · modul di tabel' : 'Pencapaian wajib · semua kewajiban jabatan';
       const basisSub = basis === 'cols' ? `wajib selesai dari ${mods.length} modul di tabel` : 'wajib selesai, dari semua modul wajib jabatan (bukan hanya kolom tabel)';
       const nf = n => n.toLocaleString('id-ID');
@@ -2406,10 +2453,9 @@
     ['#trainer-activity-tbody', 'Aktivitas_Trainer'],
     ['#training-realization-tbody', 'Realisasi_Training'],
     ['#he-trainer-records-tbody', 'Rekaman_HE_per_Instruktur'],
+    ['#training-evaluation-tbody', 'Evaluasi_Pelatihan'],
     ['#training-matrix-tbody', 'Training_Matrix'],
     ['#compliance-table-body', 'Audit_Kepatuhan'],
-    ['#budget-dept-tbody', 'Anggaran_per_Departemen'],
-    ['#budget-topic-tbody', 'Anggaran_per_Topik'],
     ['#operator-table-tbody', 'Daftar_Refresh_Operator'],
     ['#he-training-tbody', 'Daftar_Training_HE'],
     ['#he-assessment-tbody', 'Daftar_Assessment_HE'],
@@ -2417,7 +2463,7 @@
     ['#manpower-roster-tbody', 'Roster_Manpower'],
     ['#explorer-tbody', 'Data_Spreadsheet']
   ];
-  const PAGED_CSV = { 'operator-table-tbody': () => renderOperatorTablePage(), 'he-training-tbody': () => renderHeTrainingTablePage(), 'he-assessment-tbody': () => renderHeAssessmentTablePage(), 'manpower-roster-tbody': () => renderManpowerRosterTable(), 'explorer-tbody': () => renderExplorerTable() };
+  const PAGED_CSV = { 'operator-table-tbody': () => renderOperatorTablePage(), 'he-training-tbody': () => renderHeTrainingTablePage(), 'he-assessment-tbody': () => renderHeAssessmentTablePage(), 'manpower-roster-tbody': () => renderManpowerRosterTable(), 'explorer-tbody': () => renderExplorerTable(), 'training-evaluation-tbody': () => renderTrainingEvaluationRowsTable() };
   function exportTableCSV(tableEl, name) {   // tabel berhalaman: render semua baris hasil filter, ekspor, lalu kembalikan halaman
     const tb = tableEl.querySelector('tbody'), redraw = tb && PAGED_CSV[tb.id];
     if (!redraw) return exportTableCSVRaw(tableEl, name);
@@ -2524,7 +2570,7 @@
         c.width = (w + pad * 2) * scale; c.height = (h + pad * 2 + th) * scale;
         const g = c.getContext('2d'); g.scale(scale, scale);
         g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w + pad * 2, h + pad * 2 + th);
-        if (title) { g.fillStyle = '#0F172A'; g.font = '600 14px IBM Plex Sans, system-ui, sans-serif'; g.fillText(title, pad, pad + 18); }
+        if (title) { g.fillStyle = '#1D2939'; g.font = '600 14px IBM Plex Sans, system-ui, sans-serif'; g.fillText(title, pad, pad + 18); }
         g.drawImage(img, pad, pad + th, w, h);
         URL.revokeObjectURL(url);
         c.toBlob(b => b ? resolve(b) : reject(new Error('PNG gagal')), 'image/png');
@@ -2580,8 +2626,10 @@
     });
     bar.appendChild(menu);
   }
-  function caScan() {
-    const Q = [...document.querySelectorAll('main section > div.bg-surface-container-lowest, main section > div.grid > div.bg-surface-container-lowest')];
+  function caScan(scopeRoot) {
+    const root = scopeRoot || document.querySelector('main section[role="tabpanel"]:not(.hidden)');
+    if (!root) return;
+    const Q = [...root.querySelectorAll(':scope > div.bg-surface-container-lowest, :scope > div.grid > div.bg-surface-container-lowest, :scope > div[role="tabpanel"]:not(.hidden) > div.bg-surface-container-lowest, :scope > div[role="tabpanel"]:not(.hidden) > div.grid > div.bg-surface-container-lowest, section > div.bg-surface-container-lowest, section > div.grid > div.bg-surface-container-lowest')];
     const keep = new Set(Q.filter(q => !Q.some(o => o !== q && q.contains(o))));
     keep.forEach(card => {
       if (card.dataset.caReady || (!caTables(card).length && !caCharts(card).length)) return;
@@ -2598,9 +2646,15 @@
     });
   }
   function initCardActions() {
+    let scanRaf = 0;
+    const scheduleScan = () => {
+      if (scanRaf) cancelAnimationFrame(scanRaf);
+      scanRaf = requestAnimationFrame(() => { scanRaf = 0; injectCsvButtons(); caScan(); });
+    };
     document.addEventListener('click', caCloseMenu);
-    window.addEventListener('dash:rendered', () => setTimeout(() => { injectCsvButtons(); caScan(); }, 120));
-    setTimeout(() => { injectCsvButtons(); caScan(); }, 250);
+    window.addEventListener('dash:rendered', scheduleScan);
+    window.addEventListener('dash:tabchange', scheduleScan);
+    scheduleScan();
   }
 
   // =========================================================================
@@ -2657,7 +2711,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeDashboard);
   else initializeDashboard();
 
-/* ===== Modul tambahan: kedaluwarsa sertifikasi, anggaran vs review site, refresher, karyawan baru, asesmen/simulator ===== */
+/* ===== Modul tambahan: refresher, karyawan baru, asesmen/simulator ===== */
 (function () {
   const MON = { jan:0,feb:1,mar:2,apr:3,mei:4,may:4,jun:5,jul:6,agu:7,ags:7,aug:7,sep:8,okt:9,oct:9,nov:10,des:11,dec:11 };
   const today = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
@@ -2673,16 +2727,6 @@
   }
   const fd = d => d ? d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const rp = n => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
-  function num(v) {
-    if (typeof v === 'number') return v;
-    let t = String(v == null ? '' : v).replace(/rp|idr/gi, '').replace(/\s/g, ''); if (!t) return 0;
-    const neg = /^\(.*\)$/.test(t) || /^-/.test(t); t = t.replace(/[()\-]/g, '');
-    const lc = t.lastIndexOf(','), ld = t.lastIndexOf('.');
-    if (lc >= 0 && ld >= 0) t = lc > ld ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
-    else if (lc >= 0 || ld >= 0) { const sep = lc >= 0 ? ',' : '.', p = t.split(sep); t = (p.length === 2 && p[1].length !== 3) ? p[0] + '.' + p[1] : t.split(sep).join(''); }
-    const x = parseFloat(t.replace(/[^\d.]/g, '')); return Number.isFinite(x) ? (neg ? -x : x) : 0;
-  }
   function dur(v) {
     if (v == null || v === '') return null;
     if (typeof v === 'number') return Number.isFinite(v) ? v : null;
@@ -2730,7 +2774,7 @@
   function shell(panelId, id, title, sub) {
     const p = document.getElementById(panelId); if (!p) return null;
     let el = document.getElementById(id);
-    if (!el) { el = document.createElement('div'); el.id = id; el.className = 'rounded-xl border border-surface-container bg-surface-container-lowest p-4 flex flex-col gap-3'; p.appendChild(el); }
+    if (!el) { el = document.createElement('div'); el.id = id; el.className = 'rounded-lg border border-outline-variant bg-surface-container-lowest p-4 flex flex-col gap-3'; p.appendChild(el); }
     el.innerHTML = `<div class="flex flex-wrap items-start justify-between gap-2"><div><h3 class="font-headline-sm text-on-surface font-semibold">${title}</h3><p class="text-on-surface-variant font-body-sm">${sub}</p></div><span data-csv></span></div><div data-stats class="flex flex-wrap gap-2"></div><div data-body></div>`;
     return el;
   }
@@ -2742,24 +2786,7 @@
   const badge = (t, c) => `<span class="px-2 py-0.5 rounded font-label-sm font-semibold ${c}">${esc(t)}</span>`;
   const RED = 'bg-error-container text-on-error-container', AMB = 'bg-surface-container-high text-on-surface';
 
-  /* 1. Anggaran HO vs review site */
-  function budgetSection(D) {
-    const el = shell('panel-budget', 'ext-budget', 'Anggaran HO vs Review Site', 'Selisih = kolom variance; bila kosong dihitung Review Site − Biaya HO. Hanya baris yang sudah direview site.');
-    if (!el) return;
-    const rows = (D.trainingBudget || []).map(b => { const ho = num(b.hoCost), site = num(b.siteBudgetReview), has = String(b.siteBudgetReview == null ? '' : b.siteBudgetReview).trim() !== '';
-      const v = String(b.variance == null ? '' : b.variance).trim() !== '' ? num(b.variance) : (has ? site - ho : 0); return { b, ho, site, has, v }; });
-    const rev = rows.filter(x => x.has);
-    if (!rev.length) { el.querySelector('[data-body]').innerHTML = '<p class="text-on-surface-variant font-body-sm">Kolom siteBudgetReview belum terisi di trainingBudget.</p>'; return; }
-    const sum = (a, k) => a.reduce((s, x) => s + x[k], 0);
-    el.querySelector('[data-stats]').innerHTML = stat('Biaya HO (baris direview)', rp(sum(rev, 'ho'))) + stat('Review Site', rp(sum(rev, 'site'))) + stat('Selisih', rp(sum(rev, 'v')), sum(rev, 'v') > 0 ? RED : '') + stat('Direview', rev.length + ' / ' + rows.length + ' baris');
-    const dm = {}; rev.forEach(x => { const d = x.b.divisionDepartment || '(tanpa departemen)'; const o = dm[d] = dm[d] || { ho: 0, site: 0, v: 0, n: 0 }; o.ho += x.ho; o.site += x.site; o.v += x.v; o.n++; });
-    const dRows = Object.entries(dm).sort((a, b) => Math.abs(b[1].v) - Math.abs(a[1].v)).map(([d, o]) => [esc(d), o.n, rp(o.ho), rp(o.site), rp(o.v), o.ho ? (o.v / o.ho * 100).toFixed(1) + '%' : '-']);
-    const top = rev.slice().sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 15).map(x => [x.b.topicTitle, x.b.divisionDepartment, x.b.supervisorName, x.b.sector, x.b.schedulePlan, rp(x.ho), rp(x.site), rp(x.v), String(x.b.justification || '').slice(0, 90)].map(esc));
-    el.querySelector('[data-body]').innerHTML = '<h4 class="font-label-md font-semibold mb-1">Per departemen</h4>' + tbl(['Departemen', 'Baris', 'Biaya HO', 'Review Site', 'Selisih', '% thd HO'], dRows) + '<h4 class="font-label-md font-semibold mt-3 mb-1">15 selisih terbesar</h4>' + tbl(['Topik', 'Departemen', 'Supervisor', 'Sektor', 'Jadwal', 'HO', 'Review Site', 'Selisih', 'Justifikasi'], top);
-    csvBtn(el, 'Anggaran_HO_vs_Review_Site', ['Topik', 'Departemen', 'Supervisor', 'Sektor', 'Jadwal', 'HO', 'Review Site', 'Selisih', 'Justifikasi'], rev.map(x => [x.b.topicTitle, x.b.divisionDepartment, x.b.supervisorName, x.b.sector, x.b.schedulePlan, x.ho, x.site, x.v, x.b.justification]));
-  }
-
-  /* 3. Refresher operator (kriteria selaras dengan isRefresherDone, sumber heRecord subset Refresh) */
+  /* 1. Refresher operator (kriteria selaras dengan isRefresherDone, sumber heRecord subset Refresh) */
   function refresherSection(D) {
     const targetPanel = document.getElementById('op-subpanel-refresh') ? 'op-subpanel-refresh' : 'panel-operators';
     const el = shell(targetPanel, 'ext-refresher', 'Jatuh Tempo Refresher Operator', 'Operator yang refresher-nya belum selesai, diurutkan menurut TGL SELESAI / TGL MULAI (atau refresherDate). Terlambat = tanggal sudah lewat.');
@@ -2844,7 +2871,13 @@
 
   window.addEventListener('dash:rendered', () => {
     const D = window.EXCEL_DATA || {};
-    [budgetSection, refresherSection, newHireSection, assessSection].forEach(fn => { try { fn(D); } catch (e) { console.error('Modul tambahan gagal:', fn.name, e); } });
+    if (typeof lazyPanel === 'function') {
+      lazyPanel(5, () => refresherSection(D), 'addon-refresher');
+      lazyPanel(6, () => newHireSection(D), 'addon-newhire');
+      lazyPanel(9, () => assessSection(D), 'addon-assess');
+    } else {
+      [refresherSection, newHireSection, assessSection].forEach(fn => { try { fn(D); } catch (e) { console.error('Modul tambahan gagal:', fn.name, e); } });
+    }
   });
   window.addEventListener('he:filtered', () => {
     try { refresherSection(window.EXCEL_DATA || {}); } catch (e) { console.error('Refresher add-on gagal sinkron:', e); }
