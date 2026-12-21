@@ -261,6 +261,8 @@
           unresolvedIdentityCount: internalResult.unresolvedIdentityCount,
           duplicateIdRowCount: internalResult.duplicateIdRowCount,
           duplicateIdGroupCount: internalResult.duplicateIdGroupCount,
+          idCollisionGroupCount: internalResult.idCollisionGroupCount,
+          idCollisionRowCount: internalResult.idCollisionRowCount,
           sourceCompanyMismatchCount: internalResult.sourceCompanyMismatchCount
         },
         mitra: {
@@ -273,6 +275,8 @@
           unresolvedIdentityCount: mitraResult.unresolvedIdentityCount,
           duplicateIdRowCount: mitraResult.duplicateIdRowCount,
           duplicateIdGroupCount: mitraResult.duplicateIdGroupCount,
+          idCollisionGroupCount: mitraResult.idCollisionGroupCount,
+          idCollisionRowCount: mitraResult.idCollisionRowCount,
           sourceCompanyMismatchCount: mitraResult.sourceCompanyMismatchCount
         }
       };
@@ -289,11 +293,17 @@
       sourceManpower.forEach(m => {
         const row = { ...m };
         const id = String(row.employeeId || row.id || '').trim().toUpperCase();
-        const isGeneric = !id || ['-', '0', 'N/A', 'TBA', 'NONE'].includes(id);
+        const isGeneric = typeof isGenericManpowerId === 'function'
+          ? isGenericManpowerId(id)
+          : (!id || ['-', '0', 'N/A', 'NA', 'N/P', 'NP', 'NONE', 'NULL', 'TBA', 'TBD'].includes(id));
         if (isGeneric) return;
-        if (!uniqueMap.has(id)) uniqueMap.set(id, row);
+        const identity = typeof getManpowerSourceIdentity === 'function'
+          ? getManpowerSourceIdentity(row)
+          : { key: `id:${id}` };
+        const dedupKey = identity ? identity.key : `id:${id}`;
+        if (!uniqueMap.has(dedupKey)) uniqueMap.set(dedupKey, row);
         else {
-          const existing = uniqueMap.get(id);
+          const existing = uniqueMap.get(dedupKey);
           Object.keys(row).forEach(key => {
             if ((existing[key] == null || existing[key] === '') && row[key] != null && row[key] !== '') {
               existing[key] = row[key];
@@ -304,7 +314,10 @@
       allManpower = Array.from(uniqueMap.values());
       allManpower.forEach(m => {
         const isMitra = window.isLabourSupplyMitra ? window.isLabourSupplyMitra(m) : false;
-        m.entity = isMitra ? 'Labour Supply' : 'Organik MDKA';
+        const fallbackEntity = isMitra ? 'Labour Supply' : 'Organik MDKA';
+        m.entity = typeof normalizeManpowerEntityValue === 'function'
+          ? normalizeManpowerEntityValue(m.entity, fallbackEntity)
+          : (String(m.entity || '').trim() || fallbackEntity);
         if (!m.company) m.company = isMitra ? 'PT Sangati Soerya Sejahtera' : 'PT Gorontalo Sejahtera Mining';
       });
       internalManpower = allManpower.filter(m => !window.isLabourSupplyMitra(m));
@@ -740,26 +753,67 @@
         mappedTopicCount: topics.size
       };
     };
-    const buildTrainingMatrixLiveRows = (matrixRows, sourceTopicStats, extraTopicStats) => {
+    const buildTrainingMatrixLiveRows = (matrixRows, sourceTopicStats, extraTopicStats, sourceTopicDates) => {
       let unmappedCount = 0;
       const canonLookup = buildCanonTopicLookup(sourceTopicStats);
+      const deptLabelMap = new Map();
+      DEPT_DEFINITIONS.forEach(d => deptLabelMap.set(d.key, d.shortName || d.label || d.key));
+      deptLabelMap.set('__shared__', 'Departemen Lain / Shared');
+
       const rows = matrixRows.map(row => {
         const perDeptExtra = extraTopicStats?.get(cleanKey(row.title)) || {};
         const extraDone = Object.values(perDeptExtra).reduce((sum, v) => sum + (v || 0), 0);
         const topics = new Set(resolveMatrixTopics(row, sourceTopicStats, canonLookup));
         if (!topics.size) {
           unmappedCount++;
-          return { ...row, target: null, done: null, pending: null, extraDone, actualDone: extraDone, percent: null, mapped: false };
+          return { ...row, target: null, done: null, pending: null, extraDone, actualDone: extraDone, percent: null, mapped: false, completionTs: [], deptBreakdown: [] };
         }
         let target = 0, done = 0;
+        const completionTs = [];
+        const deptAcc = new Map();
         topics.forEach(topic => {
           const perDepartment = sourceTopicStats.get(topic) || {};
-          Object.values(perDepartment).forEach(c => {
+          Object.entries(perDepartment).forEach(([dk, c]) => {
             if (!c) return;
             target += c.total;
             done += c.done;
+            let d = deptAcc.get(dk);
+            if (!d) {
+              d = { key: dk, name: deptLabelMap.get(dk) || dk, target: 0, done: 0, ts: [] };
+              deptAcc.set(dk, d);
+            }
+            d.target += c.total;
+            d.done += c.done;
           });
+          const dated = sourceTopicDates && sourceTopicDates.get(topic);
+          if (dated) {
+            dated.ts.forEach(t => completionTs.push(t));
+            if (dated.byDept) {
+              Object.entries(dated.byDept).forEach(([dk, de]) => {
+                let d = deptAcc.get(dk);
+                if (!d) {
+                  d = { key: dk, name: deptLabelMap.get(dk) || dk, target: 0, done: 0, ts: [] };
+                  deptAcc.set(dk, d);
+                }
+                if (Array.isArray(de.ts)) de.ts.forEach(t => d.ts.push(t));
+              });
+            }
+          }
         });
+        completionTs.sort((x, y) => x - y);
+        const deptBreakdown = Array.from(deptAcc.values())
+          .filter(d => d.target > 0)
+          .map(d => {
+            d.ts.sort((x, y) => x - y);
+            return {
+              key: d.key,
+              name: d.name,
+              target: d.target,
+              done: d.done,
+              undone: Math.max(0, d.target - d.done),
+              ts: d.ts
+            };
+          });
         return {
           ...row,
           target,
@@ -768,7 +822,9 @@
           extraDone,
           actualDone: done + extraDone,
           percent: target ? (done / target) * 100 : null,
-          mapped: true
+          mapped: true,
+          completionTs,
+          deptBreakdown
         };
       });
       return { rows, unmappedCount, mappedCount: rows.length - unmappedCount };
@@ -807,7 +863,7 @@
     };
 
     const safetyMatrixRows = TRAINING_MATRIX_INTERNAL.filter(row => row.safety);
-    window.SUMMARY_SAFETY_LIVE_ROWS = buildTrainingMatrixLiveRows(safetyMatrixRows, statsInternal.mandatoryTopicStats, statsInternal.extraMandatoryTopicStats);
+    window.SUMMARY_SAFETY_LIVE_ROWS = buildTrainingMatrixLiveRows(safetyMatrixRows, statsInternal.mandatoryTopicStats, statsInternal.extraMandatoryTopicStats, statsInternal.mandatoryTopicDates);
 
     const applyComplianceScopeFilters = () => {
       const areas = new Map();
@@ -889,7 +945,7 @@
         const buttons = [`<button type="button" data-level-key="ALL" onclick="toggleComplianceLevel('ALL')" aria-pressed="${isAllLevels}" title="Tampilkan semua level" class="${pillCls(isAllLevels)}">Semua</button>`];
         sortedLevels.forEach(lv => {
           const active = activeComplianceLevels.has(lv.key);
-          buttons.push(`<button type="button" data-level-key="${esc(lv.key)}" onclick="toggleComplianceLevel('${esc(lv.key)}')" aria-pressed="${active}" title="${esc(lv.label)}: ${lv.count.toLocaleString('id-ID')} personel" class="${pillCls(active)}">${esc(lv.label)}</button>`);
+          buttons.push(`<button type="button" data-level-key="${esc(lv.key)}" onclick="toggleComplianceLevel(this.dataset.levelKey)" aria-pressed="${active}" title="${esc(lv.label)}: ${lv.count.toLocaleString('id-ID')} personel" class="${pillCls(active)}">${esc(lv.label)}</button>`);
         });
         pillsEl.innerHTML = buttons.join('');
       }
@@ -932,8 +988,8 @@
 
       const scopedStats = !isFiltered ? statsInternal : calculateComplianceStats(scopedInternal, true);
       window.TRAINING_MATRIX_LIVE_ROWS = {
-        safety: buildTrainingMatrixLiveRows(safetyMatrixRows, scopedStats.mandatoryTopicStats, scopedStats.extraMandatoryTopicStats),
-        all: buildTrainingMatrixLiveRows(TRAINING_MATRIX_INTERNAL, scopedStats.topicStats, scopedStats.extraTopicStats)
+        safety: buildTrainingMatrixLiveRows(safetyMatrixRows, scopedStats.mandatoryTopicStats, scopedStats.extraMandatoryTopicStats, scopedStats.mandatoryTopicDates),
+        all: buildTrainingMatrixLiveRows(TRAINING_MATRIX_INTERNAL, scopedStats.topicStats, scopedStats.extraTopicStats, scopedStats.topicDates)
       };
       window.TRAINING_MATRIX_DEPARTMENT_STATS = {
         safety: buildTrainingMatrixDepartmentStats(safetyMatrixRows, scopedStats.mandatoryTopicStats, scopedStats, scopedStats.extraMandatoryTopicStats),
@@ -943,6 +999,9 @@
         safety: buildTrainingMatrixTrend(safetyMatrixRows, scopedStats.mandatoryTopicStats, scopedStats.mandatoryTopicDates),
         all: buildTrainingMatrixTrend(TRAINING_MATRIX_INTERNAL, scopedStats.topicStats, scopedStats.topicDates)
       };
+      if (typeof renderExecutiveSummary === 'function') {
+        lazyPanel(9, () => renderExecutiveSummary(data));
+      }
       if (typeof renderReportDashboard === 'function') {
         lazyPanel(13, () => renderReportDashboard(data));
       }
@@ -1056,7 +1115,14 @@
     };
     const setTxt = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
     const topUnits = topOf(heAssessOverview, it => it.unitName, 3);
-    setTxt('interview-top-units', topUnits.length ? topUnits.map(([k, v]) => `${k} (${v})`).join(', ') : '-');
+    const heScoreSummaryOv = typeof buildHePrePostAnalytics === 'function'
+      ? buildHePrePostAnalytics(heAssessOverview.some(r => parseHeTestScore(r.preTestScore) != null || parseHeTestScore(r.postTestScore) != null) ? heAssessOverview : operators)
+      : null;
+    const topUnitsTxt = topUnits.length ? topUnits.map(([k, v]) => `${k} (${v})`).join(', ') : '-';
+    const scoreHint = heScoreSummaryOv && heScoreSummaryOv.avgPost != null
+      ? ` • Post ${heScoreSummaryOv.avgPost.toFixed(1)}` + (heScoreSummaryOv.avgPre != null ? ` (Pre ${heScoreSummaryOv.avgPre.toFixed(1)})` : '')
+      : '';
+    setTxt('interview-top-units', topUnitsTxt + scoreHint);
 
     // ---- Hasil asesmen online (tab assessmentResults)
     {
@@ -1134,6 +1200,12 @@
     if (typeof renderReportDashboard === 'function') {
       lazyPanel(13, () => renderReportDashboard(data));
     }
+    if (typeof renderMitraDashboard === 'function') {
+      lazyPanel(14, () => renderMitraDashboard(data));
+    }
+    if (typeof renderMekanikalDashboard === 'function') {
+      lazyPanel(15, () => renderMekanikalDashboard(data));
+    }
   }
 
 
@@ -1167,8 +1239,285 @@
   }
 
   const PAYLOADS = {};      // payload ringkas per tab (untuk cache)
-  window.EXCEL_DATA = {};   // data siap pakai: { kunciTab: [ {kolom: nilai} ] }
+  window.EXCEL_DATA_RAW = {}; // data lengkap sebelum filter tahun
+  window.EXCEL_DATA = {};   // data aktif (mengikuti Filter Tahun Global): { kunciTab: [ {kolom: nilai} ] }
+  window.GLOBAL_YEAR_FILTER = 'ALL';
   let isLoading = false;
+
+  // =========================================================================
+  // FILTER TAHUN GLOBAL (BERLAKU DI SEMUA SHEET & PANEL DASHBOARD)
+  // =========================================================================
+  const YEAR_FILTER_DATE_FIELDS = {
+    trainingRealization: ['trainingDate', 'date', 'tanggal', 'tanggalTraining'],
+    heRecord: ['startDate', 'endDate', 'refresherDate', 'date', 'tanggal'],
+    assessmentResults: ['submitTime', 'date', 'tanggal', 'examDate'],
+    simulatorResults: ['submitTime', 'date', 'tanggal', 'sessionDate'],
+    trainerActivity: ['timestampInput', 'tanggalInput', 'tanggal', 'date', 'trainingDate', 'timestamp'],
+    trainingEvaluation: ['trainingDate', 'date', 'tanggal', 'timestamp'],
+    schedule: ['tanggalMulai', 'startDate', 'tanggalSelesai', 'endDate', 'tanggal', 'date'],
+    manpower: ['hireDate', 'additionDate', 'dateOfHire'],
+    manpowerInternal: ['hireDate', 'additionDate', 'dateOfHire'],
+    manpowerMitra: ['hireDate', 'additionDate', 'dateOfHire'],
+    lndTrainerList: ['dateOfHire', 'hireDate'],
+    mechanicalResult: ['assessmentDate']
+  };
+  // Sheet transaksional yang langsung difilter di window.EXCEL_DATA;
+  // sheet master/referensi (manpower, JCS, competencyList, lndTrainerList, unitList) tetap utuh
+  // agar denominator kepatuhan & roster trainer tidak rusak (manpower difilter khusus di tab Tenaga Kerja & Data Sumber).
+  const GLOBAL_TRANSACTIONAL_SHEETS = new Set([
+    'trainingRealization',
+    'heRecord',
+    'assessmentResults',
+    'simulatorResults',
+    'trainerActivity',
+    'trainingEvaluation',
+    'schedule'
+  ]);
+  const MASTER_NO_DATE_SHEETS = new Set([
+    'competencyList',
+    'jobStandards',
+    'jobCompetencyStandards',
+    'unitList'
+  ]);
+  const YEAR_MON_MAP = {
+    jan: 0, feb: 1, mar: 2, apr: 3, mei: 4, may: 4, jun: 5,
+    jul: 6, agu: 7, ags: 7, aug: 7, sep: 8, okt: 9, oct: 9, nov: 10, des: 11, dec: 11
+  };
+
+  function extractYearFromDateVal(raw) {
+    if (raw == null || raw === '') return null;
+    if (raw instanceof Date) {
+      if (isNaN(raw)) return null;
+      const y = raw.getFullYear();
+      return y >= 1990 && y <= 2100 ? String(y) : null;
+    }
+    if (typeof raw === 'number') {
+      if (raw >= 1990 && raw <= 2100 && Number.isInteger(raw)) return String(raw);
+      if (raw >= 20000 && raw <= 80000) {
+        const u = new Date(Math.round((raw - 25569) * 864e5));
+        const y = u.getUTCFullYear();
+        return y >= 1990 && y <= 2100 ? String(y) : null;
+      }
+      return null;
+    }
+    const s = String(raw).replace(/\u00a0/g, ' ').trim();
+    if (!s || /^[-—–]+$/.test(s)) return null;
+    if (/^(19|20)\d{2}$/.test(s)) return s;
+    let m = s.match(/^((?:19|20)\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (m) return m[1];
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]((?:19|20)\d{2})/);
+    if (m) return m[3];
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})(?:\s|$)/);
+    if (m) {
+      const y = 2000 + parseInt(m[3], 10);
+      return y >= 1990 && y <= 2100 ? String(y) : null;
+    }
+    m = s.match(/^(\d{1,2})[\s-]+([A-Za-z]{3})[a-z]*[\s,-]+((?:19|20)\d{2})/);
+    if (m && YEAR_MON_MAP[m[2].toLowerCase()] != null) return m[3];
+    m = s.match(/([A-Za-z]{3})[a-z]*[\s,.-]+(\d{1,2})[\s,.-]+((?:19|20)\d{2})/);
+    if (m && YEAR_MON_MAP[m[1].toLowerCase()] != null) return m[3];
+    if (typeof parseDateSafe === 'function') {
+      const d = parseDateSafe(s);
+      if (d && !isNaN(d)) {
+        const y = d.getFullYear();
+        return y >= 1990 && y <= 2100 ? String(y) : null;
+      }
+    }
+    return null;
+  }
+  window.extractYearFromDateVal = extractYearFromDateVal;
+
+  function detectDateFieldsForSheet(key, rows) {
+    const preset = YEAR_FILTER_DATE_FIELDS[key];
+    if (preset) return preset;
+    if (MASTER_NO_DATE_SHEETS.has(key)) return [];
+    const sample = Array.isArray(rows) ? rows.slice(0, 60) : [];
+    if (!sample.length) return [];
+    const detected = [];
+    const keys = Object.keys(sample[0] || {});
+    keys.forEach(col => {
+      if (/(date|tanggal|tgl|time|waktu|mulai|selesai|tahun|year)/i.test(col)) {
+        let hits = 0;
+        for (let i = 0; i < sample.length; i++) {
+          if (extractYearFromDateVal(sample[i][col])) { hits++; if (hits >= 1) break; }
+        }
+        if (hits > 0) detected.push(col);
+      }
+    });
+    return detected;
+  }
+
+  function extractRowYears(row, fields, fallbackScan) {
+    if (!row || typeof row !== 'object') return [];
+    const years = new Set();
+    if (Array.isArray(fields) && fields.length) {
+      for (let i = 0; i < fields.length; i++) {
+        const y = extractYearFromDateVal(row[fields[i]]);
+        if (y) years.add(y);
+      }
+    }
+    if (!years.size && fallbackScan) {
+      const keys = Object.keys(row);
+      for (let i = 0; i < keys.length; i++) {
+        if (/(date|tanggal|tgl|time|waktu|mulai|selesai)/i.test(keys[i])) {
+          const y = extractYearFromDateVal(row[keys[i]]);
+          if (y) years.add(y);
+        }
+      }
+    }
+    return Array.from(years);
+  }
+
+  function filterRowsByYear(key, rows, year) {
+    if (!Array.isArray(rows)) return [];
+    if (!year || year === 'ALL') return rows.slice();
+    const fields = detectDateFieldsForSheet(key, rows);
+    const isRawScan = key === 'trainerActivity' || key === 'schedule' || key === 'summary';
+    if (!fields.length && !isRawScan) return rows.slice();
+    const yStr = String(year);
+    const out = [];
+    for (let i = 0; i < rows.length; i++) {
+      const ys = extractRowYears(rows[i], fields, isRawScan);
+      if (ys.includes(yStr)) out.push(rows[i]);
+    }
+    return out;
+  }
+  window.filterRowsByYear = filterRowsByYear;
+
+  function sheetHasDateColumn(key, rows) {
+    if (MASTER_NO_DATE_SHEETS.has(key)) return false;
+    const fields = detectDateFieldsForSheet(key, rows);
+    if (fields.length > 0) return true;
+    const sample = Array.isArray(rows) ? rows.slice(0, 60) : [];
+    for (let i = 0; i < sample.length; i++) {
+      if (extractRowYears(sample[i], [], true).length > 0) return true;
+    }
+    return false;
+  }
+
+  function getAvailableYears(rawData) {
+    const src = rawData || window.EXCEL_DATA_RAW || {};
+    const yearSet = new Set([String(new Date().getFullYear())]);
+    const scanKeys = [
+      'trainingRealization', 'heRecord', 'assessmentResults', 'simulatorResults',
+      'trainerActivity', 'trainingEvaluation', 'schedule',
+      'manpowerInternal', 'manpowerMitra', 'manpower', 'mechanicalResult'
+    ];
+    scanKeys.forEach(k => {
+      const rows = Array.isArray(src[k]) ? src[k] : [];
+      if (!rows.length) return;
+      const fields = detectDateFieldsForSheet(k, rows);
+      const isRawScan = k === 'trainerActivity' || k === 'schedule';
+      const currentYear = new Date().getFullYear();
+      for (let i = 0; i < rows.length; i++) {
+        const ys = extractRowYears(rows[i], fields, isRawScan);
+        for (let j = 0; j < ys.length; j++) {
+          const yn = Number(ys[j]);
+          // Abaikan tahun masa depan (salah ketik tanggal seperti 2027-2030) agar filter tahun global tetap bersih
+          if (yn >= 2000 && yn <= currentYear) yearSet.add(ys[j]);
+        }
+      }
+    });
+    if (window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL') {
+      yearSet.add(String(window.GLOBAL_YEAR_FILTER));
+    }
+    return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+  }
+  window.getAvailableYears = getAvailableYears;
+
+  function syncGlobalYearFilterUI() {
+    const cur = window.GLOBAL_YEAR_FILTER || 'ALL';
+    const years = getAvailableYears(window.EXCEL_DATA_RAW);
+    const optionsHtml = '<option value="ALL">Semua Tahun</option>'
+      + years.map(y => `<option value="${esc(y)}"${y === cur ? ' selected' : ''}>${esc(y)}</option>`).join('');
+
+    document.querySelectorAll('[data-global-year-select]').forEach(sel => {
+      sel.innerHTML = optionsHtml;
+      sel.value = cur;
+    });
+
+    const isActive = cur !== 'ALL';
+    const wrap = document.getElementById('global-year-filter-wrap');
+    if (wrap) {
+      wrap.classList.toggle('border-primary', isActive);
+      wrap.classList.toggle('bg-primary-container', isActive);
+      wrap.classList.toggle('border-outline-variant', !isActive);
+      wrap.classList.toggle('bg-white', !isActive);
+    }
+    const resetBtn = document.getElementById('global-year-reset-btn');
+    if (resetBtn) resetBtn.classList.toggle('hidden', !isActive);
+
+    document.querySelectorAll('[data-global-year-badge]').forEach(badge => {
+      badge.textContent = isActive ? `Tahun ${cur}` : 'Semua Tahun';
+      badge.classList.toggle('bg-primary', isActive);
+      badge.classList.toggle('text-on-primary', isActive);
+      badge.classList.toggle('bg-surface-container', !isActive);
+      badge.classList.toggle('text-on-surface-variant', !isActive);
+    });
+    document.querySelectorAll('[data-global-year-reset]').forEach(btn => {
+      btn.classList.toggle('hidden', !isActive);
+    });
+  }
+  window.syncGlobalYearFilterUI = syncGlobalYearFilterUI;
+
+  function rebuildActiveExcelData() {
+    const cur = window.GLOBAL_YEAR_FILTER || 'ALL';
+    const raw = window.EXCEL_DATA_RAW || {};
+    const next = {};
+    Object.keys(raw).forEach(k => {
+      const rows = Array.isArray(raw[k]) ? raw[k] : [];
+      if (cur !== 'ALL' && GLOBAL_TRANSACTIONAL_SHEETS.has(k)) {
+        next[k] = filterRowsByYear(k, rows, cur);
+      } else {
+        next[k] = rows;
+      }
+    });
+    window.EXCEL_DATA = next;
+    syncGlobalYearFilterUI();
+  }
+  window.rebuildActiveExcelData = rebuildActiveExcelData;
+
+  window.setGlobalYearFilter = function (year, opts) {
+    const rawVal = String(year == null ? 'ALL' : year).trim();
+    const nextYear = (!rawVal || rawVal.toUpperCase() === 'ALL') ? 'ALL' : rawVal;
+    const changed = nextYear !== window.GLOBAL_YEAR_FILTER;
+    window.GLOBAL_YEAR_FILTER = nextYear;
+
+    if (!changed && !(opts && opts.force)) {
+      syncGlobalYearFilterUI();
+      return;
+    }
+
+    exPage = 0;
+    empMatrixPage = 1;
+    window.manpowerRosterCurrentPage = 1;
+
+    if (!(opts && opts.fromHeMaster) && typeof window.__syncHeMasterYearFromGlobal === 'function') {
+      window.__syncHeMasterYearFromGlobal(nextYear);
+    }
+    if (typeof window.__resetTrainerPeriodsForYearChange === 'function') {
+      window.__resetTrainerPeriodsForYearChange();
+    }
+    if (typeof window.__resetReportPeriodForYearChange === 'function') {
+      window.__resetReportPeriodForYearChange();
+    }
+    if (typeof window.__resetMitraPeriodForYearChange === 'function') {
+      window.__resetMitraPeriodForYearChange();
+    }
+    if (typeof window.__resetMekanikalPeriodForYearChange === 'function') {
+      window.__resetMekanikalPeriodForYearChange();
+    }
+
+    rebuildActiveExcelData();
+    if (Object.keys(window.EXCEL_DATA_RAW || {}).length > 0) {
+      renderNow();
+    }
+    if (!(opts && opts.silent) && typeof showToastNotification === 'function') {
+      showToastNotification(nextYear === 'ALL'
+        ? 'Filter tahun direset: menampilkan semua tahun di seluruh sheet.'
+        : `Filter tahun ${nextYear} diterapkan ke seluruh sheet.`);
+    }
+  };
 
   function hydrate(p) {
     const h = p.headers || [], rows = p.rows || [], out = new Array(rows.length);
@@ -1179,12 +1528,41 @@
     }
     return out;
   }
-  function setPayload(key, p) { PAYLOADS[key] = p; window.EXCEL_DATA[key] = hydrate(p); }
+  function dedupeTrainingRealizationPayload(p) {
+    if (!p || !Array.isArray(p.rows) || p.rows.length <= 1) return { payload: p, removed: 0 };
+    const seen = new Set();
+    const outRows = [];
+    let removed = 0;
+    for (let i = 0; i < p.rows.length; i++) {
+      const r = p.rows[i];
+      const sig = JSON.stringify(r);
+      if (seen.has(sig)) {
+        removed++;
+        continue;
+      }
+      seen.add(sig);
+      outRows.push(r);
+    }
+    if (!removed) return { payload: p, removed: 0 };
+    return { payload: Object.assign({}, p, { rows: outRows, total: outRows.length, dedupedRows: (p.dedupedRows || 0) + removed }), removed };
+  }
+  function setPayload(key, p) {
+    let finalPayload = p;
+    if (key === 'trainingRealization') {
+      const ded = dedupeTrainingRealizationPayload(p);
+      finalPayload = ded.payload;
+      window.trainingRealizationDedupedCount = (finalPayload && finalPayload.dedupedRows) || 0;
+    }
+    PAYLOADS[key] = finalPayload;
+    const rows = hydrate(finalPayload);
+    window.EXCEL_DATA_RAW[key] = rows;
+    window.EXCEL_DATA[key] = rows;
+  }
 
   // Ambil satu atau beberapa tab. Timeout + 1x ulang, tanpa cache browser.
   const BIG_KEYS = ['trainingRealization', 'jobCompetencyStandards', 'manpowerInternal', 'manpowerMitra'];
   async function fetchJson(query, force, timeoutMs, retries) {
-    if (!GAS_URL || /PASTE|ISI_URL/i.test(GAS_URL)) throw new Error('GAS_URL di index.html belum diisi.');
+    if (!GAS_URL || /PASTE|ISI_URL/i.test(GAS_URL)) throw new Error('GAS_URL di dashboard-core.js belum diisi.');
     let lastErr;
     for (let attempt = 0; attempt <= (retries == null ? 1 : retries); attempt++) {
       const ctl = new AbortController();
@@ -1362,34 +1740,65 @@
     trainerActivity: 'Aktivitas Trainer',
     trainingEvaluation: 'Evaluasi Pelatihan',
     lndTrainerList: 'Daftar Trainer L&D',
+    unitList: 'Daftar Unit Armada',
+    mechanicalResult: 'Hasil Asesmen Mekanikal',
     summary: 'Summary',
     schedule: 'Schedule'
   };
   const EX_PAGE = 50;
   let exKey = null, exPage = 0, exQuery = '', exFiltered = [], exTimer = null;
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = typeof escHtml === 'function'
+    ? escHtml
+    : (s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
 
+  function getExplorerSheetRows(key) {
+    const rawRows = (window.EXCEL_DATA_RAW && window.EXCEL_DATA_RAW[key]) || window.EXCEL_DATA[key] || [];
+    const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
+    if (yr === 'ALL') return { rows: rawRows, rawCount: rawRows.length, hasDates: sheetHasDateColumn(key, rawRows) };
+    const hasDates = sheetHasDateColumn(key, rawRows);
+    if (!hasDates) return { rows: rawRows, rawCount: rawRows.length, hasDates: false };
+    return { rows: filterRowsByYear(key, rawRows, yr), rawCount: rawRows.length, hasDates: true };
+  }
   function exFilter() {
-    const rows = window.EXCEL_DATA[exKey] || [];
+    const info = getExplorerSheetRows(exKey);
+    const rows = info.rows;
     const q = exQuery.trim().toLowerCase();
     exFiltered = !q ? rows : rows.filter(r => { for (const k in r) { if (String(r[k]).toLowerCase().includes(q)) return true; } return false; });
+    const noteEl = document.getElementById('explorer-mapping-note');
+    const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
+    if (noteEl) {
+      if (yr !== 'ALL') {
+        noteEl.classList.remove('hidden');
+        noteEl.textContent = info.hasDates
+          ? `Filter Tahun ${yr} aktif • Menampilkan ${info.rows.length.toLocaleString('id-ID')} dari ${info.rawCount.toLocaleString('id-ID')} baris pada tab ${TAB_LABELS[exKey] || exKey}.`
+          : `Filter Tahun ${yr} aktif • Tab ${TAB_LABELS[exKey] || exKey} adalah data referensi master (tanpa kolom tanggal), menampilkan seluruh ${info.rawCount.toLocaleString('id-ID')} baris.`;
+      } else {
+        noteEl.classList.add('hidden');
+        noteEl.textContent = '';
+      }
+    }
   }
   function renderExplorerTable() {
     const p = PAYLOADS[exKey]; if (!p) return;
     const heads = p.labels && p.labels.length === p.headers.length ? p.labels : p.headers;
     document.getElementById('explorer-thead').innerHTML = '<tr><th class="py-2.5 px-3 text-right text-outline">#</th>' + heads.map(x => `<th class="py-2.5 px-3">${esc(x)}</th>`).join('') + '</tr>';
     const total = exFiltered.length, start = window.__csvAll ? 0 : exPage * EX_PAGE, slice = exFiltered.slice(start, window.__csvAll ? undefined : start + EX_PAGE);
+    const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
     document.getElementById('explorer-tbody').innerHTML = slice.length
       ? slice.map((r, i) => `<tr class="hover:bg-surface-container-low"><td class="py-2 px-3 text-right font-mono text-outline">${start + i + 1}</td>` + p.headers.map(k => `<td class="py-2 px-3">${esc(r[k])}</td>`).join('') + '</tr>').join('')
-      : `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="${p.headers.length + 1}">${p.found === false ? 'Tab ini belum ada di spreadsheet.' : 'Tidak ada data yang cocok.'}</td></tr>`;
-    document.getElementById('explorer-range').textContent = total ? `Baris ${start + 1}–${Math.min(total, start + EX_PAGE)} dari ${total.toLocaleString('id-ID')}` + (exQuery ? ' (hasil pencarian)' : '') : '0 baris';
+      : `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="${p.headers.length + 1}">${p.found === false ? 'Tab ini belum ada di spreadsheet.' : (yr !== 'ALL' ? `Tidak ada data pada tahun ${esc(yr)} yang cocok.` : 'Tidak ada data yang cocok.')}</td></tr>`;
+    const suffixParts = [];
+    if (yr !== 'ALL') suffixParts.push(`tahun ${yr}`);
+    if (exQuery) suffixParts.push('hasil pencarian');
+    const suffix = suffixParts.length ? ` (${suffixParts.join(', ')})` : '';
+    document.getElementById('explorer-range').textContent = total ? `Baris ${start + 1}–${Math.min(total, start + EX_PAGE)} dari ${total.toLocaleString('id-ID')}${suffix}` : `0 baris${suffix}`;
     document.getElementById('explorer-prev').disabled = exPage === 0;
     document.getElementById('explorer-next').disabled = start + EX_PAGE >= total;
   }
   function renderExplorerChips() {
     const box = document.getElementById('explorer-chips'); if (!box) return;
     box.innerHTML = SHEET_KEYS.map(k => {
-      const n = (window.EXCEL_DATA[k] || []).length, missing = PAYLOADS[k] && PAYLOADS[k].found === false;
+      const n = getExplorerSheetRows(k).rows.length, missing = PAYLOADS[k] && PAYLOADS[k].found === false;
       const act = k === exKey ? 'bg-primary text-on-primary' : 'bg-white border border-outline-variant text-on-surface hover:bg-surface-container-low';
       return `<button type="button" data-k="${k}" class="px-2.5 py-1 rounded font-label-sm text-label-sm font-medium transition-colors ${act}">${esc(TAB_LABELS[k] || k)} <span class="opacity-75 font-mono">${missing ? 'tidak ada' : n.toLocaleString('id-ID')}</span></button>`;
     }).join('');
@@ -1397,10 +1806,11 @@
   }
   function renderExplorer() {
     if (!document.getElementById('explorer-chips')) return;
-    if (!exKey || !SHEET_KEYS.includes(exKey)) exKey = SHEET_KEYS.find(k => (window.EXCEL_DATA[k] || []).length) || SHEET_KEYS[0];
+    if (!exKey || !SHEET_KEYS.includes(exKey)) exKey = SHEET_KEYS.find(k => ((window.EXCEL_DATA_RAW && window.EXCEL_DATA_RAW[k]) || window.EXCEL_DATA[k] || []).length) || SHEET_KEYS[0];
     exFilter(); renderExplorerChips(); renderExplorerTable();
-    const found = SHEET_KEYS.filter(k => (window.EXCEL_DATA[k] || []).length).length;
-    document.getElementById('explorer-subtitle').textContent = `${found} dari ${SHEET_KEYS.length} tab berisi data • klik nama tab untuk melihat seluruh kolom dan baris`;
+    const found = SHEET_KEYS.filter(k => ((window.EXCEL_DATA_RAW && window.EXCEL_DATA_RAW[k]) || window.EXCEL_DATA[k] || []).length).length;
+    const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
+    document.getElementById('explorer-subtitle').textContent = `${found} dari ${SHEET_KEYS.length} tab berisi data` + (yr !== 'ALL' ? ` • Filter Tahun ${yr}` : '') + ' • klik nama tab untuk melihat seluruh kolom dan baris';
   }
   document.getElementById('explorer-search').addEventListener('input', e => { clearTimeout(exTimer); exTimer = setTimeout(() => { exQuery = e.target.value; exPage = 0; exFilter(); renderExplorerTable(); }, 250); });
   document.getElementById('explorer-prev').onclick = () => { if (exPage > 0) { exPage--; renderExplorerTable(); } };
@@ -1408,6 +1818,7 @@
 
 
   function renderNow() {
+    rebuildActiveExcelData();
     const d = window.EXCEL_DATA;
     syncDepartments(d);
     if (typeof getLndTrainerRoster === 'function') getLndTrainerRoster(d);
@@ -1464,7 +1875,7 @@
   function loadGvizEvalJsonp(sheetName) {
     return new Promise((resolve, reject) => {
       if (typeof document === 'undefined' || !document.head) return reject(new Error('DOM tidak tersedia'));
-      const cb = '__paniGvizEval_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const cb = '__paniGviz_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
       const s = document.createElement('script');
       let done = false;
       const cleanup = () => {
@@ -1475,7 +1886,7 @@
         if (done) return;
         done = true;
         cleanup();
-        reject(new Error('Timeout membaca gviz trainingEvaluation'));
+        reject(new Error('Timeout membaca gviz ' + sheetName));
       }, 25000);
       window[cb] = payload => {
         if (done) return;
@@ -1489,16 +1900,24 @@
         done = true;
         clearTimeout(timer);
         cleanup();
-        reject(new Error('Gagal memuat gviz trainingEvaluation'));
+        reject(new Error('Gagal memuat gviz ' + sheetName));
       };
       s.src = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=${encodeURIComponent('out:json;responseHandler:' + cb)}&headers=1&sheet=${encodeURIComponent(sheetName)}&_=${Date.now()}`;
       document.head.appendChild(s);
     });
   }
-  async function fetchTrainingEvaluationGviz() {
-    if (typeof SPREADSHEET_ID === 'undefined' || !SPREADSHEET_ID) return null;
-    const sheetName = 'trainingEvaluation';
-    let obj = null;
+  async function loadGvizTable(sheetName) {
+    // Prioritaskan JSONP (<script>) di browser agar bebas error CORS pada file:// (origin 'null') maupun iframe Apps Script
+    if (typeof document !== 'undefined' && document.head) {
+      try {
+        const jsonpObj = await loadGvizEvalJsonp(sheetName);
+        if (jsonpObj && jsonpObj.table) return jsonpObj;
+      } catch (e) {
+        // Lanjut ke fallback fetch jika lingkungan mendukung CORS
+      }
+    }
+    const isNullOrigin = typeof location !== 'undefined' && (location.protocol === 'file:' || location.origin === 'null');
+    if (isNullOrigin) return null;
     try {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 25000);
@@ -1508,14 +1927,17 @@
       if (res.ok) {
         const text = await res.text();
         const m = text.match(/setResponse\(([\s\S]*)\);?\s*$/);
-        if (m) obj = JSON.parse(m[1]);
+        if (m) return JSON.parse(m[1]);
       }
     } catch (e) {
-      obj = null;
+      return null;
     }
-    if (!obj) {
-      obj = await loadGvizEvalJsonp(sheetName);
-    }
+    return null;
+  }
+  async function fetchTrainingEvaluationGviz() {
+    if (typeof SPREADSHEET_ID === 'undefined' || !SPREADSHEET_ID) return null;
+    const sheetName = 'trainingEvaluation';
+    const obj = await loadGvizTable(sheetName);
     if (!obj || obj.status === 'error' || !obj.table || !Array.isArray(obj.table.cols)) {
       throw new Error('Respons gviz trainingEvaluation tidak valid');
     }
@@ -1571,6 +1993,176 @@
     };
   }
 
+  async function fetchUnitListGviz() {
+    if (typeof SPREADSHEET_ID === 'undefined' || !SPREADSHEET_ID) return null;
+    const sheetName = 'unit_List';
+    const obj = await loadGvizTable(sheetName);
+    if (!obj || obj.status === 'error' || !obj.table || !Array.isArray(obj.table.cols)) {
+      return null;
+    }
+    const normCol = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const fieldSpecs = [
+      ['no', ['no'], 'NO'],
+      ['unitCategory', ['kategoriunit', 'unitcategory', 'kategori'], 'KATEGORI UNIT'],
+      ['hullNo', ['nolambung', 'hullno', 'nomorlambung', 'kodeunit'], 'NO. LAMBUNG'],
+      ['unitDescription', ['deskripsiunit', 'unitdescription', 'deskripsi', 'modelunit'], 'DESKRIPSI UNIT'],
+      ['manufacturer', ['manufaktur', 'manufacturer', 'merk', 'merek', 'brand'], 'MANUFAKTUR']
+    ];
+    const aliasToField = new Map();
+    fieldSpecs.forEach(([field, aliases, defLbl]) => aliases.forEach(a => aliasToField.set(a, { field, defLbl })));
+    const colMap = [];
+    const used = new Set();
+    // Ambil hanya kecocokan pertama dari kiri (kolom A-E) agar tabel rekap di sisi kanan (kolom G-K) tidak menimpa data utama
+    obj.table.cols.forEach((col, idx) => {
+      const hit = aliasToField.get(normCol(col && col.label));
+      if (hit && !used.has(hit.field)) {
+        used.add(hit.field);
+        colMap.push({ idx, field: hit.field, label: String((col && col.label) || hit.defLbl).trim() });
+      }
+    });
+    if (!colMap.length) return { success: true, key: 'unitList', found: false, headers: [], labels: [], rows: [] };
+    const rows = [];
+    (obj.table.rows || []).forEach(r => {
+      const cells = (r && r.c) || [];
+      const rec = colMap.map(c => {
+        const cell = cells[c.idx];
+        if (!cell || (cell.v == null && cell.f == null)) return '';
+        const raw = cell.v != null ? cell.v : cell.f;
+        const val = String(raw).replace(/[\u00A0\u200B\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
+        return /^#(N\/A|REF!|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!|ERROR!)/i.test(val) ? '' : val;
+      });
+      const catIdx = colMap.findIndex(c => c.field === 'unitCategory');
+      const hullIdx = colMap.findIndex(c => c.field === 'hullNo');
+      const descIdx = colMap.findIndex(c => c.field === 'unitDescription');
+      if ((catIdx !== -1 && rec[catIdx]) || (hullIdx !== -1 && rec[hullIdx]) || (descIdx !== -1 && rec[descIdx])) {
+        rows.push(rec);
+      }
+    });
+    return {
+      success: true,
+      key: 'unitList',
+      found: true,
+      tab: sheetName,
+      timestamp: new Date().toISOString(),
+      headers: colMap.map(c => c.field),
+      labels: colMap.map(c => c.label),
+      rows
+    };
+  }
+
+  async function enrichHeRecordScoresGviz(hePayload) {
+    if (typeof SPREADSHEET_ID === 'undefined' || !SPREADSHEET_ID) return;
+    if (!hePayload || hePayload.found === false || !Array.isArray(hePayload.headers) || !Array.isArray(hePayload.rows) || !hePayload.rows.length) return;
+    const hasPre = hePayload.headers.includes('preTestScore');
+    const hasPost = hePayload.headers.includes('postTestScore');
+    if (hasPre && hasPost) return;
+
+    const sheetName = hePayload.tab || 'heRecord';
+    const obj = await loadGvizTable(sheetName);
+    if (!obj || obj.status === 'error' || !obj.table || !Array.isArray(obj.table.cols) || !Array.isArray(obj.table.rows)) return;
+
+    const normCol = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    let gPreIdx = -1, gPostIdx = -1, gIdIdx = -1, gNmIdx = -1, gUnitIdx = -1, gSheetIdx = -1, gDateIdx = -1;
+    let gPreLbl = 'Nilai Pre-Test', gPostLbl = 'Nilai Post-Test';
+    obj.table.cols.forEach((col, idx) => {
+      const lbl = String((col && col.label) || '').trim();
+      const n = normCol(lbl);
+      if (gPreIdx === -1 && /nilaipretest|pretest|pretestscore|skorpretest/.test(n)) { gPreIdx = idx; gPreLbl = lbl || gPreLbl; }
+      else if (gPostIdx === -1 && /nilaiposttest|posttest|posttestscore|skorposttest/.test(n)) { gPostIdx = idx; gPostLbl = lbl || gPostLbl; }
+      else if (gIdIdx === -1 && /^(id|idkaryawan|idemployee|employeeid|nrp|nik)$/.test(n)) gIdIdx = idx;
+      else if (gNmIdx === -1 && /^(name|nama|namakaryawan|namaoperator|employeename)$/.test(n)) gNmIdx = idx;
+      else if (gUnitIdx === -1 && /^(unit|unitname|modelunit)$/.test(n)) gUnitIdx = idx;
+      else if (gSheetIdx === -1 && /^(sheetasal|sourcesheet|sumbersheet)$/.test(n)) gSheetIdx = idx;
+      else if (gDateIdx === -1 && /^(tglmulai|tanggalmulai|startdate)$/.test(n)) gDateIdx = idx;
+    });
+    if (gPreIdx === -1 && gPostIdx === -1) return;
+
+    const cellText = cell => {
+      if (!cell || (cell.v == null && cell.f == null)) return '';
+      if (typeof cell.v === 'number' && Number.isFinite(cell.v)) return cell.v;
+      const raw = cell.v != null ? cell.v : cell.f;
+      const val = String(raw).replace(/[\u00A0\u200B\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
+      return /^#(N\/A|REF!|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!|ERROR!)/i.test(val) ? '' : val;
+    };
+    const keyPart = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+    const gRows = obj.table.rows || [];
+
+    const pIdIdx = hePayload.headers.indexOf('employeeId');
+    const pNmIdx = hePayload.headers.indexOf('employeeName');
+    const pUnitIdx = hePayload.headers.indexOf('unitName');
+    const pSheetIdx = hePayload.headers.indexOf('sourceSheet');
+    const pDateIdx = hePayload.headers.indexOf('startDate');
+
+    // Bangun peta cadangan berbasis kunci komposit jika jumlah/urutan baris berbeda
+    const gScoreByKey = new Map();
+    gRows.forEach(gr => {
+      const cells = (gr && gr.c) || [];
+      const preVal = gPreIdx >= 0 ? cellText(cells[gPreIdx]) : '';
+      const postVal = gPostIdx >= 0 ? cellText(cells[gPostIdx]) : '';
+      if (preVal === '' && postVal === '') return;
+      const kFull = [
+        gIdIdx >= 0 ? keyPart(cellText(cells[gIdIdx])) : '',
+        gNmIdx >= 0 ? keyPart(cellText(cells[gNmIdx])) : '',
+        gDateIdx >= 0 ? keyPart(cellText(cells[gDateIdx])) : '',
+        gUnitIdx >= 0 ? keyPart(cellText(cells[gUnitIdx])) : '',
+        gSheetIdx >= 0 ? keyPart(cellText(cells[gSheetIdx])) : ''
+      ].join('|');
+      if (!gScoreByKey.has(kFull)) gScoreByKey.set(kFull, []);
+      gScoreByKey.get(kFull).push({ preVal, postVal });
+    });
+
+    const addPre = !hasPre && gPreIdx >= 0;
+    const addPost = !hasPost && gPostIdx >= 0;
+    if (!addPre && !addPost) return;
+
+    const newHeaders = hePayload.headers.slice();
+    const newLabels = Array.isArray(hePayload.labels) ? hePayload.labels.slice() : hePayload.headers.slice();
+    if (addPre) { newHeaders.push('preTestScore'); newLabels.push(gPreLbl); }
+    if (addPost) { newHeaders.push('postTestScore'); newLabels.push(gPostLbl); }
+
+    const alignedByIdx = gRows.length === hePayload.rows.length;
+    const consumedKeyCounts = new Map();
+    const newRows = hePayload.rows.map((row, idx) => {
+      const next = Array.isArray(row) ? row.slice() : [];
+      let preVal = '', postVal = '';
+      let matched = false;
+      if (alignedByIdx && gRows[idx] && gRows[idx].c) {
+        const gc = gRows[idx].c;
+        const sameId = pIdIdx < 0 || gIdIdx < 0 || keyPart(row[pIdIdx]) === keyPart(cellText(gc[gIdIdx]));
+        const sameNm = pNmIdx < 0 || gNmIdx < 0 || keyPart(row[pNmIdx]) === keyPart(cellText(gc[gNmIdx]));
+        if (sameId && sameNm) {
+          preVal = gPreIdx >= 0 ? cellText(gc[gPreIdx]) : '';
+          postVal = gPostIdx >= 0 ? cellText(gc[gPostIdx]) : '';
+          matched = true;
+        }
+      }
+      if (!matched) {
+        const kFull = [
+          pIdIdx >= 0 ? keyPart(row[pIdIdx]) : '',
+          pNmIdx >= 0 ? keyPart(row[pNmIdx]) : '',
+          pDateIdx >= 0 ? keyPart(row[pDateIdx]) : '',
+          pUnitIdx >= 0 ? keyPart(row[pUnitIdx]) : '',
+          pSheetIdx >= 0 ? keyPart(row[pSheetIdx]) : ''
+        ].join('|');
+        const arr = gScoreByKey.get(kFull);
+        if (arr && arr.length) {
+          const usedIdx = consumedKeyCounts.get(kFull) || 0;
+          const pick = arr[Math.min(usedIdx, arr.length - 1)];
+          consumedKeyCounts.set(kFull, usedIdx + 1);
+          preVal = pick.preVal;
+          postVal = pick.postVal;
+        }
+      }
+      if (addPre) next.push(preVal);
+      if (addPost) next.push(postVal);
+      return next;
+    });
+
+    hePayload.headers = newHeaders;
+    hePayload.labels = newLabels;
+    hePayload.rows = newRows;
+  }
+
   async function loadAll(hasCache, force, silent) {
     if (isLoading) return;
     isLoading = true;
@@ -1611,7 +2203,22 @@
           console.warn('Fallback gviz trainingEvaluation gagal:', evalErr);
         }
       }
-      if (Object.keys(fresh).length === 0 && Object.keys(window.EXCEL_DATA).length === 0) {
+      if (!fresh.unitList || fresh.unitList.found === false) {
+        try {
+          const gvizUnits = await fetchUnitListGviz();
+          if (gvizUnits && gvizUnits.found) fresh.unitList = gvizUnits;
+        } catch (unitErr) {
+          console.warn('Fallback gviz unit_List gagal:', unitErr);
+        }
+      }
+      if (fresh.heRecord && fresh.heRecord.found !== false) {
+        try {
+          await enrichHeRecordScoresGviz(fresh.heRecord);
+        } catch (heScoreErr) {
+          console.warn('Fallback gviz skor Pre/Post heRecord gagal:', heScoreErr);
+        }
+      }
+      if (Object.keys(fresh).length === 0 && Object.keys(window.EXCEL_DATA_RAW).length === 0) {
         showLoadError(errors[0] || 'Tidak ada data yang bisa dibaca.');
         return;
       }
@@ -2034,7 +2641,11 @@
     empMatrixCachedRows = activeManpower.map(m => {
       const rawEmpId = String(m.employeeId || m.idEmployee || m.id || '').trim().toUpperCase();
       const identity = typeof getManpowerSourceIdentity === 'function' ? getManpowerSourceIdentity(m) : null;
-      const idVerified = identity ? identity.type === 'id' : !!(rawEmpId && !['-', '0', 'N/A', 'TBA', 'NONE'].includes(rawEmpId));
+      const idVerified = identity
+        ? identity.type === 'id'
+        : !(typeof isGenericManpowerId === 'function'
+          ? isGenericManpowerId(rawEmpId)
+          : (!rawEmpId || ['-', '0', 'N/A', 'NA', 'N/P', 'NP', 'NONE', 'NULL', 'TBA', 'TBD'].includes(rawEmpId)));
       const empId = idVerified ? rawEmpId : '';
       const empName = String(m.employeeName || m.name || '-').trim();
       const dept = String(m.department || '-').trim();
@@ -2199,7 +2810,8 @@
 
     const countLabel = document.getElementById('emp-matrix-filter-count-label');
     if (countLabel) {
-      countLabel.textContent = `${filtered.length.toLocaleString('id-ID')} dari ${empMatrixCachedRows.length.toLocaleString('id-ID')} karyawan · ${mods.length} modul di tabel · ${sourceName}`;
+      const yrTag = window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL' ? ` · Tahun ${window.GLOBAL_YEAR_FILTER}` : '';
+      countLabel.textContent = `${filtered.length.toLocaleString('id-ID')} dari ${empMatrixCachedRows.length.toLocaleString('id-ID')} karyawan · ${mods.length} modul di tabel · ${sourceName}${yrTag}`;
     }
 
     // Ringkasan pencapaian (mengikuti filter aktif)
@@ -2369,8 +2981,9 @@
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
     const dateStr = new Date().toISOString().slice(0, 10);
+    const yrSuffix = window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL' ? `_Tahun_${window.GLOBAL_YEAR_FILTER}` : '';
     link.href = url;
-    link.download = `Matriks_Kompetensi_Karyawan_${empMatrixScope}_${empMatrixSource}_${dateStr}.csv`;
+    link.download = `Matriks_Kompetensi_Karyawan_${empMatrixScope}_${empMatrixSource}${yrSuffix}_${dateStr}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -2461,9 +3074,12 @@
     ['#he-assessment-tbody', 'Daftar_Assessment_HE'],
     ['#manpower-summary-tbody', 'Komposisi_Departemen'],
     ['#manpower-roster-tbody', 'Roster_Manpower'],
-    ['#explorer-tbody', 'Data_Spreadsheet']
+    ['#explorer-tbody', 'Data_Spreadsheet'],
+    ['#mitra-company-tbody', 'Rekap_Perusahaan_Mitra'],
+    ['#mitra-he-tbody', 'Operator_HE_KIMPER_Mitra'],
+    ['#mitra-real-tbody', 'Realisasi_Pelatihan_Mitra']
   ];
-  const PAGED_CSV = { 'operator-table-tbody': () => renderOperatorTablePage(), 'he-training-tbody': () => renderHeTrainingTablePage(), 'he-assessment-tbody': () => renderHeAssessmentTablePage(), 'manpower-roster-tbody': () => renderManpowerRosterTable(), 'explorer-tbody': () => renderExplorerTable(), 'training-evaluation-tbody': () => renderTrainingEvaluationRowsTable() };
+  const PAGED_CSV = { 'operator-table-tbody': () => renderOperatorTablePage(), 'he-training-tbody': () => renderHeTrainingTablePage(), 'he-assessment-tbody': () => renderHeAssessmentTablePage(), 'manpower-roster-tbody': () => renderManpowerRosterTable(), 'explorer-tbody': () => renderExplorerTable(), 'training-evaluation-tbody': () => renderTrainingEvaluationRowsTable(), 'mitra-he-tbody': () => window.__renderMitraTablesForCsv && window.__renderMitraTablesForCsv(), 'mitra-real-tbody': () => window.__renderMitraTablesForCsv && window.__renderMitraTablesForCsv() };
   function exportTableCSV(tableEl, name) {   // tabel berhalaman: render semua baris hasil filter, ekspor, lalu kembalikan halaman
     const tb = tableEl.querySelector('tbody'), redraw = tb && PAGED_CSV[tb.id];
     if (!redraw) return exportTableCSVRaw(tableEl, name);
@@ -2695,11 +3311,12 @@
     applyBaselineText();
     initDensity();
     initCardActions();
+    syncGlobalYearFilterUI();
     let hasCache = false;
     const cached = await cacheGet(CACHE_KEY);
     if (cached && typeof cached === 'object' && Object.keys(cached).length) {
       Object.keys(cached).forEach(k => { if (SHEET_KEYS.includes(k) && cached[k]) setPayload(k, cached[k]); });
-      if (Object.keys(window.EXCEL_DATA).length) {
+      if (Object.keys(window.EXCEL_DATA_RAW).length) {
         hasCache = true;
         window.__cachedSig = payloadSig(PAYLOADS);
         renderNow();
@@ -2726,7 +3343,9 @@
     const d = new Date(s); return isNaN(d) ? null : d;
   }
   const fd = d => d ? d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = typeof escHtml === 'function'
+    ? escHtml
+    : (s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   function dur(v) {
     if (v == null || v === '') return null;
     if (typeof v === 'number') return Number.isFinite(v) ? v : null;
@@ -2814,7 +3433,11 @@
   function newHireSection(D) {
     const el = shell('panel-manpower', 'ext-newhire', 'Karyawan Baru & Masa Kerja', 'Karyawan aktif masuk ≤180 hari terakhir (hireDate, cadangan additionDate) yang belum punya training induction/safety selesai. Pencocokan berdasar nama topik, bukan standar jabatan.');
     if (!el) return;
-    const mp = getActiveManpower(D);
+    const rawMp = getActiveManpower(D);
+    const activeYr = window.GLOBAL_YEAR_FILTER || 'ALL';
+    const mp = (activeYr !== 'ALL' && typeof window.filterRowsByYear === 'function')
+      ? window.filterRowsByYear('manpower', rawMp, activeYr)
+      : rawMp;
     const t0 = today(), done = new Map();
     (D.trainingRealization || []).forEach(r => {
       const k = String(r.employeeId || '').trim().toUpperCase();

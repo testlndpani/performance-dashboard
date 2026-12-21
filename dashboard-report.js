@@ -8,15 +8,20 @@
   'use strict';
 
   const RPT_STATE = {
-    mode: 'week',          // 'week' | 'month' | 'all'
-    period: '',            // 'YYYY-MM-DD' (Senin) atau 'YYYY-MM'
+    mode: 'week',          // 'week' | 'month' | 'year' | 'all'
+    period: '',            // 'YYYY-MM-DD' (Senin), 'YYYY-MM', atau 'YYYY'
     compScope: 'safety',   // 'safety' | 'all'
     heMode: 'hybrid',      // 'hybrid' | 'period' | 'all'
+    heScoreDim: 'unit',    // 'unit' | 'department' | 'crew' | 'company' | 'trainer' | 'operator'
     trainerGroup: 'all',   // 'all' | 'roster' | 'cat:<groupKey>' | 'he' | 'other'
+    trainerPerson: 'all',  // 'all' | '<canonTrainerKey>'
+    trainerHeType: 'all',  // 'all' | 'he_only' | 'hetype:<heTypeKey>'
+    showScorecardBreakdown: false,
     sections: {
       compliance: true,
       operator: true,
-      trainer: true
+      trainer: true,
+      mekanikal: true
     }
   };
 
@@ -27,6 +32,7 @@
     actRef: null,
     evalRef: null,
     schedRef: null,
+    assessOnlineRef: null,
     mpIntRef: null,
     mpMitRef: null,
     mpAllRef: null,
@@ -34,10 +40,22 @@
     mpMitWinRef: null,
     lndRosterRef: null,
     lndRosterLen: -1,
+    unitListRef: null,
+    unitListLen: -1,
     parsed: null
   };
 
+  const ESC_STATE = {
+    mode: 'week',          // 'week' | 'month' | 'year' | 'all'
+    period: '',
+    showBreakdown: false,
+    showDetailRows: true,
+    showMonthlyPanel: true,
+    focusGroup: ''         // '' | 'safety' | 'induction' | 'he' | 'other'
+  };
+
   let lastReportModel = null;
+  let lastExecScorecard = null;
 
   const FONT_FAM = 'IBM Plex Sans, system-ui, sans-serif';
   const CLR = {
@@ -76,6 +94,7 @@
   const NO_EVAL_RE = /belum\s*ada\s*eval|no\s*eval|tanpa\s*eval/i;
   const HE_SCOPE_RE = /\b(heavy\s*equipment|alat\s*berat|he\s*training|kimper|excavator|bulldozer|dozer|dump\s*truck|articulated|\badt\b|motor\s*grader|grader|wheel\s*loader|compactor|mobile\s*crane|overhead\s*crane|tower\s*crane|crane\s*operator|forklift|telehandler|manhaul|water\s*truck|fuel\s*truck|service\s*truck|drill\s*rig|hauling\s*truck|backhoe|skid\s*steer|sio\s*(operator|alat|crane|forklift|rigger))\b/i;
   const OPP_SCOPE_RE = /\bopp\b|operator\s*preparation(\s*program)?|operational\s*preparation/i;
+  const INDUCTION_SCOPE_RE = /induction|induksi|orientasi|orientation|site\s*induction|general\s*ohse/i;
   const CDP_SCOPE_RE = /\bcdp\b|career\s*development(\s*program)?|competency\s*development(\s*program)?|capability\s*development(\s*program)?|community\s*development\s*program/i;
   const PROC_SCOPE_RE = /\b(processing|process\s*plant|plant\s*operation|heap\s*leach|leaching|\bcil\b|\bcic\b|\badr\b|crusher|crushing|milling|grinding|smelting|elution|cyanide|sianida|icmc|reagent|tailing|metallurg|refinery|gold\s*room|fixed\s*plant|assay|laboratory)\b/i;
   const FALLBACK_SAFETY_MANDATORY = [
@@ -157,6 +176,47 @@
     return 'text-[#C83232] font-semibold';
   }
 
+  function normalizeHeTrainingType(rawType, kind, sourceSheet) {
+    const raw = cleanText(rawType);
+    const cleaned = raw.replace(/\s+/g, ' ').trim();
+    if (cleaned) {
+      const nk = normKey(cleaned);
+      // Normalisasi ejaan umum dari sheet heRecord (Refresh M / P, Assessment / Assesment, Familiarisasi / Familirisasi)
+      if (/^refresh\s*m$/i.test(nk)) return { key: 'refresh m', label: 'Refresh M', raw: cleaned };
+      if (/^refresh\s*p$/i.test(nk)) return { key: 'refresh p', label: 'Refresh P', raw: cleaned };
+      if (/^(asses+ment|asesmen)$/i.test(nk)) return { key: 'assessment', label: 'Assessment', raw: cleaned };
+      if (/^(familir?isasi|familiarisasi|familiarization|famili?arisasi)$/i.test(nk)) return { key: 'familiarisasi', label: 'Familiarisasi', raw: cleaned };
+      // Gabungkan variasi typo seperti "assesment kimper" -> "Assessment KIMPER", "familirisasi unit" -> "Familiarisasi Unit"
+      let disp = cleaned;
+      let key = nk;
+      if (/^assesment\b/i.test(disp)) { disp = disp.replace(/^assesment\b/i, 'Assessment'); key = normKey(disp); }
+      if (/^familirisasi\b/i.test(disp)) { disp = disp.replace(/^familirisasi\b/i, 'Familiarisasi'); key = normKey(disp); }
+      return { key: key || nk, label: disp, raw: cleaned };
+    }
+    const sh = cleanText(sourceSheet);
+    if (sh) {
+      const shk = normKey(sh);
+      if (/familiar|familir/i.test(sh)) return { key: 'familiarisasi', label: 'Familiarisasi', raw: sh };
+      if (/assess|asses|kimper/i.test(sh)) return { key: 'assessment', label: 'Assessment', raw: sh };
+      if (/refresh.*mining|refresh\s*m\b/i.test(sh)) return { key: 'refresh m', label: 'Refresh M', raw: sh };
+      if (/refresh.*proc|refresh\s*p\b/i.test(sh)) return { key: 'refresh p', label: 'Refresh P', raw: sh };
+      if (/refresh/i.test(sh)) return { key: 'refresh operator', label: 'Refresh Operator', raw: sh };
+      return { key: shk || 'he lainnya', label: sh, raw: sh };
+    }
+    if (kind === 'assessment') return { key: 'assessment', label: 'Assessment', raw: '' };
+    if (kind === 'training') return { key: 'training he', label: 'Training HE', raw: '' };
+    if (kind === 'refresh') return { key: 'refresh operator', label: 'Refresh Operator', raw: '' };
+    return { key: 'he lainnya', label: 'HE Lainnya', raw: '' };
+  }
+
+  function heTypeBadgeTone(label) {
+    const s = String(label || '').toLowerCase();
+    if (/familiar|familir/.test(s)) return { bg: '#ECFDF5', fg: '#065F46', bd: '#A7F3D0' };
+    if (/assess|asses|kimper|uji/.test(s)) return { bg: '#EFF6FF', fg: '#1D4ED8', bd: '#BFDBFE' };
+    if (/refresh/.test(s)) return { bg: '#FEF3C7', fg: '#92400E', bd: '#FDE68A' };
+    return { bg: '#F3F1EC', fg: '#2B190B', bd: '#DDD8CE' };
+  }
+
   function ratingTierColor(score) {
     if (score >= 4.5) return CLR.done;
     if (score >= 4.0) return CLR.gold;
@@ -170,6 +230,10 @@
   }
 
   function classifyProgramScope(info) {
+    if (INDUCTION_SCOPE_RE.test([info.trainingLabel, info.rawTopic, info.trainingCategory, info.competencyType].join(' '))
+      || /^(MCG|PGP)-IND-/i.test(String(info.code || '').trim())) {
+      return { mainScope: 'induction', subScope: 'induction', subLabel: 'Induksi (Induction)' };
+    }
     if (info.isSafetyMandatory) {
       return { mainScope: 'safety', subScope: 'safety_mandatory', subLabel: 'Safety Mandatory' };
     }
@@ -239,6 +303,7 @@
   }
 
   function esc(v) {
+    if (typeof escHtml === 'function') return escHtml(v);
     return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[c]));
@@ -289,10 +354,17 @@
     let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
     if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
     m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);
-    if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+    if (m) {
+      const p1 = +m[1], p2 = +m[2], y = +m[3];
+      // Tangani format MM/DD/YYYY (mis. Google Forms submitTime "12/18/2026 09:30:00")
+      if (p2 > 12 && p1 >= 1 && p1 <= 12) return new Date(y, p1 - 1, p2);
+      if (p2 >= 1 && p2 <= 12 && p1 >= 1 && p1 <= 31) return new Date(y, p2 - 1, p1);
+    }
     const monMap = { jan: 0, feb: 1, mar: 2, apr: 3, mei: 4, may: 4, jun: 5, jul: 6, agu: 7, ags: 7, aug: 7, sep: 8, okt: 9, oct: 9, nov: 10, des: 11, dec: 11 };
     m = s.match(/^(\d{1,2})[\s-]+([A-Za-z]{3})[a-z]*[\s,-]+(\d{4})/);
     if (m && monMap[m[2].toLowerCase()] != null) return new Date(+m[3], monMap[m[2].toLowerCase()], +m[1]);
+    m = s.match(/^([A-Za-z]{3})[a-z]*[\s,.-]+(\d{1,2})[\s,.-]+(\d{4})/);
+    if (m && monMap[m[1].toLowerCase()] != null) return new Date(+m[3], monMap[m[1].toLowerCase()], +m[2]);
     return null;
   }
 
@@ -394,6 +466,37 @@
         title: 'Laporan Bulanan Learning & Development'
       };
     }
+    if (mode === 'year' && /^\d{4}$/.test(period)) {
+      const y = parseInt(period, 10);
+      const start = new Date(y, 0, 1, 0, 0, 0, 0);
+      const end = new Date(y, 11, 31, 23, 59, 59, 999);
+      return {
+        start, end,
+        startTs: start.getTime(),
+        endTs: end.getTime(),
+        label: `Tahun ${y} (1 Jan – 31 Des ${y})`,
+        shortFile: 'Yearly_' + y,
+        kicker: `LAPORAN TAHUNAN (YEARLY REPORT ${y})`,
+        title: `Laporan Tahunan ${y} Learning & Development`
+      };
+    }
+    const activeYr = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+      ? String(window.GLOBAL_YEAR_FILTER)
+      : '';
+    if (activeYr) {
+      const yNum = parseInt(activeYr, 10);
+      const start = Number.isFinite(yNum) ? new Date(yNum, 0, 1, 0, 0, 0, 0) : null;
+      const end = Number.isFinite(yNum) ? new Date(yNum, 11, 31, 23, 59, 59, 999) : null;
+      return {
+        start, end,
+        startTs: start ? start.getTime() : null,
+        endTs: end ? end.getTime() : null,
+        label: `Tahun ${activeYr} (YTD)`,
+        shortFile: `Tahun_${activeYr}_${isoDate(new Date())}`,
+        kicker: `LAPORAN TAHUNAN (${activeYr})`,
+        title: `Laporan Konsolidasi Tahun ${activeYr} Learning & Development`
+      };
+    }
     return {
       start: null, end: null,
       startTs: null, endTs: null,
@@ -408,6 +511,10 @@
     if (mode === 'all') return true;
     if (mode === 'week') return item.weekKey === period;
     if (mode === 'month') return item.monthKey === period;
+    if (mode === 'year') {
+      const y = item.monthKey ? item.monthKey.slice(0, 4) : (item.iso ? item.iso.slice(0, 4) : (item.year ? String(item.year) : ''));
+      return y === period;
+    }
     return true;
   }
 
@@ -536,10 +643,15 @@
     const actRaw = Array.isArray(src.trainerActivity) ? src.trainerActivity : [];
     const evalRaw = Array.isArray(src.trainingEvaluation) ? src.trainingEvaluation : [];
     const schedRaw = Array.isArray(src.schedule) ? src.schedule : [];
+    const assessOnlineRaw = Array.isArray(src.assessmentResults) ? src.assessmentResults : [];
     const lndRosterRaw = typeof getSheetData === 'function'
       ? getSheetData(src, 'lndTrainerList', 'Lnd_Trainer_List', 'lnd_trainer_list')
       : (Array.isArray(src.lndTrainerList) ? src.lndTrainerList : []);
     const lndRosterLen = Array.isArray(lndRosterRaw) ? lndRosterRaw.length : 0;
+    const unitListRaw = typeof getSheetData === 'function'
+      ? getSheetData(src, 'unitList', 'unit_List', 'unit_list')
+      : (Array.isArray(src.unitList) ? src.unitList : []);
+    const unitListLen = Array.isArray(unitListRaw) ? unitListRaw.length : 0;
     const mpIntRaw = typeof getSheetData === 'function'
       ? getSheetData(src, 'manpowerInternal', 'manpower_internal')
       : (Array.isArray(src.manpowerInternal) ? src.manpowerInternal : []);
@@ -558,13 +670,16 @@
       RPT_CACHE.actRef === actRaw &&
       RPT_CACHE.evalRef === evalRaw &&
       RPT_CACHE.schedRef === schedRaw &&
+      RPT_CACHE.assessOnlineRef === assessOnlineRaw &&
       RPT_CACHE.mpIntRef === mpIntRaw &&
       RPT_CACHE.mpMitRef === mpMitRaw &&
       RPT_CACHE.mpAllRef === mpAllRaw &&
       RPT_CACHE.mpIntWinRef === mpIntWinRef &&
       RPT_CACHE.mpMitWinRef === mpMitWinRef &&
       RPT_CACHE.lndRosterRef === lndRosterRaw &&
-      RPT_CACHE.lndRosterLen === lndRosterLen
+      RPT_CACHE.lndRosterLen === lndRosterLen &&
+      RPT_CACHE.unitListRef === unitListRaw &&
+      RPT_CACHE.unitListLen === unitListLen
     ) {
       return RPT_CACHE.parsed;
     }
@@ -590,6 +705,8 @@
 
     const mitraCompanyById = new Map();
     const mitraCompanyByName = new Map();
+    const mitraIdSet = new Set();
+    const mitraNameSet = new Set();
     const mitraSource = mpMitRaw.length
       ? mpMitRaw
       : (mpMitWinRef && mpMitWinRef.length
@@ -597,13 +714,32 @@
         : mpAllRaw.filter(m => typeof window.isLabourSupplyMitra === 'function' && window.isLabourSupplyMitra(m)));
     mitraSource.forEach(m => {
       if (!m || typeof m !== 'object') return;
+      const cid = compactEmpId(m.employeeId || m.id);
+      const nm = normKey(cleanText(m.employeeName));
+      if (cid) mitraIdSet.add(cid);
+      if (nm) mitraNameSet.add(nm);
       const co = cleanText(m.company);
       if (!co) return;
-      const cid = compactEmpId(m.employeeId || m.id);
       if (cid && !mitraCompanyById.has(cid)) mitraCompanyById.set(cid, co);
-      const nm = normKey(cleanText(m.employeeName));
       if (nm && !mitraCompanyByName.has(nm)) mitraCompanyByName.set(nm, co);
     });
+
+    const classifyExternalPerson = (empIdComp, empNameNorm, company, statusPeserta) => {
+      if (empIdComp && mitraIdSet.has(empIdComp)) return true;
+      if (empNameNorm && mitraNameSet.has(empNameNorm)) return true;
+      if (!empIdComp && !empNameNorm && !company && !EXTERNAL_STATUS_RE.test(statusPeserta || '')) return false;
+      if (hasManpowerInternal) {
+        if (empIdComp && internalIdSet.has(empIdComp)) return false;
+        if (empNameNorm && internalNameSet.has(empNameNorm) && !EXTERNAL_STATUS_RE.test(statusPeserta || '') && (!company || INTERNAL_COMPANY_RE.test(company))) {
+          return false;
+        }
+        return true;
+      }
+      if (EXTERNAL_STATUS_RE.test(statusPeserta || '')) return true;
+      if (typeof window.isLabourSupplyMitra === 'function' && window.isLabourSupplyMitra({ employeeId: empIdComp, company, entity: statusPeserta })) return true;
+      if (company && !INTERNAL_COMPANY_RE.test(company)) return true;
+      return false;
+    };
 
     // --- Lookup durasi & nama modul dari Competency List ---
     const hoursByCode = new Map();
@@ -685,7 +821,15 @@
     const endToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     const weekSet = new Set();
     const monthSet = new Set();
-    const trackPeriod = (wk, mk) => { if (wk) weekSet.add(wk); if (mk) monthSet.add(mk); };
+    const yearSet = new Set();
+    const trackPeriod = (wk, mk) => {
+      if (wk) weekSet.add(wk);
+      if (mk) {
+        monthSet.add(mk);
+        const y = mk.slice(0, 4);
+        if (/^\d{4}$/.test(y)) yearSet.add(y);
+      }
+    };
 
     // --- A. Parse trainingRealization (mempertahankan Done DAN Undone!) ---
     const realRows = [];
@@ -754,25 +898,8 @@
         || (empNameNorm && mitraCompanyByName.get(empNameNorm))
         || '';
 
-      // Deteksi Kontraktor Eksternal (tidak ada di manpowerInternal)
-      let isExternal = false;
-      if (personKey || company || EXTERNAL_STATUS_RE.test(statusPeserta)) {
-        if (hasManpowerInternal) {
-          const inInternalById = Boolean(empIdComp && internalIdSet.has(empIdComp));
-          const inInternalByName = Boolean(empNameNorm && internalNameSet.has(empNameNorm));
-          if (inInternalById) {
-            isExternal = false;
-          } else if (inInternalByName && !EXTERNAL_STATUS_RE.test(statusPeserta) && (!company || INTERNAL_COMPANY_RE.test(company))) {
-            isExternal = false;
-          } else {
-            isExternal = true;
-          }
-        } else {
-          if (EXTERNAL_STATUS_RE.test(statusPeserta)) isExternal = true;
-          else if (typeof window.isLabourSupplyMitra === 'function' && window.isLabourSupplyMitra({ employeeId: empId, company, entity: statusPeserta })) isExternal = true;
-          else if (company && !INTERNAL_COMPANY_RE.test(company)) isExternal = true;
-        }
-      }
+      // Deteksi Non-Internal / Mitra / Kontraktor Eksternal (konsisten dengan manpowerInternal & manpowerMitra)
+      const isExternal = classifyExternalPerson(empIdComp, empNameNorm, company, statusPeserta);
 
       const isSafetyMandatory = isSafetyMandatoryTraining(code, trainingLabel, topic, trainingCategory, competencyType);
       const scopeInfo = classifyProgramScope({
@@ -873,25 +1000,52 @@
       const areaKey = typeof opDeptBucket === 'function' ? opDeptBucket(r) : 'other';
       const areaLabel = areaKey === 'mining' ? 'Mining' : areaKey === 'processing' ? 'Processing' : (cleanText(r.departmentGroup || r.department) || 'Lainnya');
       const hours = parseHoursAny(r.durationHours) || 0;
-      const empId = cleanText(r.employeeId).toUpperCase();
+      const resolvedP = typeof heResolvePerson === 'function' ? heResolvePerson(r) : null;
+      const empId = (resolvedP ? resolvedP.id : cleanText(r.employeeId)).toUpperCase();
       const empIdComp = compactEmpId(empId);
-      const empName = cleanText(r.employeeName);
+      const empName = resolvedP ? resolvedP.name : cleanText(r.employeeName);
       const empNameNorm = normKey(empName);
       const personKey = empId || empNameNorm;
-      const actType = cleanText(r.trainingType) || (kind === 'assessment' ? 'Assessment HE / KIMPER' : kind === 'training' ? 'Training HE' : 'Refresh Operator');
+      const rawHeType = cleanText(
+        r.trainingType || r.jenisTraining || r['JENIS TRAINING'] || r['Jenis Training'] ||
+        r.jenisTrainer || r['JENIS TRAINER'] || r['Jenis Trainer'] ||
+        r.training || r.TRAINING || r.trainingCategory || r.kategoriTraining
+      );
+      const heTypeInfo = normalizeHeTrainingType(rawHeType, kind, r.sourceSheet);
+      const actType = heTypeInfo.label;
       const activityKey = normKey(actType + ' ' + unit) || ('__he_' + kind);
-      const directScore = extractRowScore(r, true);
+      const pp = typeof heExtractPrePost === 'function'
+        ? heExtractPrePost(r)
+        : {
+            pre: parseNumericScoreVal(r.preTestScore != null ? r.preTestScore : r['Nilai Pre-Test']),
+            post: parseNumericScoreVal(r.postTestScore != null ? r.postTestScore : r['Nilai Post-Test'])
+          };
+      const preTestScore = pp.pre != null ? pp.pre : null;
+      const postTestScore = pp.post != null ? pp.post : null;
+      const directScore = postTestScore != null ? postTestScore : extractRowScore(r, true);
       const score = directScore != null ? directScore : lookupRealizationScoreForHe(empIdComp, empNameNorm, unitNorm);
+
+      const heCompany = cleanText(r.company)
+        || (empIdComp && mitraCompanyById.get(empIdComp))
+        || (empNameNorm && mitraCompanyByName.get(empNameNorm))
+        || '';
+      const heIsExternal = classifyExternalPerson(empIdComp, empNameNorm, heCompany, cleanText(r.remarks));
 
       return {
         kind, iso, date: isFuture ? null : dt, monthKey: mk, weekKey: wk, isFuture,
-        isDone, hours, score,
-        company: cleanText(r.company),
+        isDone, hours, score, preTestScore, postTestScore,
+        position: cleanText(r.position),
+        crew: cleanText(r.crew),
+        departmentGroup: cleanText(r.departmentGroup || r.department || r.section) || areaLabel,
+        company: heCompany,
+        isExternal: heIsExternal,
         trainer: trainerRoster ? trainerRoster.name : trainer,
         trainerId,
         trainerKey,
         unit, areaKey, areaLabel,
         personKey, empId, empName,
+        heTypeKey: heTypeInfo.key,
+        heTypeLabel: heTypeInfo.label,
         actType,
         activityKey, activityLabel: actType + (unit !== 'Unit Lainnya' ? ' — ' + unit : '')
       };
@@ -900,6 +1054,7 @@
     const heRefresh = heSplit.refresh.map(r => parseHeItem(r, 'refresh')).filter(Boolean);
     const heTraining = heSplit.training.map(r => parseHeItem(r, 'training')).filter(Boolean);
     const heAssessment = heSplit.assessment.map(r => parseHeItem(r, 'assessment')).filter(Boolean);
+    const heUnclassified = (heSplit.unclassified || []).map(r => parseHeItem(r, 'other')).filter(Boolean);
 
     // --- C. Parse trainerActivity ---
     const actRows = [];
@@ -1074,7 +1229,11 @@
       const wk = isoDate(mondayOf(dtStart));
       // Hanya masukkan periode <= minggu/bulan berjalan ke dropdown agar jadwal jauh ke depan tidak mengganti default periode
       if (wk && wk <= curWeek) weekSet.add(wk);
-      if (mk && mk <= curMonth) monthSet.add(mk);
+      if (mk && mk <= curMonth) {
+        monthSet.add(mk);
+        const sy = mk.slice(0, 4);
+        if (/^\d{4}$/.test(sy)) yearSet.add(sy);
+      }
 
       const resolvedByCode = code && labelByCode.has(code) ? labelByCode.get(code) : '';
       const displayTopic = topicLabel !== 'Pelatihan Terjadwal' ? topicLabel : (resolvedByCode || topicLabel);
@@ -1097,26 +1256,92 @@
         trainer,
         trainerKey: trainer ? normKey(trainer) : '',
         statusRaw,
-        explicitStatus
+        explicitStatus,
+        scopeInfo: classifyProgramScope({
+          isSafetyMandatory: isSafetyMandatoryTraining(code, displayTopic, topicLabel, typeRaw, ''),
+          trainingCategory: typeRaw,
+          competencyType: '',
+          trainingLabel: displayTopic,
+          rawTopic: topicLabel,
+          code,
+          department: '',
+          trainerGroup: ''
+        })
+      });
+    });
+
+    // --- F. Parse assessmentResults (Competency Assessment Online) ---
+    const assessOnlineRows = [];
+    assessOnlineRaw.forEach(r => {
+      if (!r || typeof r !== 'object') return;
+      const validRow = typeof hasAssessmentResultFields === 'function'
+        ? hasAssessmentResultFields(r)
+        : Boolean(cleanText(r.examId) || cleanText(r.employeeId) || cleanText(r.certificateModuleName));
+      if (!validRow) return;
+      const dt = parseDateAny(r.submitTime || r.date || r.tanggal || r.examDate);
+      if (dt && dt > endToday) return;
+      const iso = dt ? isoDate(dt) : '';
+      const mk = iso ? iso.slice(0, 7) : '';
+      const wk = dt ? isoDate(mondayOf(dt)) : '';
+      trackPeriod(wk, mk);
+      const ps = cleanText(r.passStatus || r.result || r.status).toLowerCase();
+      const isPass = typeof isPassStatus === 'function'
+        ? isPassStatus(ps)
+        : /\b(pass|passed|lulus|kompeten|competent|ok|done|complete|completed)\b/i.test(ps) && !FAIL_RE.test(ps);
+      const isFail = !isPass && FAIL_RE.test(ps);
+      const aEmpId = compactEmpId(r.employeeId || r.idEmployee);
+      const aEmpNameNorm = normKey(cleanText(r.employeeName || r.name));
+      const aCo = cleanText(r.company || r.organizer) || (aEmpId && mitraCompanyById.get(aEmpId)) || '';
+      const aIsExternal = classifyExternalPerson(aEmpId, aEmpNameNorm, aCo, cleanText(r.employeeStatus || r.statusPeserta));
+      const aModuleName = cleanText(r.certificateModuleName || r.moduleId);
+      const aIsSafety = isSafetyMandatoryTraining('', aModuleName, aModuleName, '', '');
+      const aScopeInfo = classifyProgramScope({
+        isSafetyMandatory: aIsSafety,
+        code: '',
+        trainingLabel: aModuleName,
+        rawTopic: aModuleName,
+        trainingCategory: '',
+        competencyType: '',
+        department: '',
+        trainerGroup: ''
+      });
+      assessOnlineRows.push({
+        date: dt,
+        iso,
+        monthKey: mk,
+        weekKey: wk,
+        empId: aEmpId,
+        isExternal: aIsExternal,
+        moduleName: aModuleName,
+        isSafetyMandatory: aIsSafety,
+        scopeInfo: aScopeInfo,
+        score: extractRowScore(r, false),
+        isPass,
+        isFail
       });
     });
 
     // Fallback periode berjalan jika seluruh data belum bertanggal
+    const curYearStr = String(now.getFullYear());
     if (!weekSet.size) weekSet.add(curWeek);
     if (!monthSet.size) monthSet.add(curMonth);
+    if (!yearSet.size) yearSet.add(curYearStr);
 
     const parsed = {
       realRows,
       heRefresh,
       heTraining,
       heAssessment,
+      heUnclassified,
       actRows,
       evalRows,
       schedRows,
+      assessOnlineRows,
       hasManpowerInternal,
       roster: activeRoster,
       weeks: Array.from(weekSet).sort().reverse(),
-      months: Array.from(monthSet).sort().reverse()
+      months: Array.from(monthSet).sort().reverse(),
+      years: Array.from(yearSet).sort().reverse()
     };
     RPT_CACHE.realRef = realRaw;
     RPT_CACHE.compRef = compRaw;
@@ -1124,6 +1349,7 @@
     RPT_CACHE.actRef = actRaw;
     RPT_CACHE.evalRef = evalRaw;
     RPT_CACHE.schedRef = schedRaw;
+    RPT_CACHE.assessOnlineRef = assessOnlineRaw;
     RPT_CACHE.mpIntRef = mpIntRaw;
     RPT_CACHE.mpMitRef = mpMitRaw;
     RPT_CACHE.mpAllRef = mpAllRaw;
@@ -1131,25 +1357,39 @@
     RPT_CACHE.mpMitWinRef = mpMitWinRef;
     RPT_CACHE.lndRosterRef = lndRosterRaw;
     RPT_CACHE.lndRosterLen = lndRosterLen;
+    RPT_CACHE.unitListRef = unitListRaw;
+    RPT_CACHE.unitListLen = unitListLen;
     RPT_CACHE.parsed = parsed;
     return parsed;
   }
 
   // =========================================================================
-  // 2. MESIN AGREGASI LAPORAN (3 PILAR + TREN PERIODE)
+  // 2. MESIN AGREGASI LAPORAN (3 PILAR + TREN PERIODE + EXECUTIVE SCORECARD)
   // =========================================================================
-  function buildReportModel(data) {
+  function buildReportModel(data, overrideOpts) {
     const parsed = getParsedSources(data);
-    const periods = RPT_STATE.mode === 'week' ? parsed.weeks : RPT_STATE.mode === 'month' ? parsed.months : [];
-    if (RPT_STATE.mode !== 'all' && !periods.includes(RPT_STATE.period)) {
-      RPT_STATE.period = periods[0] || '';
+    const hasOverride = Boolean(overrideOpts && typeof overrideOpts === 'object');
+    const effMode = hasOverride && ['week', 'month', 'year', 'all'].includes(overrideOpts.mode)
+      ? overrideOpts.mode
+      : RPT_STATE.mode;
+    const mekP = typeof window.__mekanikalPeriods === 'function' ? window.__mekanikalPeriods(data) : { weeks: [], months: [], years: [] };
+    const mergeDesc = (a, b) => Array.from(new Set((a || []).concat(b || []))).sort().reverse();
+    const periods = effMode === 'week'
+      ? mergeDesc(parsed.weeks, mekP.weeks)
+      : (effMode === 'month' ? mergeDesc(parsed.months, mekP.months) : (effMode === 'year' ? mergeDesc(parsed.years, mekP.years) : []));
+    let effPeriod = hasOverride ? String(overrideOpts.period || '') : RPT_STATE.period;
+    if (effMode !== 'all' && !periods.includes(effPeriod)) {
+      effPeriod = periods[0] || '';
+      if (!hasOverride) RPT_STATE.period = effPeriod;
     }
 
-    const mode = RPT_STATE.mode;
-    const period = RPT_STATE.period;
+    const mode = effMode;
+    const period = effPeriod;
     const bounds = periodBounds(mode, period);
-    const compScope = RPT_STATE.compScope === 'all' ? 'all' : 'safety';
-    const heMode = RPT_STATE.heMode;
+    const compScope = (hasOverride && overrideOpts.compScope)
+      ? (overrideOpts.compScope === 'all' ? 'all' : 'safety')
+      : (RPT_STATE.compScope === 'all' ? 'all' : 'safety');
+    const heMode = (hasOverride && overrideOpts.heMode) ? overrideOpts.heMode : RPT_STATE.heMode;
 
     // -----------------------------------------------------------------------
     // PILAR 1: KEPATUHAN PELATIHAN (MATRIKS PER AKHIR PERIODE + REALISASI VS JADWAL)
@@ -1228,6 +1468,44 @@
 
     const matrixUndone = Math.max(0, matrixTarget - matrixDone);
     const matrixPct = calcPct(matrixDone, matrixTarget);
+
+    const matrixSnapshotAt = (rangeStartTs, cutoffTs) => {
+      let dDone = 0;
+      defs.forEach(def => {
+        const st = deptStatsObj[def.key];
+        if (!st) return;
+        const t = Number(st.total || 0);
+        const ld = Number(st.done || 0);
+        if (t <= 0 && Number(st.mp || 0) <= 0) return;
+        if (!hasDeptEvents) {
+          dDone += Math.min(t, ld);
+        } else {
+          const de = trendData.deptEvents[def.key];
+          if (!de || !Array.isArray(de.ts) || !de.ts.length) dDone += Math.min(t, ld);
+          else dDone += Math.max(0, Math.min(t, ld - (de.ts.length - countUpTo(de.ts, cutoffTs))));
+        }
+      });
+      if (Number(sharedStats.total || 0) > 0) {
+        const t = Number(sharedStats.total || 0);
+        const ld = Number(sharedStats.done || 0);
+        if (!hasDeptEvents) {
+          dDone += Math.min(t, ld);
+        } else {
+          const de = trendData.deptEvents['__shared__'];
+          if (!de || !Array.isArray(de.ts) || !de.ts.length) dDone += Math.min(t, ld);
+          else dDone += Math.max(0, Math.min(t, ld - (de.ts.length - countUpTo(de.ts, cutoffTs))));
+        }
+      }
+      if (!hasDeptEvents && trendData && Array.isArray(trendData.events) && trendData.events.length) {
+        const afterEndAll = trendData.events.length - countUpTo(trendData.events, cutoffTs);
+        dDone = Math.max(0, Math.min(matrixTarget, dDone - afterEndAll));
+      }
+      let added = 0;
+      if (trendData && Array.isArray(trendData.events) && trendData.events.length && rangeStartTs != null) {
+        added = countUpTo(trendData.events, cutoffTs) - countUpTo(trendData.events, rangeStartTs - 1);
+      }
+      return { done: dDone, added };
+    };
 
     // Tambahan penyelesaian wajib pada periode dari TRAINING_MATRIX_TREND
     let matrixAddedInPeriod = 0;
@@ -1394,7 +1672,7 @@
         realUndone++;
       }
       if (r.personKey) realPeopleSet.add(r.personKey);
-      const sessKey = (r.iso || 'nodate') + '|' + r.trainingKey + '|' + (r.trainerKey || '_');
+      const sessKey = (r.iso || 'nodate') + '|' + r.trainingKey;
       realSessionSet.add(sessKey);
 
       let tp = topicMap.get(r.trainingKey);
@@ -1517,14 +1795,51 @@
       }
     };
 
-    // Daftar departemen tercakup Safety Mandatory (untuk ringkasan cakupan program)
+    // Daftar departemen tercakup Safety Mandatory (untuk ringkasan cakupan program & Detail Safety Mandatory)
     const safetyMatrixMeta = window.TRAINING_MATRIX_DEPARTMENT_STATS && window.TRAINING_MATRIX_DEPARTMENT_STATS.safety;
+    const safetyTrendData = window.TRAINING_MATRIX_TREND && window.TRAINING_MATRIX_TREND.safety;
     const safetyDeptStatsObj = safetyMatrixMeta?.stats?.deptStats || deptStatsObj || {};
+    const safetySharedStats = safetyMatrixMeta?.stats?.sharedSiteStats || { total: 0, done: 0, mp: 0 };
     const safetyCoveredDepts = [];
     defs.forEach(def => {
       const st = safetyDeptStatsObj[def.key];
       if (st && Number(st.total || 0) > 0) safetyCoveredDepts.push(def.shortName || def.label || def.key);
     });
+
+    let safetyJcsDepts = deptRows;
+    let safetyJcsTotals = { mp: matrixMp, target: matrixTarget, done: matrixDone, undone: matrixUndone, pct: matrixPct };
+    if (compScope !== 'safety' && safetyMatrixMeta && safetyMatrixMeta.stats) {
+      const sHasDeptEv = Boolean(safetyTrendData && safetyTrendData.deptEvents && Object.keys(safetyTrendData.deptEvents).length > 0);
+      const sDeptDoneAsOf = (dk, t, ld) => {
+        if (!usePeriodCutoff || !sHasDeptEv) return Math.min(t, ld);
+        const de = safetyTrendData.deptEvents[dk];
+        if (!de || !Array.isArray(de.ts) || !de.ts.length) return Math.min(t, ld);
+        return Math.max(0, Math.min(t, ld - (de.ts.length - countUpTo(de.ts, bounds.endTs))));
+      };
+      const sRows = [];
+      let sTgt = 0, sDone = 0, sMp = 0;
+      defs.forEach(def => {
+        const st = safetyDeptStatsObj[def.key];
+        if (!st) return;
+        const t = Number(st.total || 0), ld = Number(st.done || 0), mp = Number(st.mp || 0);
+        if (t <= 0 && mp <= 0) return;
+        const d = sDeptDoneAsOf(def.key, t, ld);
+        sTgt += t; sDone += d; sMp += mp;
+        sRows.push({ key: def.key, name: def.shortName || def.label || def.key, mp, target: t, done: d, undone: Math.max(0, t - d), pct: calcPct(d, t) });
+      });
+      if (Number(safetySharedStats.total || 0) > 0) {
+        const t = Number(safetySharedStats.total || 0), ld = Number(safetySharedStats.done || 0), mp = Number(safetySharedStats.mp || 0);
+        const d = sDeptDoneAsOf('__shared__', t, ld);
+        sTgt += t; sDone += d; sMp += mp;
+        sRows.push({ key: '__shared__', name: 'Departemen Lain / Shared', mp, target: t, done: d, undone: Math.max(0, t - d), pct: calcPct(d, t) });
+      }
+      if (usePeriodCutoff && !sHasDeptEv && safetyTrendData && Array.isArray(safetyTrendData.events) && safetyTrendData.events.length) {
+        sDone = Math.max(0, Math.min(sTgt, sDone - (safetyTrendData.events.length - countUpTo(safetyTrendData.events, bounds.endTs))));
+      }
+      sRows.sort((a, b) => b.pct - a.pct || b.target - a.target);
+      safetyJcsDepts = sRows;
+      safetyJcsTotals = { mp: sMp, target: sTgt, done: sDone, undone: Math.max(0, sTgt - sDone), pct: calcPct(sDone, sTgt) };
+    }
 
     const compliance = {
       scope: compScope,
@@ -1715,6 +2030,23 @@
     }, { total: 0, done: 0, undone: 0, hours: 0 });
     catTotals.pct = calcPct(catTotals.done, catTotals.total);
 
+    // Kombinasi Populasi Unit Fisik (unit_List) x Operator Refresh / Training HE / Assessment KIMPER
+    const unitListCombo = typeof buildUnitListCombo === 'function'
+      ? buildUnitListCombo(data, refreshScopeList, trainingScopeList, assessScopeList)
+      : { hasData: false, totalUnits: 0, opsUnitTotal: 0, auxUnitTotal: 0, categoryCount: 0, manufacturerCount: 0, opsRefreshTotal: 0, opsRefreshDone: 0, opsRefreshUndone: 0, opsRefreshPct: 0, opsTrainTotal: 0, opsAssessTotal: 0, opsAssessPass: 0, overallRatioDone: null, familyRows: [], opsFamilies: [], categoryCounts: [], manufacturerCounts: [] };
+
+    // Analisis Nilai Pre-Test & Post-Test HE (per Unit, Departemen, Crew/Posisi, Company, Pelatih, Operator)
+    const emptyPrePost = { hasData: false, totalRows: 0, scoredRows: 0, preCount: 0, postCount: 0, pairedCount: 0, avgPre: null, avgPost: null, avgDelta: null, minPre: null, maxPre: null, minPost: null, maxPost: null, pass80Count: 0, pass80Pct: null, uniqueScoredPeople: 0, hasCrewCol: false, crewDimLabel: 'Crew / Posisi', byUnit: [], byDepartment: [], byCrew: [], byCompany: [], byTrainer: [], byOperator: [], isCumulativeFallback: false };
+    const prePostScoped = typeof buildHePrePostAnalytics === 'function'
+      ? buildHePrePostAnalytics(heDetailSource)
+      : emptyPrePost;
+    const prePostCum = !prePostScoped.hasData && typeof buildHePrePostAnalytics === 'function'
+      ? buildHePrePostAnalytics(parsed.heRefresh.concat(parsed.heTraining, parsed.heAssessment))
+      : null;
+    const prePostAnalytics = prePostScoped.hasData
+      ? { ...prePostScoped, isCumulativeFallback: false }
+      : (prePostCum && prePostCum.hasData ? { ...prePostCum, isCumulativeFallback: true } : emptyPrePost);
+
     const operator = {
       heMode,
       heModeLabel: heMode === 'hybrid'
@@ -1735,6 +2067,8 @@
       miningUnitRows,
       processingUnitRows,
       heDetailRows,
+      unitListCombo,
+      prePostAnalytics,
       unitCount: unitRows.length
     };
 
@@ -1763,12 +2097,17 @@
           isHeInstructor: Boolean(roster && (roster.isHeInstructor || /heavy\s*equipment|mobile\s*maintenance/i.test(roster.group))),
           sources: new Set(),
           sessions: new Map(),  // sessKey -> maxHours
-          trainings: new Map(), // matchKey -> { key, label, sessions: Map, done, undone, manHours, evalSum, evalCount }
+          trainings: new Map(), // matchKey -> { key, label, sessions: Map, done, undone, manHours, evalSum, evalCount, heTypeLabel }
+          heTypes: new Map(),   // heTypeKey -> { key, label, sessions: Map, done, undone, total, manHours }
           done: 0,
           undone: 0,
           jamPeserta: 0,
           evalSum: 0,
-          evalCount: 0
+          evalCount: 0,
+          hePreSum: 0,
+          hePreCnt: 0,
+          hePostSum: 0,
+          hePostCnt: 0
         };
         trainerMap.set(canonKey, t);
       }
@@ -1779,13 +2118,15 @@
       return t;
     };
 
-    const recordTrainerTraining = (t, label, sessKey, hours, isDone, count, countSession) => {
+    const recordTrainerTraining = (t, label, sessKey, hours, isDone, count, countSession, heTypeLabel) => {
       const cleanLabel = cleanText(label) || 'Pelatihan Umum';
       const mk = topicEvalKey(cleanLabel) || normKey(cleanLabel) || '__general__';
       let item = t.trainings.get(mk);
       if (!item) {
-        item = { key: mk, label: cleanLabel, sessions: new Map(), done: 0, undone: 0, manHours: 0, evalSum: 0, evalCount: 0 };
+        item = { key: mk, label: cleanLabel, sessions: new Map(), done: 0, undone: 0, manHours: 0, evalSum: 0, evalCount: 0, heTypeLabel: heTypeLabel || '' };
         t.trainings.set(mk, item);
+      } else if (heTypeLabel && !item.heTypeLabel) {
+        item.heTypeLabel = heTypeLabel;
       }
       if (countSession !== false && sessKey) {
         const prev = item.sessions.has(sessKey) ? item.sessions.get(sessKey) : 0;
@@ -1796,6 +2137,27 @@
         item.manHours += count * hours;
       } else {
         item.undone += count;
+      }
+    };
+
+    const recordTrainerHeType = (t, heTypeKey, heTypeLabel, sessKey, hours, isDone, countSession) => {
+      const k = heTypeKey || normKey(heTypeLabel) || 'he lainnya';
+      const lbl = cleanText(heTypeLabel) || 'Training HE';
+      let entry = t.heTypes.get(k);
+      if (!entry) {
+        entry = { key: k, label: lbl, sessions: new Map(), done: 0, undone: 0, total: 0, manHours: 0 };
+        t.heTypes.set(k, entry);
+      }
+      if (countSession !== false && sessKey) {
+        const prev = entry.sessions.has(sessKey) ? entry.sessions.get(sessKey) : 0;
+        entry.sessions.set(sessKey, Math.max(prev, hours));
+      }
+      entry.total += 1;
+      if (isDone) {
+        entry.done += 1;
+        entry.manHours += hours;
+      } else {
+        entry.undone += 1;
       }
     };
 
@@ -1817,8 +2179,8 @@
       recordTrainerTraining(t, r.trainingLabel, sessKey, r.hours, r.isDone, 1, true);
     });
 
-    // 3B. Dari HE Record (periode — Refresh, Training HE, Assessment HE yang memiliki trainer)
-    const heTrainerRows = parsed.heRefresh.concat(parsed.heTraining, parsed.heAssessment)
+    // 3B. Dari HE Record (periode — Refresh, Training HE, Assessment HE & baris unclassified yang memiliki trainer & jenis training)
+    const heTrainerRows = parsed.heRefresh.concat(parsed.heTraining, parsed.heAssessment, parsed.heUnclassified || [])
       .filter(r => inPeriod(r, mode, period) && r.trainerKey);
     heTrainerRows.forEach(r => {
       const t = ensureTrainer(r.trainerKey, r.trainer, r.trainerId, 'Instruktur HE');
@@ -1836,7 +2198,10 @@
       } else {
         t.undone++;
       }
-      recordTrainerTraining(t, r.activityLabel, sessKey, r.hours, r.isDone, 1, !isPendingRefreshOnly);
+      if (r.preTestScore != null) { t.hePreSum += r.preTestScore; t.hePreCnt++; }
+      if (r.postTestScore != null) { t.hePostSum += r.postTestScore; t.hePostCnt++; }
+      recordTrainerTraining(t, r.activityLabel, sessKey, r.hours, r.isDone, 1, !isPendingRefreshOnly, r.heTypeLabel);
+      recordTrainerHeType(t, r.heTypeKey, r.heTypeLabel, sessKey, r.hours, r.isDone, !isPendingRefreshOnly);
     });
 
     // 3C. Dari Log Aktivitas Trainer (periode — hanya yang belum terhitung di Realisasi/HE)
@@ -1928,44 +2293,85 @@
     const makeScopeBucket = (key, title, groupTag) => ({
       key, title, groupTag,
       total: 0, done: 0, undone: 0, hours: 0,
+      internalCount: 0, externalCount: 0,
+      people: new Set(),
+      sessions: new Set(),
       items: new Map(), // label -> count
+      itemStats: new Map(), // label -> { total, done, undone, hours, people:Set, sessions:Set, depts:Set, trainers:Set }
+      deptStats: new Map(), // dept -> { total, done, undone }
       depts: new Set()
     });
     const scopeBuckets = {
       safety_mandatory: makeScopeBucket('safety_mandatory', 'Safety Mandatory', 'Mandatory'),
+      induction: makeScopeBucket('induction', 'Induksi (Induction)', 'Induksi'),
       he_training: makeScopeBucket('he_training', 'Training HE (Heavy Equipment)', 'HE'),
       processing: makeScopeBucket('processing', 'Training Non-HE — Processing', 'Non-HE'),
       opp: makeScopeBucket('opp', 'Training Non-HE — OPP', 'Non-HE'),
       cdp: makeScopeBucket('cdp', 'Training Non-HE — CDP', 'Non-HE'),
       other_non_he: makeScopeBucket('other_non_he', 'Training Non-HE — Kategori Lainnya', 'Non-HE')
     };
-    const pushScopeEntry = (bucketKey, itemLabel, isDone, count, hours, deptLabel) => {
+    const pushScopeEntry = (bucketKey, itemLabel, isDone, count, hours, deptLabel, personKey, meta) => {
       const b = scopeBuckets[bucketKey];
       if (!b) return;
+      const m = meta || {};
       b.total += count;
       if (isDone) { b.done += count; b.hours += count * hours; }
       else b.undone += count;
-      if (itemLabel) b.items.set(itemLabel, (b.items.get(itemLabel) || 0) + count);
-      if (deptLabel) b.depts.add(deptLabel);
+      if (m.isExternal === true) b.externalCount += count;
+      else if (m.isExternal === false) b.internalCount += count;
+      if (personKey) b.people.add(personKey);
+      const sessKey = m.iso
+        ? (bucketKey === 'he_training' && m.heTypeKey
+          ? `${m.iso}|${m.heTypeKey}|${normKey(m.trainer || '')}`
+          : `${m.iso}|${normKey(itemLabel)}`)
+        : '';
+      if (sessKey) b.sessions.add(sessKey);
+      if (itemLabel) {
+        b.items.set(itemLabel, (b.items.get(itemLabel) || 0) + count);
+        let it = b.itemStats.get(itemLabel);
+        if (!it) {
+          it = { total: 0, done: 0, undone: 0, hours: 0, people: new Set(), sessions: new Set(), depts: new Set(), trainers: new Set() };
+          b.itemStats.set(itemLabel, it);
+        }
+        it.total += count;
+        if (isDone) { it.done += count; it.hours += count * hours; } else it.undone += count;
+        if (personKey) it.people.add(personKey);
+        if (sessKey) it.sessions.add(sessKey);
+        if (deptLabel) it.depts.add(deptLabel);
+        if (m.trainer) it.trainers.add(m.trainer);
+      }
+      if (deptLabel) {
+        b.depts.add(deptLabel);
+        let d = b.deptStats.get(deptLabel);
+        if (!d) { d = { total: 0, done: 0, undone: 0 }; b.deptStats.set(deptLabel, d); }
+        d.total += count;
+        if (isDone) d.done += count; else d.undone += count;
+      }
     };
     realInPeriod.forEach(r => {
       const sk = r.scopeInfo ? r.scopeInfo.subScope : 'other_non_he';
       const detailLbl = sk === 'other_non_he' && r.trainingCategory
         ? `${r.trainingCategory}: ${r.trainingLabel}`
         : r.trainingLabel;
-      pushScopeEntry(sk, detailLbl, r.isDone, 1, r.hours, r.department);
+      pushScopeEntry(sk, detailLbl, r.isDone, 1, r.hours, r.department, r.empIdComp || r.empNameNorm || r.personKey, {
+        iso: r.iso, trainer: r.trainer, isExternal: Boolean(r.isExternal)
+      });
     });
     // Sertakan aktivitas HE pada periode (Refresh, Training HE, Assessment HE) ke cakupan Training HE
     refreshPeriodList.concat(trainingPeriodList, assessPeriodList).forEach(r => {
       const unitLbl = r.unit && r.unit !== 'Unit Lainnya' ? `${r.unit} (${r.actType})` : r.actType;
-      pushScopeEntry('he_training', unitLbl, r.isDone, 1, r.hours, r.areaLabel);
+      pushScopeEntry('he_training', unitLbl, r.isDone, 1, r.hours, r.areaLabel, r.personKey, {
+        iso: r.iso, trainer: r.trainer, heTypeKey: r.heTypeKey || normKey(r.actType) || r.kind
+      });
     });
     // Sertakan Log Aktivitas Trainer unik (tidak duplikat dengan Realisasi/HE)
     actInPeriod.forEach(r => {
       const dedupeKey = r.iso ? (r.trainerKey + '|' + r.iso + '|' + r.programKey) : '';
       if (dedupeKey && countedSessionKeys.has(dedupeKey)) return;
       const sk = r.scopeInfo ? r.scopeInfo.subScope : 'other_non_he';
-      pushScopeEntry(sk, r.program, r.isDone, r.peserta, r.hours, '');
+      pushScopeEntry(sk, r.program, r.isDone, r.peserta, r.hours, '', '', {
+        iso: r.iso, trainer: r.trainer
+      });
     });
 
     const formatScopeDetail = b => {
@@ -1990,8 +2396,132 @@
       return topItems.join(', ') + (b.items.size > 4 ? ` (+${b.items.size - 4} topik lainnya)` : '');
     };
 
+    // Hubungkan 18 modul Safety Mandatory ke Matriks JCS Internal (Target, Done, Undone per modul)
+    const liveSafetyRows = (window.TRAINING_MATRIX_LIVE_ROWS && window.TRAINING_MATRIX_LIVE_ROWS.safety && Array.isArray(window.TRAINING_MATRIX_LIVE_ROWS.safety.rows) && window.TRAINING_MATRIX_LIVE_ROWS.safety.rows.length)
+      ? window.TRAINING_MATRIX_LIVE_ROWS.safety.rows
+      : ((typeof TRAINING_MATRIX_INTERNAL !== 'undefined' && Array.isArray(TRAINING_MATRIX_INTERNAL))
+        ? TRAINING_MATRIX_INTERNAL.filter(m => m && m.safety)
+        : FALLBACK_SAFETY_MANDATORY);
+
+    const safetyJcsCodeMap = new Map();
+    const safetyJcsTitleMap = new Map();
+    const safetyJcsCanonMap = new Map();
+    const safetyJcsModulesAcc = liveSafetyRows.map(m => {
+      const target = Number(m.target || 0);
+      const liveDone = Number(m.done || 0);
+      const hasTs = Array.isArray(m.completionTs) && m.completionTs.length > 0;
+      const done = (usePeriodCutoff && hasTs)
+        ? Math.max(0, Math.min(target, liveDone - (m.completionTs.length - countUpTo(m.completionTs, bounds.endTs))))
+        : Math.min(target, liveDone);
+      const undone = Math.max(0, target - done);
+      const topPendingDepts = (Array.isArray(m.deptBreakdown) ? m.deptBreakdown : []).map(db => {
+        const dT = Number(db.target || 0);
+        const dLive = Number(db.done || 0);
+        const dDone = (usePeriodCutoff && Array.isArray(db.ts) && db.ts.length)
+          ? Math.max(0, Math.min(dT, dLive - (db.ts.length - countUpTo(db.ts, bounds.endTs))))
+          : Math.min(dT, dLive);
+        return { name: db.name, target: dT, done: dDone, undone: Math.max(0, dT - dDone) };
+      }).filter(d => d.undone > 0).sort((a, b) => b.undone - a.undone || a.name.localeCompare(b.name, 'id')).slice(0, 3);
+
+      const mod = {
+        code: cleanText(m.code).toUpperCase() || '-',
+        title: cleanText(m.title),
+        mapped: Boolean(m.mapped !== false && target > 0),
+        target,
+        done,
+        undone,
+        pct: calcPct(done, target),
+        topPendingDepts,
+        sessions: new Set(),
+        people: new Set(),
+        trainers: new Set(),
+        realTotal: 0,
+        realInt: 0,
+        realExt: 0,
+        hours: 0
+      };
+      if (mod.code && mod.code !== '-') safetyJcsCodeMap.set(mod.code, mod);
+      const tNorm = normKey(mod.title);
+      if (tNorm) safetyJcsTitleMap.set(tNorm, mod);
+      const cNorm = canonTopicKey(mod.title);
+      if (cNorm && cNorm.length >= 6) safetyJcsCanonMap.set(cNorm, mod);
+      return mod;
+    });
+
+    const matchSafetyJcsMod = (code, label, rawTopic) => {
+      const c = cleanText(code).toUpperCase();
+      if (c && c !== '-' && safetyJcsCodeMap.has(c)) return safetyJcsCodeMap.get(c);
+      const lNorm = normKey(label), rNorm = normKey(rawTopic);
+      if (lNorm && safetyJcsTitleMap.has(lNorm)) return safetyJcsTitleMap.get(lNorm);
+      if (rNorm && safetyJcsTitleMap.has(rNorm)) return safetyJcsTitleMap.get(rNorm);
+      const lCanon = canonTopicKey(label), rCanon = canonTopicKey(rawTopic);
+      if (lCanon && lCanon.length >= 6 && safetyJcsCanonMap.has(lCanon)) return safetyJcsCanonMap.get(lCanon);
+      if (rCanon && rCanon.length >= 6 && safetyJcsCanonMap.has(rCanon)) return safetyJcsCanonMap.get(rCanon);
+      return null;
+    };
+
+    const extraSafetyRealMap = new Map();
+    realInPeriod.forEach(r => {
+      if (!r.scopeInfo || r.scopeInfo.subScope !== 'safety_mandatory') return;
+      const mod = matchSafetyJcsMod(r.code, r.trainingLabel, r.rawTopic);
+      if (mod) {
+        mod.realTotal++;
+        if (r.isExternal) mod.realExt++;
+        else mod.realInt++;
+        if (r.isDone) mod.hours += Number(r.hours || 0);
+        const sk = r.iso ? `${r.iso}|${r.trainingKey || r.code || '_'}` : '';
+        if (sk) mod.sessions.add(sk);
+        const pk = r.empIdComp || r.empNameNorm || r.personKey;
+        if (pk) mod.people.add(pk);
+        if (r.trainer) mod.trainers.add(r.trainer);
+      } else {
+        const lbl = r.trainingLabel || r.rawTopic || 'Topik Safety Lainnya';
+        extraSafetyRealMap.set(lbl, (extraSafetyRealMap.get(lbl) || 0) + 1);
+      }
+    });
+    actInPeriod.forEach(r => {
+      const dedupeKey = r.iso ? (r.trainerKey + '|' + r.iso + '|' + r.programKey) : '';
+      if (dedupeKey && countedSessionKeys.has(dedupeKey)) return;
+      if (!r.scopeInfo || r.scopeInfo.subScope !== 'safety_mandatory') return;
+      const mod = matchSafetyJcsMod('', r.program, r.program);
+      if (mod) {
+        mod.realTotal += Number(r.peserta || 0);
+        mod.realInt += Number(r.peserta || 0);
+        if (r.isDone) mod.hours += Number(r.peserta || 0) * Number(r.hours || 0);
+        const sk = r.iso ? `${r.iso}|${r.programKey || '_'}` : '';
+        if (sk) mod.sessions.add(sk);
+        if (r.trainer) mod.trainers.add(r.trainer);
+      } else {
+        const lbl = r.program || 'Aktivitas Safety Lainnya';
+        extraSafetyRealMap.set(lbl, (extraSafetyRealMap.get(lbl) || 0) + Number(r.peserta || 0));
+      }
+    });
+
+    const safetyJcsModules = safetyJcsModulesAcc.map(m => ({
+      code: m.code,
+      title: m.title,
+      mapped: m.mapped,
+      target: m.target,
+      done: m.done,
+      undone: m.undone,
+      pct: m.pct,
+      topPendingDepts: m.topPendingDepts,
+      sessions: m.sessions.size,
+      people: m.people.size,
+      realTotal: m.realTotal,
+      realInt: m.realInt,
+      realExt: m.realExt,
+      hours: m.hours,
+      trainers: Array.from(m.trainers).sort((a, x) => a.localeCompare(x, 'id'))
+    })).sort((a, b) => b.undone - a.undone || b.target - a.target || a.title.localeCompare(b.title, 'id'));
+
+    const extraSafetyRealTopics = Array.from(extraSafetyRealMap.entries())
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+
     compliance.programScopes = [
       scopeBuckets.safety_mandatory,
+      scopeBuckets.induction,
       scopeBuckets.he_training,
       scopeBuckets.processing,
       scopeBuckets.opp,
@@ -2002,6 +2532,25 @@
       title: b.title,
       groupTag: b.groupTag,
       detail: formatScopeDetail(b),
+      uniquePeople: b.people.size,
+      sessionCount: b.sessions.size,
+      internalCount: b.internalCount,
+      externalCount: b.externalCount,
+      topicDetail: Array.from(b.itemStats.entries()).map(([label, s]) => ({
+        label, total: s.total, done: s.done, undone: s.undone, hours: s.hours,
+        pct: calcPct(s.done, s.total), people: s.people.size, sessions: s.sessions.size,
+        depts: Array.from(s.depts).sort((a, x) => a.localeCompare(x, 'id')),
+        trainers: Array.from(s.trainers).sort((a, x) => a.localeCompare(x, 'id'))
+      })).sort((a, x) => x.total - a.total || a.label.localeCompare(x.label, 'id')),
+      deptDetail: Array.from(b.deptStats.entries()).map(([name, s]) => ({
+        name, total: s.total, done: s.done, undone: s.undone, pct: calcPct(s.done, s.total)
+      })).sort((a, x) => x.total - a.total || a.name.localeCompare(x.name, 'id')),
+      ...(b.key === 'safety_mandatory' ? {
+        jcsModules: safetyJcsModules,
+        jcsSummary: { ...safetyJcsTotals, asOfLabel },
+        jcsDepts: safetyJcsDepts,
+        extraRealTopics: extraSafetyRealTopics
+      } : {}),
       itemCount: b.items.size,
       total: b.total,
       done: b.done,
@@ -2010,7 +2559,7 @@
       hours: b.hours
     }));
 
-    const allTrainers = Array.from(trainerMap.values()).map(t => {
+    const finalizeTrainerList = mapObj => Array.from(mapObj.values()).map(t => {
       let jamMengajar = 0;
       t.sessions.forEach(h => { jamMengajar += h; });
       const total = t.done + t.undone;
@@ -2020,6 +2569,7 @@
         const itemTotal = item.done + item.undone;
         return {
           label: item.label,
+          heTypeLabel: item.heTypeLabel || '',
           sesi: item.sessions.size,
           hours: teachHrs,
           manHours: item.manHours,
@@ -2029,6 +2579,22 @@
           avgScore: item.evalCount > 0 ? item.evalSum / item.evalCount : null,
           evalCount: item.evalCount,
           evalOnly: Boolean(item.evalOnly)
+        };
+      }).sort((a, b) => b.total - a.total || b.hours - a.hours || a.label.localeCompare(b.label, 'id'));
+
+      const heTypes = Array.from((t.heTypes || new Map()).values()).map(ht => {
+        let teachHrs = 0;
+        ht.sessions.forEach(h => { teachHrs += h; });
+        return {
+          key: ht.key,
+          label: ht.label,
+          sesi: ht.sessions.size,
+          hours: teachHrs,
+          manHours: ht.manHours,
+          total: ht.total,
+          done: ht.done,
+          undone: ht.undone,
+          pct: calcPct(ht.done, ht.total)
         };
       }).sort((a, b) => b.total - a.total || b.hours - a.hours || a.label.localeCompare(b.label, 'id'));
 
@@ -2051,6 +2617,8 @@
         sourcesLabel: Array.from(t.sources).join(' + '),
         trainings,
         trainingsText,
+        heTypes,
+        heTypesText: heTypes.map(h => `${h.label} (${h.total})`).join(', '),
         sesi: t.sessions.size,
         jamMengajar,
         jamPeserta: t.jamPeserta,
@@ -2060,9 +2628,14 @@
         pctDone: calcPct(t.done, total),
         pctUndone: calcPct(t.undone, total),
         avgRating: t.evalCount > 0 ? t.evalSum / t.evalCount : null,
-        evalCount: t.evalCount
+        evalCount: t.evalCount,
+        heAvgPre: t.hePreCnt > 0 ? t.hePreSum / t.hePreCnt : null,
+        heAvgPost: t.hePostCnt > 0 ? t.hePostSum / t.hePostCnt : null,
+        heScoreCount: Math.max(t.hePreCnt || 0, t.hePostCnt || 0)
       };
     }).sort((a, b) => b.jamMengajar - a.jamMengajar || b.jamPeserta - a.jamPeserta || b.total - a.total || a.name.localeCompare(b.name, 'id'));
+
+    const allTrainers = finalizeTrainerList(trainerMap);
 
     // Daftar opsi kategori Kolom H (Trainer) dinamis dari Lnd_Trainer_List
     const categoryOptionMap = new Map();
@@ -2081,20 +2654,215 @@
     const activeCatKey = activeFilter.startsWith('cat:') ? activeFilter.slice(4) : '';
     const activeCatObj = activeCatKey ? categoryOptions.find(c => c.key === activeCatKey) : null;
 
-    const filteredTrainers = allTrainers.filter(t => {
-      if (activeFilter === 'roster') return t.isRoster === true;
-      if (activeFilter === 'he') return t.isRoster === true && (t.isHeInstructor || matchTrainerGroupLocal(t, 'heavy equipment'));
-      if (activeCatKey) return t.isRoster === true && matchTrainerGroupLocal(t, activeCatKey);
+    const matchesGroupFilter = t => {
+      if (activeFilter === 'all') return true;
       if (activeFilter === 'other') return !t.isRoster;
+      if (!t.isRoster) return false;
+      if (activeCatKey) return matchTrainerGroupLocal(t, activeCatKey);
+      if (activeFilter === 'he') return t.isHeInstructor || matchTrainerGroupLocal(t, 'heavy equipment');
       return true;
+    };
+
+    // Opsi dropdown Pilih Trainer (seluruh trainer sesuai kelompok aktif, termasuk instruktur heRecord)
+    const personCandidates = allTrainers.filter(matchesGroupFilter);
+    const personOptions = personCandidates.map(t => ({
+      key: t.key,
+      name: t.name,
+      group: t.group,
+      isRoster: t.isRoster,
+      sesi: t.sesi,
+      total: t.total,
+      heTypesCount: (t.heTypes || []).length,
+      heTypesPreview: (t.heTypes || []).slice(0, 2).map(h => h.label).join(', ')
+    }));
+    let activePersonKey = RPT_STATE.trainerPerson || 'all';
+    if (activePersonKey !== 'all' && !personCandidates.some(t => t.key === activePersonKey)) {
+      activePersonKey = 'all';
+      RPT_STATE.trainerPerson = 'all';
+    }
+    const activePersonObj = activePersonKey !== 'all' ? personCandidates.find(t => t.key === activePersonKey) : null;
+
+    // Agregasi daftar Jenis Training dari sheet heRecord untuk kelompok & trainer terpilih (mis. Refresh M, Assessment, Familiarisasi)
+    const heTypeStatsMap = new Map();
+    let heTypeTotalRows = 0;
+    let heTypeTotalDone = 0;
+    heTrainerRows.forEach(r => {
+      const roster = rosterLookup(r.trainer || r.trainerKey, r.trainerId, activeRoster);
+      const canonKey = roster ? roster.nameKey : r.trainerKey;
+      const trMeta = trainerMap.get(canonKey);
+      const groupStub = trMeta || {
+        isRoster: Boolean(roster),
+        group: roster ? roster.group : 'Non-L&D / Lainnya',
+        isHeInstructor: true
+      };
+      if (!matchesGroupFilter(groupStub)) return;
+      if (activePersonKey !== 'all' && canonKey !== activePersonKey) return;
+
+      heTypeTotalRows++;
+      if (r.isDone) heTypeTotalDone++;
+      const k = r.heTypeKey || normKey(r.heTypeLabel) || 'he lainnya';
+      const lbl = r.heTypeLabel || 'Training HE';
+      let entry = heTypeStatsMap.get(k);
+      if (!entry) {
+        entry = { key: k, value: 'hetype:' + k, label: lbl, total: 0, done: 0, undone: 0, hours: 0, sessions: new Map(), trainers: new Set() };
+        heTypeStatsMap.set(k, entry);
+      }
+      const isPendingRefreshOnly = r.kind === 'refresh' && !r.isDone;
+      const sessKey = canonKey + '|' + (r.iso || 'nodate') + '|' + r.activityKey;
+      if (!isPendingRefreshOnly) {
+        const prevH = entry.sessions.has(sessKey) ? entry.sessions.get(sessKey) : 0;
+        entry.sessions.set(sessKey, Math.max(prevH, r.hours));
+      }
+      entry.total += 1;
+      if (r.isDone) entry.done += 1;
+      else entry.undone += 1;
+      entry.trainers.add(canonKey);
     });
+    const heTypeOptions = Array.from(heTypeStatsMap.values()).map(e => {
+      let teachHrs = 0;
+      e.sessions.forEach(h => { teachHrs += h; });
+      return {
+        key: e.key,
+        value: e.value,
+        label: e.label,
+        total: e.total,
+        done: e.done,
+        undone: e.undone,
+        pct: calcPct(e.done, e.total),
+        sesi: e.sessions.size,
+        hours: teachHrs,
+        trainerCount: e.trainers.size
+      };
+    }).sort((a, b) => b.total - a.total || b.hours - a.hours || a.label.localeCompare(b.label, 'id'));
+
+    let activeHeTypeFilter = RPT_STATE.trainerHeType || 'all';
+    const activeHeTypeKey = activeHeTypeFilter.startsWith('hetype:') ? activeHeTypeFilter.slice(7) : '';
+    if (activeHeTypeKey && !heTypeOptions.some(h => h.key === activeHeTypeKey)) {
+      activeHeTypeFilter = 'all';
+      RPT_STATE.trainerHeType = 'all';
+    } else if (activeHeTypeFilter === 'he_only' && heTypeTotalRows === 0) {
+      activeHeTypeFilter = 'all';
+      RPT_STATE.trainerHeType = 'all';
+    }
+    const activeHeTypeObj = activeHeTypeFilter.startsWith('hetype:')
+      ? heTypeOptions.find(h => h.value === activeHeTypeFilter)
+      : null;
+    const activeHeTypeLabel = activeHeTypeFilter === 'he_only'
+      ? 'Semua heRecord'
+      : (activeHeTypeObj ? activeHeTypeObj.label : '');
+
+    // Bila user memfilter Jenis Training heRecord (mis. Refresh M / Assessment / Familiarisasi / Semua heRecord),
+    // agregasikan metrik Section 03 secara presisi langsung dari baris heRecord yang cocok
+    let sourceTrainersForView = allTrainers;
+    if (activeHeTypeFilter !== 'all') {
+      const heOnlyMap = new Map();
+      const ensureHeOnlyTrainer = (tKey, tName, tId) => {
+        const roster = rosterLookup(tName || tKey, tId, activeRoster);
+        const canonKey = roster ? roster.nameKey : tKey;
+        let t = heOnlyMap.get(canonKey);
+        if (!t) {
+          t = {
+            key: canonKey,
+            name: roster ? roster.name : tName,
+            id: roster ? (roster.id || '') : '',
+            group: roster ? roster.group : 'Non-L&D / Lainnya',
+            groupKey: roster ? roster.groupKey : 'non l d lainnya',
+            positionTitle: roster ? (roster.positionTitle || '') : '',
+            lndTitle: roster ? (roster.lndTitle || '') : '',
+            department: roster ? (roster.department || '') : '',
+            isRoster: Boolean(roster),
+            isHeInstructor: true,
+            sources: new Set(['heRecord']),
+            sessions: new Map(),
+            trainings: new Map(),
+            heTypes: new Map(),
+            done: 0,
+            undone: 0,
+            jamPeserta: 0,
+            evalSum: 0,
+            evalCount: 0,
+            hePreSum: 0,
+            hePreCnt: 0,
+            hePostSum: 0,
+            hePostCnt: 0
+          };
+          heOnlyMap.set(canonKey, t);
+        }
+        return t;
+      };
+      heTrainerRows.forEach(r => {
+        if (activeHeTypeFilter.startsWith('hetype:') && r.heTypeKey !== activeHeTypeFilter.slice(7)) return;
+        const t = ensureHeOnlyTrainer(r.trainerKey, r.trainer, r.trainerId);
+        const isPendingRefreshOnly = r.kind === 'refresh' && !r.isDone;
+        const sessKey = 'H|' + (r.iso || 'nodate') + '|' + r.activityKey;
+        if (!isPendingRefreshOnly) {
+          const prevH = t.sessions.has(sessKey) ? t.sessions.get(sessKey) : 0;
+          t.sessions.set(sessKey, Math.max(prevH, r.hours));
+        }
+        if (r.isDone) {
+          t.done++;
+          t.jamPeserta += r.hours;
+        } else {
+          t.undone++;
+        }
+        if (r.preTestScore != null) { t.hePreSum += r.preTestScore; t.hePreCnt++; }
+        if (r.postTestScore != null) { t.hePostSum += r.postTestScore; t.hePostCnt++; }
+        recordTrainerTraining(t, r.activityLabel, sessKey, r.hours, r.isDone, 1, !isPendingRefreshOnly, r.heTypeLabel);
+        recordTrainerHeType(t, r.heTypeKey, r.heTypeLabel, sessKey, r.hours, r.isDone, !isPendingRefreshOnly);
+      });
+      // Tautkan evaluasi pelatihan jika cocok dengan trainer & topik heRecord yang tampil
+      evalInPeriod.forEach(ev => {
+        if (!ev.trainerKey || ev.rating == null || !Number.isFinite(ev.rating) || ev.rating <= 0) return;
+        const roster = rosterLookup(ev.trainerRaw || ev.trainerKey, ev.trainerId, activeRoster);
+        const canonKey = roster ? roster.nameKey : ev.trainerKey;
+        const t = heOnlyMap.get(canonKey);
+        if (!t) return;
+        const w = ev.weight || 1;
+        let matched = null;
+        if (ev.moduleKey) {
+          t.trainings.forEach((trItem, k) => {
+            if (!matched && (k === ev.moduleKey || k.includes(ev.moduleKey) || ev.moduleKey.includes(k))) matched = trItem;
+          });
+        }
+        if (matched) {
+          matched.evalSum += ev.rating * w;
+          matched.evalCount += w;
+          t.evalSum += ev.rating * w;
+          t.evalCount += w;
+        }
+      });
+      sourceTrainersForView = finalizeTrainerList(heOnlyMap);
+    }
+
+    // Pemisahan tegas berdasarkan pencocokan thNorm() terhadap Employee_Name di Lnd_Trainer_List
+    // (kecuali jika 1 trainer dipilih spesifik di #rpt-tr-person-filter -> tampil langsung sebagai baris individual)
+    const listedAllTrainers = allTrainers.filter(t => t.isRoster === true);
+    const otherAllTrainers = allTrainers.filter(t => !t.isRoster);
+
+    let listedViewTrainers = [];
+    let otherViewTrainers = [];
+    if (activePersonKey !== 'all') {
+      listedViewTrainers = sourceTrainersForView.filter(t => t.key === activePersonKey);
+      otherViewTrainers = [];
+    } else {
+      listedViewTrainers = activeFilter === 'other'
+        ? []
+        : sourceTrainersForView.filter(t => t.isRoster === true && matchesGroupFilter(t));
+      otherViewTrainers = (activeFilter === 'all' || activeFilter === 'other')
+        ? sourceTrainersForView.filter(t => !t.isRoster)
+        : [];
+    }
+    const filteredTrainers = listedViewTrainers.concat(otherViewTrainers);
 
     const sumTrainers = list => {
       let sesi = 0, jamMengajar = 0, jamPeserta = 0, total = 0, done = 0, undone = 0, evalSum = 0, evalCount = 0;
+      let hePreSum = 0, hePreCnt = 0, hePostSum = 0, hePostCnt = 0;
       list.forEach(t => {
         sesi += t.sesi; jamMengajar += t.jamMengajar; jamPeserta += t.jamPeserta;
         total += t.total; done += t.done; undone += t.undone;
-        if (t.avgRating != null) { evalSum += t.avgRating * t.evalCount; evalCount += t.evalCount; }
+        if (t.avgRating != null && t.evalCount > 0) { evalSum += t.avgRating * t.evalCount; evalCount += t.evalCount; }
+        if (t.heAvgPre != null && t.heScoreCount > 0) { hePreSum += t.heAvgPre * t.heScoreCount; hePreCnt += t.heScoreCount; }
+        if (t.heAvgPost != null && t.heScoreCount > 0) { hePostSum += t.heAvgPost * t.heScoreCount; hePostCnt += t.heScoreCount; }
       });
       return {
         activeCount: list.length,
@@ -2102,24 +2870,83 @@
         pctDone: calcPct(done, total),
         pctUndone: calcPct(undone, total),
         avgRating: evalCount > 0 ? evalSum / evalCount : null,
-        evalCount
+        evalCount,
+        heAvgPre: hePreCnt > 0 ? hePreSum / hePreCnt : null,
+        heAvgPost: hePostCnt > 0 ? hePostSum / hePostCnt : null,
+        heScoreCount: Math.max(hePreCnt, hePostCnt)
+      };
+    };
+
+    const buildOtherTrainersAggregate = children => {
+      if (!Array.isArray(children) || !children.length) return null;
+      const tot = sumTrainers(children);
+      const srcSet = new Set();
+      const topicAgg = new Map();
+      children.forEach(t => {
+        if (t.sourcesLabel) {
+          String(t.sourcesLabel).split('+').map(s => s.trim()).filter(Boolean).forEach(s => srcSet.add(s));
+        }
+        (t.trainings || []).forEach(trItem => {
+          const tk = topicEvalKey(trItem.label) || normKey(trItem.label) || '__other__';
+          let entry = topicAgg.get(tk);
+          if (!entry) {
+            entry = { label: trItem.label, total: 0, hours: 0, evalSum: 0, evalCount: 0 };
+            topicAgg.set(tk, entry);
+          }
+          entry.total += Number(trItem.total || 0);
+          entry.hours += Number(trItem.hours || 0);
+          if (trItem.avgScore != null && trItem.evalCount > 0) {
+            entry.evalSum += trItem.avgScore * trItem.evalCount;
+            entry.evalCount += trItem.evalCount;
+          }
+        });
+      });
+      const topTrainings = Array.from(topicAgg.values())
+        .sort((a, b) => b.total - a.total || b.hours - a.hours || a.label.localeCompare(b.label, 'id'));
+      const topPreviewText = topTrainings.slice(0, 3)
+        .map(it => `${it.label} (${fmtInt(it.total)} peserta)`).join('; ');
+      return {
+        key: '__other_trainers__',
+        name: 'Trainer Lainnya (Non-L&D)',
+        shortName: `Lainnya (${fmtInt(children.length)} trainer)`,
+        id: `${fmtInt(children.length)} trainer lainnya`,
+        group: 'Non-L&D / Lainnya',
+        groupKey: 'non l d lainnya',
+        isRoster: false,
+        isOtherAggregate: true,
+        count: children.length,
+        sourcesLabel: Array.from(srcSet).join(' + ') || 'Non-L&D',
+        uniqueTrainingCount: topTrainings.length,
+        topTrainings: topTrainings.slice(0, 3),
+        trainingsText: `Agregat ${fmtInt(children.length)} trainer non-L&D (${fmtInt(topTrainings.length)} topik)` + (topPreviewText ? ': ' + topPreviewText : ''),
+        sesi: tot.sesi,
+        jamMengajar: tot.jamMengajar,
+        jamPeserta: tot.jamPeserta,
+        total: tot.total,
+        done: tot.done,
+        undone: tot.undone,
+        pctDone: tot.pctDone,
+        pctUndone: tot.pctUndone,
+        avgRating: tot.avgRating,
+        evalCount: tot.evalCount,
+        heAvgPre: tot.heAvgPre,
+        heAvgPost: tot.heAvgPost,
+        heScoreCount: tot.heScoreCount,
+        children
       };
     };
 
     const trainerAllTotals = sumTrainers(allTrainers);
     const trainerViewTotals = sumTrainers(filteredTrainers);
+    const otherAllAggregate = buildOtherTrainersAggregate(otherAllTrainers);
+    const otherAggregate = buildOtherTrainersAggregate(otherViewTrainers);
 
-    // Filter khusus Trainer L&D (terdaftar di Lnd_Trainer_List -> t.isRoster === true) untuk chart Jam Mengajar
-    const lndAllTrainers = allTrainers.filter(t => t.isRoster === true);
-    const lndHoursList = lndAllTrainers.filter(t => {
-      if (activeCatKey) return matchTrainerGroupLocal(t, activeCatKey);
-      if (activeFilter === 'he') return t.isHeInstructor || matchTrainerGroupLocal(t, 'heavy equipment');
-      return true;
-    });
+    // Daftar L&D untuk chart Jam Mengajar (baris individual hanya listedTrainers)
+    const lndHoursList = listedViewTrainers;
     const lndHoursTotals = sumTrainers(lndHoursList);
-    const excludedNonLndCount = allTrainers.filter(t => !t.isRoster).length;
+    const excludedNonLndCount = otherAllTrainers.length;
 
-    // Rata-rata Rating Evaluasi per Trainer (Weighted Average langsung dari trainingEvaluation, khusus Lnd_Trainer_List, tanpa "Belum ada eval")
+    // Rata-rata Rating Evaluasi per Trainer (Weighted Average langsung dari trainingEvaluation, tanpa "Belum ada eval")
     const allRatingList = Array.from(evalTrainerMap.values())
       .filter(et => et.respCount > 0)
       .map(et => {
@@ -2146,20 +2973,111 @@
       .sort((a, b) => b.avgRating - a.avgRating || b.evalCount - a.evalCount || a.name.localeCompare(b.name, 'id'));
 
     const lndRatingAll = allRatingList.filter(t => t.isRoster === true);
-    const excludedNonLndRatingCount = allRatingList.filter(t => !t.isRoster).length;
-    const viewRatingList = lndRatingAll.filter(t => {
-      if (activeCatKey) return matchTrainerGroupLocal(t, activeCatKey);
-      if (activeFilter === 'he') return t.isHeInstructor || matchTrainerGroupLocal(t, 'heavy equipment');
-      return true;
+    const otherRatingAll = allRatingList.filter(t => !t.isRoster);
+    const excludedNonLndRatingCount = otherRatingAll.length;
+
+    const allowedViewKeys = activeHeTypeFilter !== 'all'
+      ? new Set(filteredTrainers.map(t => t.key))
+      : null;
+
+    let viewRatingList = [];
+    let otherRatingView = [];
+    if (activePersonKey !== 'all') {
+      viewRatingList = allRatingList.filter(t => t.key === activePersonKey && (!allowedViewKeys || allowedViewKeys.has(t.key)));
+      otherRatingView = [];
+    } else {
+      viewRatingList = activeFilter === 'other'
+        ? []
+        : lndRatingAll.filter(t => {
+            if (allowedViewKeys && !allowedViewKeys.has(t.key)) return false;
+            if (activeCatKey) return matchTrainerGroupLocal(t, activeCatKey);
+            if (activeFilter === 'he') return t.isHeInstructor || matchTrainerGroupLocal(t, 'heavy equipment');
+            return true;
+          });
+      otherRatingView = (activeFilter === 'all' || activeFilter === 'other')
+        ? otherRatingAll.filter(t => !allowedViewKeys || allowedViewKeys.has(t.key))
+        : [];
+    }
+
+    const buildOtherRatingAggregate = list => {
+      if (!Array.isArray(list) || !list.length) return null;
+      const scoreSum = list.reduce((s, t) => s + t.scoreSum, 0);
+      const evalCount = list.reduce((s, t) => s + t.evalCount, 0);
+      const evalSessions = list.reduce((s, t) => s + t.evalSessions, 0);
+      if (evalCount <= 0) return null;
+      return {
+        key: '__other_trainers_rating__',
+        name: 'Trainer Lainnya (Non-L&D)',
+        shortName: `Lainnya (${fmtInt(list.length)} trainer)`,
+        group: 'Non-L&D / Lainnya',
+        isRoster: false,
+        isOtherAggregate: true,
+        trainerCount: list.length,
+        avgRating: scoreSum / evalCount,
+        scoreSum,
+        evalCount,
+        evalSessions,
+        children: list
+      };
+    };
+    const otherRatingAggregate = buildOtherRatingAggregate(otherRatingView);
+
+    // Weighted average keseluruhan (mencakup listed + agregat Lainnya yang tampil di chart)
+    const combinedRatingScoreSum = viewRatingList.reduce((s, t) => s + t.scoreSum, 0) + (otherRatingAggregate ? otherRatingAggregate.scoreSum : 0);
+    const combinedRatingRespTotal = viewRatingList.reduce((s, t) => s + t.evalCount, 0) + (otherRatingAggregate ? otherRatingAggregate.evalCount : 0);
+    const ratingOverallAvg = combinedRatingRespTotal > 0 ? combinedRatingScoreSum / combinedRatingRespTotal : null;
+    const ratingRespTotal = combinedRatingRespTotal;
+
+    // Gabungkan daftar lengkap untuk Modal Detail Trainer Lainnya & sheet Excel "Detail Trainer Lainnya"
+    // (seluruh otherAllTrainers + trainer non-L&D yang hanya muncul di trainingEvaluation)
+    const otherDetailMap = new Map();
+    otherAllTrainers.forEach(t => otherDetailMap.set(t.key, t));
+    otherRatingAll.forEach(r => {
+      if (otherDetailMap.has(r.key)) return;
+      otherDetailMap.set(r.key, {
+        key: r.key,
+        name: r.name,
+        id: r.id || '',
+        group: 'Non-L&D / Lainnya',
+        groupKey: 'non l d lainnya',
+        positionTitle: '',
+        lndTitle: '',
+        department: '',
+        isRoster: false,
+        isHeInstructor: false,
+        sourcesLabel: 'Evaluasi',
+        trainings: [{ label: 'Evaluasi Pelatihan', sesi: r.evalSessions, hours: 0, manHours: 0, total: 0, done: 0, undone: 0, avgScore: r.avgRating, evalCount: r.evalCount, evalOnly: true }],
+        trainingsText: `Evaluasi Pelatihan (Avg ${r.avgRating.toFixed(2)}, ${r.evalCount} resp)`,
+        sesi: 0,
+        jamMengajar: 0,
+        jamPeserta: 0,
+        total: 0,
+        done: 0,
+        undone: 0,
+        pctDone: 0,
+        pctUndone: 0,
+        avgRating: r.avgRating,
+        evalCount: r.evalCount,
+        heAvgPre: null,
+        heAvgPost: null,
+        heScoreCount: 0
+      });
     });
-    const ratingScoreSum = viewRatingList.reduce((s, t) => s + t.scoreSum, 0);
-    const ratingRespTotal = viewRatingList.reduce((s, t) => s + t.evalCount, 0);
-    const ratingOverallAvg = ratingRespTotal > 0 ? ratingScoreSum / ratingRespTotal : null;
+    const otherDetailList = Array.from(otherDetailMap.values())
+      .sort((a, b) => b.jamMengajar - a.jamMengajar || b.jamPeserta - a.jamPeserta || b.total - a.total || (b.avgRating || 0) - (a.avgRating || 0) || a.name.localeCompare(b.name, 'id'));
 
     const trainer = {
       groupFilter: activeFilter,
       activeCategoryLabel: activeCatObj ? activeCatObj.label : (activeFilter === 'he' ? 'Heavy Equipment' : ''),
       categoryOptions,
+      personFilter: activePersonKey,
+      activePersonName: activePersonObj ? activePersonObj.name : '',
+      personOptions,
+      heTypeFilter: activeHeTypeFilter,
+      activeHeTypeLabel,
+      heTypeOptions,
+      heTypeTotalRows,
+      heTypeTotalDone,
       rosterMeta: {
         isLive: Boolean(activeRoster.isLive),
         sourceLabel: activeRoster.sourceLabel || 'Fallback TH_TRAINER_ROSTER',
@@ -2167,15 +3085,24 @@
         groups: activeRoster.groups || []
       },
       allList: allTrainers,
+      listedTrainers: listedViewTrainers,
+      listedAllTrainers,
+      otherTrainers: otherViewTrainers,
+      otherAllTrainers,
+      otherAggregate,
+      otherAllAggregate,
+      otherDetailList,
       viewList: filteredTrainers,
       allTotals: trainerAllTotals,
       viewTotals: trainerViewTotals,
-      lndAllList: lndAllTrainers,
+      lndAllList: listedAllTrainers,
       lndHoursList,
       lndHoursTotals,
       excludedNonLndCount,
       allRatingList,
       lndRatingAll,
+      otherRatingAll,
+      otherRatingAggregate,
       ratingList: viewRatingList,
       excludedNonLndRatingCount,
       ratingOverallAvg,
@@ -2217,6 +3144,19 @@
           done: 0, undone: 0, total: 0, pct: 0, manHours: 0
         };
         trendBuckets.push(b);
+      }
+    } else if (mode === 'year' && /^\d{4}$/.test(period)) {
+      const y = parseInt(period, 10);
+      for (let m = 1; m <= 12; m++) {
+        const mk = `${y}-${pad2(m)}`;
+        const b = {
+          key: mk,
+          label: MON_SHORT[m - 1],
+          fullLabel: fmtMonthLabel(mk),
+          done: 0, undone: 0, total: 0, pct: 0, manHours: 0
+        };
+        trendBuckets.push(b);
+        bucketMap.set(mk, b);
       }
     } else {
       const mKeys = parsed.months.slice(0, 12).reverse();
@@ -2268,6 +3208,1026 @@
     const combinedUndone = Math.max(0, combinedTotal - combinedDone);
     const combinedPct = calcPct(combinedDone, combinedTotal);
 
+    // -----------------------------------------------------------------------
+    // 5. EXECUTIVE SUMMARY & KPI DASHBOARD SCORECARD (6 METRIK UTAMA — IKUT SEMUA FILTER)
+    // -----------------------------------------------------------------------
+    const applyReportFiltersToScorecard = !hasOverride || Boolean(overrideOpts && overrideOpts.applyReportFilters);
+    const hasTrainerFilter = applyReportFiltersToScorecard && (
+      activeFilter !== 'all' || activePersonKey !== 'all' || activeHeTypeFilter !== 'all'
+    );
+    const matchesScorecardTrainer = (trainerName, trainerId, isHeSource, heTypeKey) => {
+      if (!hasTrainerFilter) return true;
+      if (activeHeTypeFilter !== 'all') {
+        if (!isHeSource) return false;
+        if (activeHeTypeFilter.startsWith('hetype:')) {
+          const wanted = activeHeTypeFilter.slice(7);
+          if (heTypeKey !== wanted) return false;
+        }
+      }
+      const roster = rosterLookup(trainerName, trainerId, activeRoster);
+      const canonKey = roster ? roster.nameKey : normKey(trainerName);
+      if (activePersonKey !== 'all' && canonKey !== activePersonKey) return false;
+      const trMeta = trainerMap.get(canonKey);
+      const stub = trMeta || {
+        isRoster: Boolean(roster),
+        group: roster ? roster.group : 'Non-L&D / Lainnya',
+        isHeInstructor: Boolean(isHeSource || (roster && roster.isHeInstructor))
+      };
+      return matchesGroupFilter(stub);
+    };
+
+    const scRealSessionKeys = new Set();
+    const scRealIntSessionKeys = new Set();
+    const scRealExtSessionKeys = new Set();
+    const scRealDateTopicKeys = new Set();
+    const realHeSessionByDateTrainer = new Map();
+    const scHeSessionKeys = new Set();
+    const scHeIntSessionKeys = new Set();
+    const scHeExtSessionKeys = new Set();
+    const scHeDedupedKeys = new Set();
+    const scActSessionKeys = new Set();
+    const scSessionDetailMap = new Map();
+    const countSplitSet = (allS, intS, extS) => {
+      let intOnly = 0, extOnly = 0, mixed = 0;
+      allS.forEach(k => {
+        const hi = intS.has(k), he = extS.has(k);
+        if (hi && he) mixed++;
+        else if (hi) intOnly++;
+        else if (he) extOnly++;
+      });
+      return { total: allS.size, intOnly, extOnly, mixed, intTotal: intS.size, extTotal: extS.size };
+    };
+    const calcSessionSplit = (rAll, rInt, rExt, hAll, hInt, hExt, aAll) => {
+      const r = countSplitSet(rAll, rInt, rExt);
+      const h = countSplitSet(hAll, hInt, hExt);
+      const a = aAll ? aAll.size : 0;
+      return {
+        total: r.total + h.total + a,
+        intOnly: r.intOnly + h.intOnly + a,
+        extOnly: r.extOnly + h.extOnly,
+        mixed: r.mixed + h.mixed,
+        intTotal: r.intTotal + h.intTotal + a,
+        extTotal: r.extTotal + h.extTotal
+      };
+    };
+    const SC_GROUP_LABELS = {
+      safety: 'Safety Mandatory',
+      induction: 'Induksi',
+      he: 'HE',
+      other: 'Lainnya'
+    };
+    const SC_SUB_LABELS = {
+      safety_mandatory: 'Safety Mandatory',
+      induction: 'Induksi',
+      he_training: 'Heavy Equipment',
+      processing: 'Processing',
+      opp: 'OPP',
+      cdp: 'CDP',
+      other_non_he: 'General / Non-HE'
+    };
+    const fmtSessionDate = (dt, iso) => {
+      if (!dt || !iso) return 'Tanpa Tanggal';
+      return `${dt.getDate()} ${MON_SHORT[dt.getMonth()] || ''} ${dt.getFullYear()}`;
+    };
+    const recordSessionDetail = (sourceKey, sourceLabel, sk, info) => {
+      const mapKey = sourceKey + '|' + sk;
+      let entry = scSessionDetailMap.get(mapKey);
+      if (!entry) {
+        entry = {
+          key: mapKey,
+          sessionKey: sk,
+          sourceKey,
+          source: sourceLabel,
+          iso: info.iso || '',
+          dateLabel: fmtSessionDate(info.date, info.iso),
+          monthKey: info.monthKey || '',
+          topic: info.topic || 'Pelatihan',
+          baseTopic: info.topic || 'Pelatihan',
+          subScope: info.subScope || 'other_non_he',
+          subProgram: SC_SUB_LABELS[info.subScope] || 'General / Non-HE',
+          groupKey: info.groupKey || 'other',
+          groupLabel: SC_GROUP_LABELS[info.groupKey] || 'Lainnya',
+          trainer: info.trainer || '—',
+          trainersSet: new Set(),
+          unitsSet: new Set(),
+          hours: Number(info.hours || 0),
+          participants: 0,
+          intCount: 0,
+          extCount: 0,
+          hasInt: false,
+          hasExt: false,
+          manHours: 0
+        };
+        scSessionDetailMap.set(mapKey, entry);
+      } else {
+        if (Number(info.hours || 0) > entry.hours) entry.hours = Number(info.hours || 0);
+      }
+      if (info.trainer && info.trainer !== '—') entry.trainersSet.add(info.trainer);
+      if (info.unit && info.unit !== 'Unit Lainnya') entry.unitsSet.add(info.unit);
+      if (info.isExternal) entry.hasExt = true;
+      else entry.hasInt = true;
+      const addP = Number(info.addParticipants || 0);
+      if (addP > 0) {
+        entry.participants += addP;
+        if (info.isExternal) entry.extCount += addP;
+        else entry.intCount += addP;
+      }
+      entry.manHours += Number(info.addManHours || 0);
+    };
+    const scUniquePeopleSet = new Set();
+    const scUniqueIntSet = new Set();
+    const scUniqueExtSet = new Set();
+    const scScopeCounts = new Map();
+    const scScopeIntCounts = new Map();
+    const scScopeExtCounts = new Map();
+    const scBucketOf = subScope => {
+      if (subScope === 'safety_mandatory') return 'safety';
+      if (subScope === 'induction') return 'induction';
+      if (subScope === 'he_training') return 'he';
+      return 'other';
+    };
+    const makeScBd = () => ({
+      realSessions: new Set(),
+      realIntSessions: new Set(),
+      realExtSessions: new Set(),
+      heSessions: new Set(),
+      heIntSessions: new Set(),
+      heExtSessions: new Set(),
+      actSessions: new Set(),
+      planned: 0,
+      manHours: 0,
+      intHours: 0,
+      extHours: 0,
+      teachSessions: new Map(),
+      uniquePeople: new Set(),
+      uniqueInt: new Set(),
+      uniqueExt: new Set(),
+      attDone: 0,
+      attInt: 0,
+      attExt: 0,
+      recTotal: 0,
+      recDone: 0,
+      recIntTotal: 0,
+      recIntDone: 0,
+      recExtTotal: 0,
+      recExtDone: 0,
+      logParticipants: 0,
+      assessTotal: 0,
+      assessInt: 0,
+      assessExt: 0,
+      assessPass: 0,
+      assessEval: 0
+    });
+    const scBd = {
+      safety: makeScBd(),
+      induction: makeScBd(),
+      he: makeScBd(),
+      other: makeScBd()
+    };
+    const isYearlyMode = mode === 'year' && /^\d{4}$/.test(period);
+    const scMonthlyMonths = [];
+    const scMonthlyMap = new Map();
+    if (isYearlyMode) {
+      const yNum = parseInt(period, 10);
+      const endTodayTs = endToday.getTime();
+      for (let m = 1; m <= 12; m++) {
+        const mk = `${yNum}-${pad2(m)}`;
+        const mStart = new Date(yNum, m - 1, 1, 0, 0, 0, 0);
+        const mEnd = new Date(yNum, m, 0, 23, 59, 59, 999);
+        const isFutureMonth = mStart.getTime() > endTodayTs;
+        const effEndTs = Math.min(mEnd.getTime(), endTodayTs);
+        const mSnap = !isFutureMonth ? matrixSnapshotAt(mStart.getTime(), effEndTs) : { done: null, added: 0 };
+        const makeMGroup = () => ({ ...makeScBd(), scopes: new Set() });
+        const mObj = {
+          monthKey: mk,
+          monthNum: m,
+          label: MON_SHORT[m - 1],
+          fullLabel: fmtMonthLabel(mk),
+          isFuture: isFutureMonth,
+          jcsDone: mSnap.done,
+          jcsTarget: matrixTarget,
+          jcsPct: mSnap.done != null ? calcPct(mSnap.done, matrixTarget) : null,
+          jcsAdded: mSnap.added,
+          mitraSafetyTotal: 0,
+          mitraSafetyDone: 0,
+          groups: {
+            all: makeMGroup(),
+            safety: makeMGroup(),
+            induction: makeMGroup(),
+            he: makeMGroup(),
+            other: makeMGroup()
+          }
+        };
+        scMonthlyMonths.push(mObj);
+        scMonthlyMap.set(mk, mObj);
+      }
+    }
+    const withMonthBuckets = (mk, bk, fn) => {
+      if (!isYearlyMode || !mk) return;
+      const mObj = scMonthlyMap.get(mk);
+      if (!mObj) return;
+      fn(mObj.groups.all, mObj);
+      if (bk && mObj.groups[bk]) fn(mObj.groups[bk], mObj);
+    };
+    const addMonthTeach = (g, trainerKey, sessKey, hrs) => {
+      if (!trainerKey) return;
+      const k = trainerKey + '|' + sessKey;
+      const prev = g.teachSessions.has(k) ? g.teachSessions.get(k) : 0;
+      g.teachSessions.set(k, Math.max(prev, Number(hrs || 0)));
+    };
+    const addBdTeach = (bk, trainerKey, sessKey, hrs) => {
+      if (!trainerKey) return;
+      const k = trainerKey + '|' + sessKey;
+      const m = scBd[bk].teachSessions;
+      const prev = m.has(k) ? m.get(k) : 0;
+      m.set(k, Math.max(prev, Number(hrs || 0)));
+    };
+    const addScopeHit = (sk, isExt) => {
+      if (!sk) return;
+      scScopeCounts.set(sk, (scScopeCounts.get(sk) || 0) + 1);
+      if (isExt) scScopeExtCounts.set(sk, (scScopeExtCounts.get(sk) || 0) + 1);
+      else scScopeIntCounts.set(sk, (scScopeIntCounts.get(sk) || 0) + 1);
+    };
+    let scManHours = 0;
+    let scManHoursInt = 0;
+    let scManHoursExt = 0;
+    let scIndividualAttendances = 0;
+    let scAttInt = 0;
+    let scAttExt = 0;
+    let scLogOnlyParticipants = 0;
+    let scMitraSafetyTotal = 0;
+    let scMitraSafetyDone = 0;
+    const scMitraSafetyPeopleSet = new Set();
+
+    // Realisasi training pada periode (mengikuti filter trainer/HE bila aktif)
+    realInPeriod.forEach(r => {
+      if (!matchesScorecardTrainer(r.trainer || r.trainerKey, r.trainerId, false, '')) return;
+      const pk = r.empIdComp || r.empNameNorm || r.personKey;
+      const subSk = r.scopeInfo ? r.scopeInfo.subScope : 'other_non_he';
+      const bk = scBucketOf(subSk);
+      const bd = scBd[bk];
+      bd.recTotal++;
+      if (r.isExternal) bd.recExtTotal++;
+      else bd.recIntTotal++;
+      if (r.isDone) {
+        bd.recDone++;
+        if (r.isExternal) bd.recExtDone++;
+        else bd.recIntDone++;
+      }
+      addBdTeach(bk, r.trainerKey, 'R|' + (r.iso || 'nodate') + '|' + r.trainingKey, r.hours);
+      if (r.isExternal && r.isSafetyMandatory) {
+        scMitraSafetyTotal++;
+        if (r.isDone) scMitraSafetyDone++;
+        if (pk) scMitraSafetyPeopleSet.add(pk);
+      }
+      withMonthBuckets(r.monthKey, bk, (g, mObj) => {
+        g.recTotal++;
+        if (r.isExternal) g.recExtTotal++;
+        else g.recIntTotal++;
+        if (r.isDone) {
+          g.recDone++;
+          if (r.isExternal) g.recExtDone++;
+          else g.recIntDone++;
+        }
+        addMonthTeach(g, r.trainerKey, 'R|' + (r.iso || 'nodate') + '|' + r.trainingKey, r.hours);
+        if (r.isExternal && r.isSafetyMandatory && g === mObj.groups.all) {
+          mObj.mitraSafetyTotal++;
+          if (r.isDone) mObj.mitraSafetyDone++;
+        }
+        if (!r.isDone) return;
+        const mSk = (r.iso || 'nodate') + '|' + (r.trainingKey || r.code || '_');
+        g.realSessions.add(mSk);
+        if (r.isExternal) g.realExtSessions.add(mSk);
+        else g.realIntSessions.add(mSk);
+        const mHrs = Number(r.hours || 0);
+        g.manHours += mHrs;
+        if (r.isExternal) g.extHours += mHrs;
+        else g.intHours += mHrs;
+        g.attDone++;
+        if (r.isExternal) g.attExt++;
+        else g.attInt++;
+        if (pk) {
+          g.uniquePeople.add(pk);
+          if (r.isExternal) g.uniqueExt.add(pk);
+          else g.uniqueInt.add(pk);
+        }
+        if (subSk) g.scopes.add(subSk);
+      });
+      if (!r.isDone) return;
+      const sk = (r.iso || 'nodate') + '|' + (r.trainingKey || r.code || '_');
+      scRealSessionKeys.add(sk);
+      bd.realSessions.add(sk);
+      if (r.iso) {
+        if (r.trainingKey || r.code) scRealDateTopicKeys.add(r.iso + '|' + (r.trainingKey || r.code));
+        const lblKey = normKey(r.trainingLabel);
+        if (lblKey) scRealDateTopicKeys.add(r.iso + '|' + lblKey);
+        if (subSk === 'he_training' && r.trainerKey && !realHeSessionByDateTrainer.has(r.iso + '|' + r.trainerKey)) {
+          realHeSessionByDateTrainer.set(r.iso + '|' + r.trainerKey, sk);
+        }
+      }
+      if (r.isExternal) {
+        scRealExtSessionKeys.add(sk);
+        bd.realExtSessions.add(sk);
+      } else {
+        scRealIntSessionKeys.add(sk);
+        bd.realIntSessions.add(sk);
+      }
+      const hrs = Number(r.hours || 0);
+      recordSessionDetail('real', 'Realisasi', sk, {
+        date: r.date,
+        iso: r.iso,
+        monthKey: r.monthKey,
+        topic: r.trainingLabel || r.rawTopic || r.code || 'Pelatihan',
+        subScope: subSk,
+        groupKey: bk,
+        trainer: r.trainer || '—',
+        hours: hrs,
+        isExternal: r.isExternal,
+        addParticipants: 1,
+        addManHours: hrs
+      });
+      scManHours += hrs;
+      bd.manHours += hrs;
+      if (r.isExternal) {
+        scManHoursExt += hrs;
+        bd.extHours += hrs;
+      } else {
+        scManHoursInt += hrs;
+        bd.intHours += hrs;
+      }
+      scIndividualAttendances++;
+      bd.attDone++;
+      if (r.isExternal) {
+        scAttExt++;
+        bd.attExt++;
+      } else {
+        scAttInt++;
+        bd.attInt++;
+      }
+      if (pk) {
+        scUniquePeopleSet.add(pk);
+        bd.uniquePeople.add(pk);
+        if (r.isExternal) {
+          scUniqueExtSet.add(pk);
+          bd.uniqueExt.add(pk);
+        } else {
+          scUniqueIntSet.add(pk);
+          bd.uniqueInt.add(pk);
+        }
+      }
+      addScopeHit(subSk, r.isExternal);
+    });
+
+    // HE Record (mengikuti heMode: 'all' = kumulatif, 'period'/'hybrid' = periode terpilih + filter trainer/HE)
+    const scHeRefreshSource = (applyReportFiltersToScorecard && heMode === 'all') ? refreshScopeList : refreshPeriodList;
+    const scHeTrainingSource = (applyReportFiltersToScorecard && heMode === 'all') ? trainingScopeList : trainingPeriodList;
+    const scHeAssessSource = (applyReportFiltersToScorecard && heMode === 'all') ? assessScopeList : assessPeriodList;
+    const scHeExecList = scHeRefreshSource.filter(r => r.isDone)
+      .concat(scHeTrainingSource, scHeAssessSource)
+      .filter(r => matchesScorecardTrainer(r.trainer || r.trainerKey, r.trainerId, true, r.heTypeKey || normKey(r.heTypeLabel) || 'he lainnya'));
+
+    scHeExecList.forEach(r => {
+      const heActKey = r.heTypeKey || normKey(r.actType) || r.kind || '_';
+      const sk = (r.iso || 'nodate') + '|' + heActKey + '|' + (r.trainerKey || '_');
+      const crossHeKey = (r.iso && r.trainerKey) ? (r.iso + '|' + r.trainerKey) : '';
+      const dupRealSk = crossHeKey ? realHeSessionByDateTrainer.get(crossHeKey) : '';
+      const bd = scBd.he;
+      bd.recTotal++;
+      if (r.isExternal) bd.recExtTotal++;
+      else bd.recIntTotal++;
+      if (dupRealSk) {
+        scHeDedupedKeys.add(sk);
+        if (r.isExternal) {
+          scRealExtSessionKeys.add(dupRealSk);
+          bd.realExtSessions.add(dupRealSk);
+        } else {
+          scRealIntSessionKeys.add(dupRealSk);
+          bd.realIntSessions.add(dupRealSk);
+        }
+        const existingReal = scSessionDetailMap.get('real|' + dupRealSk);
+        if (existingReal) {
+          if (r.isExternal) existingReal.hasExt = true;
+          else existingReal.hasInt = true;
+          if (r.unit && r.unit !== 'Unit Lainnya') existingReal.unitsSet.add(r.unit);
+        }
+      } else {
+        scHeSessionKeys.add(sk);
+        bd.heSessions.add(sk);
+        if (r.isExternal) {
+          scHeExtSessionKeys.add(sk);
+          bd.heExtSessions.add(sk);
+        } else {
+          scHeIntSessionKeys.add(sk);
+          bd.heIntSessions.add(sk);
+        }
+      }
+      addBdTeach('he', r.trainerKey, 'H|' + (r.iso || 'nodate') + '|' + r.activityKey, r.hours);
+      if (r.isDone) {
+        const hrs = Number(r.hours || 0);
+        scManHours += hrs;
+        bd.manHours += hrs;
+        bd.recDone++;
+        if (r.isExternal) {
+          scManHoursExt += hrs;
+          bd.extHours += hrs;
+          bd.recExtDone++;
+        } else {
+          scManHoursInt += hrs;
+          bd.intHours += hrs;
+          bd.recIntDone++;
+        }
+        scIndividualAttendances++;
+        bd.attDone++;
+        if (r.isExternal) {
+          scAttExt++;
+          bd.attExt++;
+        } else {
+          scAttInt++;
+          bd.attInt++;
+        }
+      }
+      if (r.personKey) {
+        scUniquePeopleSet.add(r.personKey);
+        bd.uniquePeople.add(r.personKey);
+        if (r.isExternal) {
+          scUniqueExtSet.add(r.personKey);
+          bd.uniqueExt.add(r.personKey);
+        } else {
+          scUniqueIntSet.add(r.personKey);
+          bd.uniqueInt.add(r.personKey);
+        }
+      }
+      addScopeHit('he_training', r.isExternal);
+      if (!dupRealSk) {
+        recordSessionDetail('he', 'HE Record', sk, {
+          date: r.date,
+          iso: r.iso,
+          monthKey: r.monthKey,
+          topic: r.actType || 'Training / Assessment HE',
+          unit: r.unit,
+          subScope: 'he_training',
+          groupKey: 'he',
+          trainer: r.trainer || '—',
+          hours: r.hours,
+          isExternal: r.isExternal,
+          addParticipants: r.isDone ? 1 : 0,
+          addManHours: r.isDone ? Number(r.hours || 0) : 0
+        });
+      }
+      withMonthBuckets(r.monthKey, 'he', g => {
+        if (dupRealSk) {
+          if (r.isExternal) g.realExtSessions.add(dupRealSk);
+          else g.realIntSessions.add(dupRealSk);
+        } else {
+          g.heSessions.add(sk);
+          if (r.isExternal) g.heExtSessions.add(sk);
+          else g.heIntSessions.add(sk);
+        }
+        g.recTotal++;
+        if (r.isExternal) g.recExtTotal++;
+        else g.recIntTotal++;
+        addMonthTeach(g, r.trainerKey, 'H|' + (r.iso || 'nodate') + '|' + r.activityKey, r.hours);
+        if (r.isDone) {
+          const hrs = Number(r.hours || 0);
+          g.manHours += hrs;
+          g.recDone++;
+          if (r.isExternal) {
+            g.extHours += hrs;
+            g.recExtDone++;
+          } else {
+            g.intHours += hrs;
+            g.recIntDone++;
+          }
+          g.attDone++;
+          if (r.isExternal) g.attExt++;
+          else g.attInt++;
+        }
+        if (r.personKey) {
+          g.uniquePeople.add(r.personKey);
+          if (r.isExternal) g.uniqueExt.add(r.personKey);
+          else g.uniqueInt.add(r.personKey);
+        }
+        g.scopes.add('he_training');
+      });
+    });
+
+    // Log Aktivitas Trainer unik (tidak duplikat dengan Realisasi/HE, mengikuti filter trainer)
+    actInPeriod.forEach(r => {
+      const rosterMatch = rosterLookup(r.trainer, r.trainerId, activeRoster);
+      const canonKey = rosterMatch ? rosterMatch.nameKey : r.trainerKey;
+      const dedupeKey = r.iso ? (canonKey + '|' + r.iso + '|' + r.programKey) : '';
+      if (dedupeKey && countedSessionKeys.has(dedupeKey)) return;
+      if (r.iso && r.programKey && scRealDateTopicKeys.has(r.iso + '|' + r.programKey)) return;
+      if (!matchesScorecardTrainer(r.trainer, r.trainerId, false, '')) return;
+      const subSk = r.scopeInfo ? r.scopeInfo.subScope : 'other_non_he';
+      const bk = scBucketOf(subSk);
+      const bd = scBd[bk];
+      const sk = (r.iso || 'nodate') + '|' + (r.programKey || '_');
+      scActSessionKeys.add(sk);
+      bd.actSessions.add(sk);
+      addBdTeach(bk, canonKey, 'A|' + (r.iso || 'nodate') + '|' + r.programKey, r.hours);
+      if (r.isDone) {
+        const logHrs = Number(r.peserta || 0) * Number(r.hours || 0);
+        scManHours += logHrs;
+        scManHoursInt += logHrs;
+        bd.manHours += logHrs;
+        bd.intHours += logHrs;
+        scLogOnlyParticipants += Number(r.peserta || 0);
+        bd.logParticipants += Number(r.peserta || 0);
+      }
+      addScopeHit(subSk, false);
+      recordSessionDetail('log', 'Log Aktivitas', sk, {
+        date: r.date,
+        iso: r.iso,
+        monthKey: r.monthKey,
+        topic: r.program || 'Aktivitas Trainer',
+        subScope: subSk,
+        groupKey: bk,
+        trainer: r.trainer || '—',
+        hours: r.hours,
+        isExternal: false,
+        addParticipants: r.isDone ? Number(r.peserta || 0) : 0,
+        addManHours: r.isDone ? (Number(r.peserta || 0) * Number(r.hours || 0)) : 0
+      });
+      withMonthBuckets(r.monthKey, bk, g => {
+        g.actSessions.add(sk);
+        addMonthTeach(g, canonKey, 'A|' + (r.iso || 'nodate') + '|' + r.programKey, r.hours);
+        if (r.isDone) {
+          const logHrs = Number(r.peserta || 0) * Number(r.hours || 0);
+          g.manHours += logHrs;
+          g.intHours += logHrs;
+          g.logParticipants += Number(r.peserta || 0);
+        }
+        if (subSk) g.scopes.add(subSk);
+      });
+    });
+
+    const scSessionList = Array.from(scSessionDetailMap.values()).map(entry => {
+      const trArr = Array.from(entry.trainersSet || []).sort((a, b) => a.localeCompare(b, 'id'));
+      const unArr = Array.from(entry.unitsSet || []).sort((a, b) => a.localeCompare(b, 'id'));
+      const trainerDisp = trArr.length
+        ? (trArr.length > 2 ? `${trArr.slice(0, 2).join(', ')} (+${trArr.length - 2})` : trArr.join(', '))
+        : (entry.trainer || '—');
+      const unitsDisp = unArr.length
+        ? (unArr.length > 3 ? `${unArr.slice(0, 3).join(', ')} (+${unArr.length - 3} unit)` : unArr.join(', '))
+        : '';
+      const audKind = entry.hasInt && entry.hasExt ? 'mixed' : (entry.hasExt ? 'ext_only' : 'int_only');
+      return {
+        ...entry,
+        trainer: trainerDisp,
+        trainersAll: trArr,
+        unitsLabel: unitsDisp,
+        unitCount: unArr.length,
+        audienceKind: audKind,
+        topic: entry.sourceKey === 'he' && unitsDisp ? `${entry.baseTopic} (${unitsDisp})` : entry.baseTopic
+      };
+    }).sort((a, b) =>
+      (b.iso || '').localeCompare(a.iso || '') ||
+      (a.topic || '').localeCompare(b.topic || '', 'id') ||
+      (a.trainer || '').localeCompare(b.trainer || '', 'id')
+    );
+    const scTopicMap = new Map();
+    scSessionList.forEach(sess => {
+      const topicBase = sess.baseTopic || sess.topic;
+      const tk = (sess.groupKey || 'other') + '|' + normKey(topicBase);
+      let t = scTopicMap.get(tk);
+      if (!t) {
+        t = {
+          topic: topicBase,
+          groupKey: sess.groupKey,
+          groupLabel: sess.groupLabel,
+          subProgram: sess.subProgram,
+          sessions: 0,
+          realCount: 0,
+          heCount: 0,
+          logCount: 0,
+          intOnlySessions: 0,
+          extOnlySessions: 0,
+          mixedSessions: 0,
+          intSessions: 0,
+          extSessions: 0,
+          participants: 0,
+          intCount: 0,
+          extCount: 0,
+          manHours: 0,
+          trainers: new Set()
+        };
+        scTopicMap.set(tk, t);
+      }
+      t.sessions++;
+      if (sess.sourceKey === 'real') t.realCount++;
+      else if (sess.sourceKey === 'he') t.heCount++;
+      else t.logCount++;
+      if (sess.hasInt) t.intSessions++;
+      if (sess.hasExt) t.extSessions++;
+      if (sess.audienceKind === 'mixed') t.mixedSessions++;
+      else if (sess.audienceKind === 'ext_only') t.extOnlySessions++;
+      else t.intOnlySessions++;
+      t.participants += sess.participants;
+      t.intCount += sess.intCount;
+      t.extCount += sess.extCount;
+      t.manHours += sess.manHours;
+      (sess.trainersAll || []).forEach(trName => { if (trName && trName !== '—') t.trainers.add(trName); });
+    });
+    const scTopicSummary = Array.from(scTopicMap.values())
+      .map(t => ({ ...t, trainerCount: t.trainers.size, trainers: Array.from(t.trainers).slice(0, 4) }))
+      .sort((a, b) => b.sessions - a.sessions || b.participants - a.participants || a.topic.localeCompare(b.topic, 'id'));
+
+    const scSchedFiltered = hasTrainerFilter
+      ? schedInPeriod.filter(s => matchesScorecardTrainer(s.trainer || s.trainerKey, '', false, ''))
+      : schedInPeriod;
+    scSchedFiltered.forEach(s => {
+      const subSk = s.scopeInfo ? s.scopeInfo.subScope : 'other_non_he';
+      const bk = scBucketOf(subSk);
+      scBd[bk].planned++;
+      withMonthBuckets(s.monthKey, bk, g => {
+        g.planned++;
+        if (subSk) g.scopes.add(subSk);
+      });
+    });
+    const scSessionSplit = calcSessionSplit(
+      scRealSessionKeys, scRealIntSessionKeys, scRealExtSessionKeys,
+      scHeSessionKeys, scHeIntSessionKeys, scHeExtSessionKeys,
+      scActSessionKeys
+    );
+    const scSessionsDelivered = scSessionSplit.total;
+    const scSessionsInternal = scSessionSplit.intTotal;
+    const scSessionsExternal = scSessionSplit.extTotal;
+    const scSessionsIntOnly = scSessionSplit.intOnly;
+    const scSessionsExtOnly = scSessionSplit.extOnly;
+    const scSessionsMixed = scSessionSplit.mixed;
+    const scHeDedupedCount = scHeDedupedKeys.size;
+    const scSessionsPlanned = scSchedFiltered.length;
+    const scTeachingHours = hasTrainerFilter ? trainerViewTotals.jamMengajar : trainerAllTotals.jamMengajar;
+
+    // (4) Compliance KPI: di Laporan mengikuti #rpt-comp-scope (Safety 18 / All Internal); di Ringkasan memakai Safety Mandatory 18
+    const scCompScope = applyReportFiltersToScorecard ? compScope : 'safety';
+    const scMandTarget = matrixTarget;
+    const scMandDone = matrixDone;
+    const scMandAdded = matrixAddedInPeriod;
+    const scMandPct = calcPct(scMandDone, scMandTarget);
+
+    // (5) Competency Assessments (Online assessmentResults pada periode + HE/KIMPER Assessments sesuai heMode & filter trainer)
+    const onlineAssessInPeriod = (parsed.assessOnlineRows || []).filter(r => inPeriod(r, mode, period));
+    const heAssessFiltered = scHeAssessSource.filter(r =>
+      matchesScorecardTrainer(r.trainer || r.trainerKey, r.trainerId, true, r.heTypeKey || normKey(r.heTypeLabel) || 'he lainnya')
+    );
+    const scOnlineAssessCount = (hasTrainerFilter && activeHeTypeFilter !== 'all') ? 0 : onlineAssessInPeriod.length;
+    const scHeAssessCount = heAssessFiltered.length;
+    const scAssessTotal = scOnlineAssessCount + scHeAssessCount;
+    const scOnlinePass = scOnlineAssessCount ? onlineAssessInPeriod.filter(r => r.isPass).length : 0;
+    const scOnlineEval = scOnlineAssessCount ? onlineAssessInPeriod.filter(r => r.isPass || r.isFail).length : 0;
+    const scHePass = heAssessFiltered.filter(r => r.isDone).length;
+    const scAssessPassTotal = scOnlinePass + scHePass;
+    const scAssessEvalTotal = scOnlineEval + scHeAssessCount;
+    const scAssessIntList = (scOnlineAssessCount ? onlineAssessInPeriod.filter(r => !r.isExternal) : []).concat(heAssessFiltered.filter(r => !r.isExternal));
+    const scAssessExtList = (scOnlineAssessCount ? onlineAssessInPeriod.filter(r => r.isExternal) : []).concat(heAssessFiltered.filter(r => r.isExternal));
+    const scAssessIntTotal = scAssessIntList.length;
+    const scAssessExtTotal = scAssessExtList.length;
+    const scAssessIntPass = scAssessIntList.filter(r => r.isPass || r.isDone).length;
+    const scAssessExtPass = scAssessExtList.filter(r => r.isPass || r.isDone).length;
+    if (scOnlineAssessCount) {
+      onlineAssessInPeriod.forEach(r => {
+        const bk = scBucketOf(r.scopeInfo ? r.scopeInfo.subScope : 'other_non_he');
+        const bd = scBd[bk];
+        bd.assessTotal++;
+        if (r.isExternal) bd.assessExt++;
+        else bd.assessInt++;
+        if (r.isPass) bd.assessPass++;
+        if (r.isPass || r.isFail) bd.assessEval++;
+        withMonthBuckets(r.monthKey, bk, g => {
+          g.assessTotal++;
+          if (r.isExternal) g.assessExt++;
+          else g.assessInt++;
+          if (r.isPass) g.assessPass++;
+          if (r.isPass || r.isFail) g.assessEval++;
+        });
+      });
+    }
+    heAssessFiltered.forEach(r => {
+      const bd = scBd.he;
+      bd.assessTotal++;
+      if (r.isExternal) bd.assessExt++;
+      else bd.assessInt++;
+      if (r.isDone) bd.assessPass++;
+      bd.assessEval++;
+      withMonthBuckets(r.monthKey, 'he', g => {
+        g.assessTotal++;
+        if (r.isExternal) g.assessExt++;
+        else g.assessInt++;
+        if (r.isDone) g.assessPass++;
+        g.assessEval++;
+      });
+    });
+
+    const finalizeMonthGroup = g => {
+      let teachHours = 0;
+      g.teachSessions.forEach(v => { teachHours += v; });
+      const sp = calcSessionSplit(
+        g.realSessions, g.realIntSessions, g.realExtSessions,
+        g.heSessions, g.heIntSessions, g.heExtSessions,
+        g.actSessions
+      );
+      const uniquePeople = g.uniquePeople.size > 0 ? g.uniquePeople.size : g.logParticipants;
+      const scopeList = Array.from(g.scopes);
+      return {
+        sessions: sp.total,
+        sessionsInt: sp.intTotal,
+        sessionsExt: sp.extTotal,
+        sessionsIntOnly: sp.intOnly,
+        sessionsExtOnly: sp.extOnly,
+        sessionsMixed: sp.mixed,
+        planned: g.planned,
+        manHours: g.manHours,
+        intHours: g.intHours,
+        extHours: g.extHours,
+        teachHours,
+        unique: uniquePeople,
+        uniqueNamed: g.uniquePeople.size,
+        intUnique: g.uniqueInt.size,
+        extUnique: g.uniqueExt.size,
+        attDone: g.attDone,
+        attInt: g.attInt,
+        attExt: g.attExt,
+        logParticipants: g.logParticipants,
+        recTotal: g.recTotal,
+        recDone: g.recDone,
+        recIntTotal: g.recIntTotal,
+        recIntDone: g.recIntDone,
+        recExtTotal: g.recExtTotal,
+        recExtDone: g.recExtDone,
+        assessTotal: g.assessTotal,
+        assessInt: g.assessInt,
+        assessExt: g.assessExt,
+        assessPass: g.assessPass,
+        assessEval: g.assessEval,
+        initiativesCount: scopeList.length,
+        scopes: scopeList
+      };
+    };
+
+    const scMonthlyBreakdown = isYearlyMode
+      ? scMonthlyMonths.map(mObj => ({
+        monthKey: mObj.monthKey,
+        monthNum: mObj.monthNum,
+        label: mObj.label,
+        fullLabel: mObj.fullLabel,
+        isFuture: mObj.isFuture,
+        jcsDone: mObj.jcsDone,
+        jcsTarget: mObj.jcsTarget,
+        jcsPct: mObj.jcsPct,
+        jcsAdded: mObj.jcsAdded,
+        mitraSafetyTotal: mObj.mitraSafetyTotal,
+        mitraSafetyDone: mObj.mitraSafetyDone,
+        all: finalizeMonthGroup(mObj.groups.all),
+        safety: finalizeMonthGroup(mObj.groups.safety),
+        induction: finalizeMonthGroup(mObj.groups.induction),
+        he: finalizeMonthGroup(mObj.groups.he),
+        other: finalizeMonthGroup(mObj.groups.other)
+      }))
+      : [];
+
+    const scBdSumTeach = bk => {
+      let tot = 0;
+      scBd[bk].teachSessions.forEach(v => { tot += v; });
+      return tot;
+    };
+    const SC_BD_META = [
+      { key: 'safety', label: 'Safety Mandatory' },
+      { key: 'induction', label: 'Induksi' },
+      { key: 'he', label: 'HE' },
+      { key: 'other', label: 'Lainnya' }
+    ];
+    const buildScBdRows = mapFn => SC_BD_META.map(m => ({ ...m, ...mapFn(m.key, scBd[m.key]) }));
+    const scOtherInitNames = [];
+
+    // (6) Active Initiatives (program L&D berjalan / terjadwal sesuai filter aktif)
+    const schedScopeSet = new Set();
+    scSchedFiltered.forEach(s => {
+      if (s.scopeInfo && s.scopeInfo.subScope) schedScopeSet.add(s.scopeInfo.subScope);
+    });
+    const SCOPE_SHORT_NAMES = {
+      safety_mandatory: 'Safety Mandatory',
+      induction: 'Induksi',
+      he_training: 'Heavy Equipment',
+      processing: 'Processing',
+      opp: 'OPP',
+      cdp: 'CDP',
+      other_non_he: 'General / Non-HE'
+    };
+    const scActiveInitiatives = (compliance.programScopes || [])
+      .filter(s => {
+        const hitCnt = hasTrainerFilter || (applyReportFiltersToScorecard && heMode === 'all')
+          ? (scScopeCounts.get(s.key) || 0)
+          : s.total;
+        return hitCnt > 0 || schedScopeSet.has(s.key);
+      })
+      .map(s => ({
+        key: s.key,
+        shortName: SCOPE_SHORT_NAMES[s.key] || s.title,
+        title: s.title,
+        total: hasTrainerFilter ? (scScopeCounts.get(s.key) || 0) : s.total,
+        internalCount: scScopeIntCounts.get(s.key) || 0,
+        externalCount: scScopeExtCounts.get(s.key) || 0,
+        done: s.done,
+        scheduled: schedScopeSet.has(s.key)
+      }));
+    scActiveInitiatives.forEach(x => {
+      if (scBucketOf(x.key) === 'other') scOtherInitNames.push(x.shortName);
+    });
+    const scInitByBucket = {
+      safety: { total: 0, intCnt: 0, extCnt: 0, names: [] },
+      induction: { total: 0, intCnt: 0, extCnt: 0, names: [] },
+      he: { total: 0, intCnt: 0, extCnt: 0, names: [] },
+      other: { total: 0, intCnt: 0, extCnt: 0, names: [] }
+    };
+    scActiveInitiatives.forEach(x => {
+      const bk = scBucketOf(x.key);
+      scInitByBucket[bk].total += (x.internalCount || 0) + (x.externalCount || 0);
+      scInitByBucket[bk].intCnt += (x.internalCount || 0);
+      scInitByBucket[bk].extCnt += (x.externalCount || 0);
+      scInitByBucket[bk].names.push(x.shortName);
+    });
+
+    const activeYrGlobal = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+      ? String(window.GLOBAL_YEAR_FILTER)
+      : '';
+    const EN_MON_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const EN_MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    let scReportingPeriod = bounds.label;
+    if (mode === 'week' && bounds.start && bounds.end) {
+      const a = bounds.start, b = bounds.end;
+      const left = `${a.getDate()} ${EN_MON_SHORT[a.getMonth()]}` + (a.getFullYear() !== b.getFullYear() ? ` ${a.getFullYear()}` : '');
+      scReportingPeriod = `${left} – ${b.getDate()} ${EN_MON_SHORT[b.getMonth()]} ${b.getFullYear()}`;
+    } else if (mode === 'month' && bounds.start && bounds.end) {
+      scReportingPeriod = `${EN_MON_LONG[bounds.start.getMonth()]} ${bounds.start.getFullYear()}`;
+    } else if (mode === 'year' && /^\d{4}$/.test(period)) {
+      scReportingPeriod = `Year ${period} (1 Jan – 31 Dec ${period})`;
+    } else {
+      const todayD = new Date();
+      scReportingPeriod = activeYrGlobal
+        ? `Year ${activeYrGlobal} (YTD)`
+        : `All Periods (as of ${todayD.getDate()} ${EN_MON_LONG[todayD.getMonth()]} ${todayD.getFullYear()})`;
+    }
+    const scSnapshotHeading = mode === 'week'
+      ? 'Weekly Performance Snapshot'
+      : (mode === 'month'
+        ? 'Monthly Performance Snapshot'
+        : (mode === 'year'
+          ? 'Yearly Performance Snapshot'
+          : (activeYrGlobal ? `${activeYrGlobal} Performance Snapshot` : 'YTD Performance Snapshot')));
+
+    // Daftar tag filter aktif yang memengaruhi Scorecard
+    const activeFilterTags = [];
+    if (activeYrGlobal) activeFilterTags.push(`Tahun ${activeYrGlobal}`);
+    if (typeof complianceScopeMeta === 'object' && complianceScopeMeta) {
+      if (complianceScopeMeta.workAreaLabel) activeFilterTags.push(`Area: ${complianceScopeMeta.workAreaLabel}`);
+      if (Array.isArray(complianceScopeMeta.levelLabels) && complianceScopeMeta.levelLabels.length) {
+        activeFilterTags.push(`Level: ${complianceScopeMeta.levelLabels.join(', ')}`);
+      }
+    }
+    if (applyReportFiltersToScorecard) {
+      if (scCompScope === 'all') activeFilterTags.push('Kepatuhan: All Internal');
+      if (heMode === 'all') activeFilterTags.push('HE: Kumulatif');
+      else if (heMode === 'period') activeFilterTags.push('HE: Periode');
+      if (activePersonObj) activeFilterTags.push(`Trainer: ${activePersonObj.name}`);
+      else if (activeFilter !== 'all') {
+        activeFilterTags.push(`Trainer: ${activeFilter === 'roster' ? 'L&D' : (activeFilter === 'other' ? 'Non-L&D' : (activeCatObj ? activeCatObj.label : activeFilter))}`);
+      }
+      if (activeHeTypeLabel) activeFilterTags.push(`Jenis HE: ${activeHeTypeLabel}`);
+    }
+
+    const scorecard = {
+      mode,
+      period,
+      periods,
+      reportingPeriod: scReportingPeriod,
+      snapshotHeading: scSnapshotHeading,
+      activeFilterTags,
+      sessions: {
+        delivered: scSessionsDelivered,
+        internalDelivered: scSessionsInternal,
+        externalDelivered: scSessionsExternal,
+        internalOnlyDelivered: scSessionsIntOnly,
+        externalOnlyDelivered: scSessionsExtOnly,
+        mixedDelivered: scSessionsMixed,
+        heDedupedCount: scHeDedupedCount,
+        planned: scSessionsPlanned,
+        realSessions: scRealSessionKeys.size,
+        heSessions: scHeSessionKeys.size,
+        actSessions: scActSessionKeys.size,
+        sessionList: scSessionList,
+        topicSummary: scTopicSummary,
+        plannedSub: mode === 'week'
+          ? `${fmtInt(scSessionsPlanned)} planned this week`
+          : (mode === 'month'
+            ? `${fmtInt(scSessionsPlanned)} planned this month`
+            : (mode === 'year' ? `${fmtInt(scSessionsPlanned)} planned this year` : `${fmtInt(scSessionsPlanned)} planned in period`)),
+        breakdown: buildScBdRows((bk, bd) => {
+          const sp = calcSessionSplit(
+            bd.realSessions, bd.realIntSessions, bd.realExtSessions,
+            bd.heSessions, bd.heIntSessions, bd.heExtSessions,
+            bd.actSessions
+          );
+          return {
+            total: sp.total,
+            intCount: sp.intTotal,
+            extCount: sp.extTotal,
+            intOnly: sp.intOnly,
+            extOnly: sp.extOnly,
+            mixed: sp.mixed,
+            planned: bd.planned
+          };
+        })
+      },
+      learningHours: {
+        delivered: scManHours > 0 ? scManHours : scTeachingHours,
+        manHours: scManHours,
+        internalHours: scManHoursInt,
+        externalHours: scManHoursExt,
+        teachingHours: scTeachingHours,
+        breakdown: buildScBdRows((bk, bd) => ({
+          total: bd.manHours,
+          intHours: bd.intHours,
+          extHours: bd.extHours,
+          teachHours: scBdSumTeach(bk)
+        }))
+      },
+      employeesTrained: {
+        unique: scUniquePeopleSet.size > 0 ? scUniquePeopleSet.size : scLogOnlyParticipants,
+        uniqueNamed: scUniquePeopleSet.size,
+        internalUnique: scUniqueIntSet.size,
+        externalUnique: scUniqueExtSet.size,
+        totalAttendances: scIndividualAttendances,
+        internalAttendances: scAttInt,
+        externalAttendances: scAttExt,
+        logOnlyParticipants: scLogOnlyParticipants,
+        breakdown: buildScBdRows((bk, bd) => ({
+          unique: bd.uniquePeople.size,
+          intUnique: bd.uniqueInt.size,
+          extUnique: bd.uniqueExt.size,
+          attDone: bd.attDone,
+          attInt: bd.attInt,
+          attExt: bd.attExt,
+          logParticipants: bd.logParticipants
+        }))
+      },
+      mandatoryCompliance: {
+        scope: scCompScope,
+        label: scCompScope === 'all' ? 'MATRIX COMPLIANCE' : 'MANDATORY COMPLIANCE',
+        subLabel: scCompScope === 'all' ? 'All Internal Matrix completion' : 'Overall completion rate (Internal)',
+        pct: scMandPct,
+        done: scMandDone,
+        target: scMandTarget,
+        undone: Math.max(0, scMandTarget - scMandDone),
+        addedInPeriod: scMandAdded,
+        externalSafetyTotal: scMitraSafetyTotal,
+        externalSafetyDone: scMitraSafetyDone,
+        externalSafetyPeople: scMitraSafetyPeopleSet.size,
+        asOfLabel,
+        breakdown: buildScBdRows((bk, bd) => ({
+          recTotal: bd.recTotal,
+          recDone: bd.recDone,
+          recIntTotal: bd.recIntTotal,
+          recIntDone: bd.recIntDone,
+          recExtTotal: bd.recExtTotal,
+          recExtDone: bd.recExtDone
+        }))
+      },
+      assessments: {
+        total: scAssessTotal,
+        online: scOnlineAssessCount,
+        he: scHeAssessCount,
+        internalTotal: scAssessIntTotal,
+        externalTotal: scAssessExtTotal,
+        internalPass: scAssessIntPass,
+        externalPass: scAssessExtPass,
+        passTotal: scAssessPassTotal,
+        evalTotal: scAssessEvalTotal,
+        passPct: calcPct(scAssessPassTotal, scAssessEvalTotal),
+        breakdown: buildScBdRows((bk, bd) => ({
+          total: bd.assessTotal,
+          intCount: bd.assessInt,
+          extCount: bd.assessExt,
+          pass: bd.assessPass,
+          evalTotal: bd.assessEval
+        }))
+      },
+      initiatives: {
+        count: scActiveInitiatives.length,
+        internalTotal: scActiveInitiatives.reduce((sum, x) => sum + (x.internalCount || 0), 0),
+        externalTotal: scActiveInitiatives.reduce((sum, x) => sum + (x.externalCount || 0), 0),
+        list: scActiveInitiatives,
+        breakdown: buildScBdRows((bk) => ({
+          total: scInitByBucket[bk].total,
+          intCount: scInitByBucket[bk].intCnt,
+          extCount: scInitByBucket[bk].extCnt,
+          subNames: bk === 'other' ? scOtherInitNames : scInitByBucket[bk].names
+        }))
+      },
+      monthlyBreakdown: scMonthlyBreakdown
+    };
+
     return {
       generatedAt: new Date(),
       mode,
@@ -2278,7 +4238,11 @@
       compliance,
       operator,
       trainer,
+      mekanikal: typeof window.__mekanikalReportModel === 'function'
+        ? window.__mekanikalReportModel(data, { mode, period })
+        : null,
       trendBuckets,
+      scorecard,
       combinedParticipants: {
         total: combinedTotal,
         done: combinedDone,
@@ -2291,31 +4255,33 @@
   // =========================================================================
   // 3. GENERATOR GRAFIK SVG (SIMPEL, BERSIH, SOFT GRADIENT & MENONJOL)
   // =========================================================================
-  function svgTrendStackedColumns(buckets, mode) {
+  function svgTrendStackedColumns(buckets, mode, opts) {
+    const o = opts || {};
     if (!buckets.length) {
-      return '<p class="py-8 text-center text-xs text-[#6B7280]">Belum ada data bertanggal untuk tren periode ini.</p>';
+      return '<p class="py-6 text-center text-xs text-[#6B7280]">Belum ada data bertanggal untuk tren periode ini.</p>';
     }
     const maxVal = Math.max(...buckets.map(b => b.total), 1);
     const step = maxVal <= 10 ? 2 : maxVal <= 25 ? 5 : maxVal <= 60 ? 10 : maxVal <= 150 ? 25 : maxVal <= 400 ? 50 : Math.ceil(maxVal / 5 / 50) * 50;
     const yMax = Math.max(step * 2, Math.ceil((maxVal * 1.18) / step) * step);
 
-    const W = 980, H = 250, ml = 46, mr = 20, mt = 30, mb = 36;
+    const W = o.width || 980, H = o.height || 250, ml = o.ml || 44, mr = o.mr || 16, mt = o.mt || 26, mb = o.mb || 32;
     const iw = W - ml - mr, ih = H - mt - mb;
     const baseY = mt + ih;
     const slotW = iw / buckets.length;
-    const barW = Math.min(58, Math.max(20, slotW * 0.54));
+    const barW = Math.min(54, Math.max(18, slotW * 0.54));
     const yAt = v => mt + (1 - Math.max(0, Math.min(yMax, v)) / yMax) * ih;
+    const pfx = o.idPrefix || 'rpt';
 
     let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Tren peserta Done vs Undone" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="rptGradDoneV" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22A06B"/><stop offset="100%" stop-color="#15803D"/></linearGradient>
-        <linearGradient id="rptGradUndoneV" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#E05A5A"/><stop offset="100%" stop-color="#C83232"/></linearGradient>
+        <linearGradient id="${pfx}GradDoneV" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22A06B"/><stop offset="100%" stop-color="#15803D"/></linearGradient>
+        <linearGradient id="${pfx}GradUndoneV" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#E05A5A"/><stop offset="100%" stop-color="#C83232"/></linearGradient>
       </defs>`;
     for (let g = 0; g <= yMax; g += step) {
       const y = yAt(g).toFixed(1);
       const isZero = g === 0;
       svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="${isZero ? '#BEB7AA' : CLR.grid}" stroke-width="${isZero ? '1.3' : '1'}"${isZero ? '' : ' stroke-dasharray="3 3"'}/>`;
-      svg += `<text x="${ml - 10}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11" fill="${CLR.mute}">${fmtInt(g)}</text>`;
+      svg += `<text x="${ml - 8}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11" fill="${CLR.mute}">${fmtInt(g)}</text>`;
     }
 
     buckets.forEach((b, i) => {
@@ -2332,31 +4298,35 @@
         svg += `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="#E2DDD3"/>`;
       } else {
         if (doneH > 0) {
-          svg += `<rect x="${x.toFixed(1)}" y="${yDone.toFixed(1)}" width="${barW.toFixed(1)}" height="${doneH.toFixed(1)}" rx="2.5" fill="url(#rptGradDoneV)"/>`;
-          if (doneH >= 22) {
+          svg += `<rect x="${x.toFixed(1)}" y="${yDone.toFixed(1)}" width="${barW.toFixed(1)}" height="${doneH.toFixed(1)}" rx="2.5" fill="url(#${pfx}GradDoneV)"/>`;
+          if (doneH >= 20) {
             svg += `<text x="${cx.toFixed(1)}" y="${(yDone + doneH / 2).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="10.5" font-weight="600" fill="#FFFFFF">${fmtInt(b.done)}</text>`;
           }
         }
         if (undoneH > 0) {
-          svg += `<rect x="${x.toFixed(1)}" y="${yUndone.toFixed(1)}" width="${barW.toFixed(1)}" height="${undoneH.toFixed(1)}" rx="2.5" fill="url(#rptGradUndoneV)"/>`;
+          svg += `<rect x="${x.toFixed(1)}" y="${yUndone.toFixed(1)}" width="${barW.toFixed(1)}" height="${undoneH.toFixed(1)}" rx="2.5" fill="url(#${pfx}GradUndoneV)"/>`;
           if (doneH > 0) {
             svg += `<line x1="${x.toFixed(1)}" x2="${(x + barW).toFixed(1)}" y1="${yDone.toFixed(1)}" y2="${yDone.toFixed(1)}" stroke="#FFFFFF" stroke-width="1.2"/>`;
           }
         }
-        const topY = Math.max(14, yUndone - 8);
-        svg += `<text x="${cx.toFixed(1)}" y="${topY.toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="11.5" font-weight="600" fill="${CLR.ink}">${fmtInt(b.total)} <tspan font-weight="500" font-size="10.5" fill="${CLR.mute}">(${b.pct.toFixed(0)}%)</tspan></text>`;
+        const topY = Math.max(13, yUndone - 7);
+        svg += `<text x="${cx.toFixed(1)}" y="${topY.toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="11" font-weight="600" fill="${CLR.ink}">${fmtInt(b.total)} <tspan font-weight="500" font-size="10" fill="${CLR.mute}">(${b.pct.toFixed(0)}%)</tspan></text>`;
       }
-      svg += `<text x="${cx.toFixed(1)}" y="${(baseY + 19).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="11.5" font-weight="500" fill="${CLR.ink}">${esc(b.label)}</text>`;
+      svg += `<text x="${cx.toFixed(1)}" y="${(baseY + 17).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="11" font-weight="500" fill="${CLR.ink}">${esc(b.label)}</text>`;
       svg += '</g>';
     });
     svg += '</svg>';
     return svg;
   }
 
-  function svgDonutGroup(items) {
-    const cols = items.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
+  function svgDonutGroup(items, opts) {
+    const o = opts || {};
+    const isPdf = Boolean(o.pdf);
+    const cols = isPdf
+      ? (items.length === 3 ? 'pdf-donut-grid-3' : (items.length === 1 ? 'pdf-donut-grid-1' : 'pdf-donut-grid-2'))
+      : (items.length === 3 ? 'grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1' : (items.length === 1 ? 'grid grid-cols-1 gap-3 pt-1' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1'));
     const r = 44, cx = 58, cy = 58, circ = 2 * Math.PI * r;
-    return `<div class="grid ${cols} gap-3 pt-1">` + items.map(it => {
+    return `<div class="${cols}">` + items.map(it => {
       const total = Number(it.total || 0);
       const done = Number(it.done || 0);
       const undone = Number(it.undone || 0);
@@ -2365,6 +4335,28 @@
       const undoneLen = total > 0 ? Math.max(0, circ - doneLen) : 0;
       const mainClr = total === 0 ? '#D1D5DB' : (it.color || CLR.done);
       const tip = `${it.title}${it.sub ? ' (' + it.sub + ')' : ''}: Done ${fmtInt(done)} (${fmtPct(pct, total > 0)}) · Undone ${fmtInt(undone)} (${fmtPct(total > 0 ? 100 - pct : 0, total > 0)}) · Total ${fmtInt(total)}${it.unit ? ' ' + it.unit : ''}`;
+
+      if (isPdf) {
+        return `<div class="pdf-donut-tile">
+          <div style="min-height:22px;display:flex;flex-direction:column;justify-content:center;gap:1px">
+            <span style="font-size:10px;font-weight:700;color:#2B190B;line-height:1.15">${esc(it.title)}</span>
+            ${it.sub ? `<span style="font-size:8.5px;color:#6B7280;line-height:1.15">${esc(it.sub)}</span>` : ''}
+          </div>
+          <svg viewBox="0 0 116 116" role="img" aria-label="${esc(it.title)}" xmlns="http://www.w3.org/2000/svg">
+            <g><title>${esc(tip)}</title>
+              <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${CLR.track}" stroke-width="12"/>
+              ${total > 0 && undoneLen > 0 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#E5A5A5" stroke-width="12" stroke-dasharray="${undoneLen.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-doneLen).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>` : ''}
+              ${total > 0 && doneLen > 0 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${mainClr}" stroke-width="12" stroke-dasharray="${doneLen.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>` : ''}
+              <text x="${cx}" y="${cy - 3}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="18" font-weight="700" fill="${CLR.ink}">${total > 0 ? pct.toFixed(1) + '%' : '—'}</text>
+              <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-family="${FONT_FAM}" font-size="9.5" font-weight="500" fill="${CLR.mute}">Done</text>
+            </g>
+          </svg>
+          <div style="width:100%;display:flex;align-items:center;justify-content:space-between;font-size:9.5px;font-variant-numeric:tabular-nums;padding-top:3px;border-top:1px solid #EFECE6">
+            <span style="color:#15803D;font-weight:700">D: ${fmtInt(done)}</span>
+            <span style="color:#C83232;font-weight:700">U: ${fmtInt(undone)}</span>
+          </div>
+        </div>`;
+      }
 
       return `<div class="rounded border border-[#ECE8E0] bg-gradient-to-b from-white to-[#FAF8F4] p-3 flex flex-col items-center text-center gap-2">
         <div class="flex flex-col items-center gap-0.5 min-h-[30px] justify-center">
@@ -2392,20 +4384,26 @@
     const o = opts || {};
     const list = (rows || []).slice(0, o.limit || 12);
     if (!list.length) {
-      return `<p class="py-8 text-center text-xs text-[#6B7280]">${esc(o.emptyText || 'Belum ada data untuk ditampilkan.')}</p>`;
+      return `<p class="py-6 text-center text-xs text-[#6B7280]">${esc(o.emptyText || 'Belum ada data untuk ditampilkan.')}</p>`;
     }
     const mode = o.scale || 'count';
     const maxTotal = Math.max(...list.map(r => Number(r.total || 0)), 1);
     const hasTargetLine = mode === 'percent' && typeof o.targetLine === 'number';
-    const rowH = 29, padTop = hasTargetLine ? 20 : 8, padBot = 8, labelW = o.labelW || 154, valW = o.valW || 128, W = 600;
+    const rowH = o.rowH || 29, padTop = hasTargetLine ? (o.padTop || 18) : (o.padTop != null ? o.padTop : 6), padBot = o.padBot != null ? o.padBot : 6;
+    const labelW = o.labelW || 154, valW = o.valW || 128, W = o.width || 600;
+    const barH = Math.min(16, Math.max(11, rowH - 10));
+    const barOff = (rowH - barH) / 2;
     const barMaxW = W - labelW - valW - 14;
     const H = padTop + list.length * rowH + padBot;
 
-    const gid = 'rptHB' + Math.abs((o.ariaLabel || 'g').split('').reduce((a, ch) => ((a << 5) - a + ch.charCodeAt(0)) | 0, 0));
+    const pfx = o.idPrefix || 'rpt';
+    const gid = pfx + 'HB' + Math.abs((o.ariaLabel || 'g').split('').reduce((a, ch) => ((a << 5) - a + ch.charCodeAt(0)) | 0, 0));
     let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="${esc(o.ariaLabel || 'Grafik Done vs Undone')}" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="${gid}D" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#22A06B"/><stop offset="100%" stop-color="#15803D"/></linearGradient>
         <linearGradient id="${gid}U" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#E5A5A5"/><stop offset="100%" stop-color="#C83232"/></linearGradient>
+        <linearGradient id="${gid}OD" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#64748B"/><stop offset="100%" stop-color="#475569"/></linearGradient>
+        <linearGradient id="${gid}OU" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#CBD5E1"/><stop offset="100%" stop-color="#94A3B8"/></linearGradient>
       </defs>`;
     [0.25, 0.5, 0.75, 1].forEach(frac => {
       const gx = (labelW + barMaxW * frac).toFixed(1);
@@ -2414,6 +4412,7 @@
 
     list.forEach((r, i) => {
       const y = padTop + i * rowH;
+      const isOther = Boolean(r.isOtherAggregate);
       const total = Number(r.total || 0);
       const done = Number(r.done || 0);
       const undone = Number(r.undone || 0);
@@ -2421,24 +4420,29 @@
       const fullW = mode === 'percent' ? barMaxW : (total / maxTotal) * barMaxW;
       const doneW = total > 0 ? (done / total) * fullW : 0;
       const undoneW = Math.max(0, fullW - doneW);
-      const shortName = String(r.label || '—').length > 22 ? String(r.label).slice(0, 21) + '…' : String(r.label || '—');
-      const tip = `${r.label}: Done ${fmtInt(done)} (${fmtPct(pct, total > 0)}) · Undone ${fmtInt(undone)} · Total ${fmtInt(total)}`;
+      const maxChars = o.maxLabelChars || 22;
+      const shortName = String(r.label || '—').length > maxChars ? String(r.label).slice(0, maxChars - 1) + '…' : String(r.label || '—');
+      const tip = `${r.label}: Done ${fmtInt(done)} (${fmtPct(pct, total > 0)}) · Undone ${fmtInt(undone)} · Total ${fmtInt(total)}${isOther ? ' (klik untuk lihat detail)' : ''}`;
+      const gAttr = isOther && !o.noClick ? ' style="cursor:pointer" onclick="openReportOtherTrainersModal(\'all\')"' : '';
 
-      svg += `<g><title>${esc(tip)}</title>`;
-      svg += `<text x="${labelW - 10}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11.5" font-weight="500" fill="${CLR.ink}">${esc(shortName)}</text>`;
-      svg += `<rect x="${labelW}" y="${(y + 6.5).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="16" rx="3" fill="${CLR.track}"/>`;
+      if (isOther && i > 0) {
+        svg += `<line x1="8" x2="${W - 4}" y1="${(y - 0.5).toFixed(1)}" y2="${(y - 0.5).toFixed(1)}" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>`;
+      }
+      svg += `<g${gAttr}><title>${esc(tip)}</title>`;
+      svg += `<text x="${labelW - 8}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${o.fontSize || 11.5}" font-weight="${isOther ? '700' : '500'}" fill="${isOther ? '#475569' : CLR.ink}">${esc(shortName)}</text>`;
+      svg += `<rect x="${labelW}" y="${(y + barOff).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="${barH}" rx="3" fill="${CLR.track}"/>`;
       if (doneW > 0) {
         const dw = Math.max(3, doneW);
-        svg += `<rect x="${labelW}" y="${(y + 6.5).toFixed(1)}" width="${dw.toFixed(1)}" height="16" rx="3" fill="url(#${gid}D)"/>`;
+        svg += `<rect x="${labelW}" y="${(y + barOff).toFixed(1)}" width="${dw.toFixed(1)}" height="${barH}" rx="3" fill="url(#${gid}${isOther ? 'OD' : 'D'})"/>`;
       }
       if (undoneW > 0) {
         const uw = Math.max(3, undoneW);
-        svg += `<rect x="${(labelW + doneW).toFixed(1)}" y="${(y + 6.5).toFixed(1)}" width="${uw.toFixed(1)}" height="16" rx="2.5" fill="url(#${gid}U)"/>`;
+        svg += `<rect x="${(labelW + doneW).toFixed(1)}" y="${(y + barOff).toFixed(1)}" width="${uw.toFixed(1)}" height="${barH}" rx="2.5" fill="url(#${gid}${isOther ? 'OU' : 'U'})"/>`;
         if (doneW > 0) {
-          svg += `<line x1="${(labelW + doneW).toFixed(1)}" x2="${(labelW + doneW).toFixed(1)}" y1="${(y + 6.5).toFixed(1)}" y2="${(y + 22.5).toFixed(1)}" stroke="#FFFFFF" stroke-width="1.2"/>`;
+          svg += `<line x1="${(labelW + doneW).toFixed(1)}" x2="${(labelW + doneW).toFixed(1)}" y1="${(y + barOff).toFixed(1)}" y2="${(y + barOff + barH).toFixed(1)}" stroke="#FFFFFF" stroke-width="1.2"/>`;
         }
       }
-      svg += `<text x="${W - 4}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11" font-weight="600" fill="${CLR.ink}">${fmtInt(done)}/${fmtInt(total)} <tspan fill="${total > 0 ? pctColor(pct) : CLR.mute}">(${total > 0 ? pct.toFixed(1) + '%' : '—'})</tspan></text>`;
+      svg += `<text x="${W - 4}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${o.valFontSize || 11}" font-weight="600" fill="${isOther ? '#334155' : CLR.ink}">${fmtInt(done)}/${fmtInt(total)} <tspan fill="${isOther ? '#64748B' : (total > 0 ? pctColor(pct) : CLR.mute)}">(${total > 0 ? pct.toFixed(1) + '%' : '—'})</tspan></text>`;
       svg += '</g>';
     });
 
@@ -2452,62 +4456,84 @@
     return svg;
   }
 
-  function svgTrainerHoursBars(list) {
-    // Hanya Trainer L&D (isRoster === true berdasarkan Lnd_Trainer_List / fallback TH_TRAINER_ROSTER); kecualikan Non-L&D
-    const lndOnly = (list || []).filter(t => t && t.isRoster === true);
-    const top = lndOnly.slice(0, 10);
-    if (!top.length) {
-      return '<p class="py-8 text-center text-xs text-[#6B7280]">Belum ada jam mengajar Trainer L&amp;D (Lnd_Trainer_List) tercatat pada periode &amp; filter ini.</p>';
+  function svgTrainerHoursBars(list, otherAggregate, opts) {
+    const o = opts || {};
+    // Batang individual hanya Trainer L&D (isRoster === true), kecuali jika trainer tertentu dipilih spesifik (o.allowNonRoster)
+    const lndOnly = o.allowNonRoster ? (list || []).filter(Boolean) : (list || []).filter(t => t && t.isRoster === true);
+    const top = lndOnly.slice(0, o.limit || 10);
+    const rows = otherAggregate && otherAggregate.count > 0 ? top.concat([otherAggregate]) : top;
+    if (!rows.length) {
+      return '<p class="py-6 text-center text-xs text-[#6B7280]">Belum ada jam mengajar trainer tercatat pada periode &amp; filter ini.</p>';
     }
-    const maxHrs = Math.max(...top.map(t => t.jamMengajar), 1);
-    const rowH = 30, padTop = 8, padBot = 8, labelW = 154, valW = 148, W = 580;
+    const maxHrs = Math.max(...rows.map(t => Number(t.jamMengajar || 0)), 1);
+    const rowH = o.rowH || 30, padTop = o.padTop != null ? o.padTop : 6, padBot = o.padBot != null ? o.padBot : 6, labelW = o.labelW || 158, valW = o.valW || 148, W = o.width || 580;
+    const barH = Math.min(16, Math.max(11, rowH - 10));
+    const barOff = (rowH - barH) / 2;
     const barMaxW = W - labelW - valW - 14;
-    const H = padTop + top.length * rowH + padBot;
+    const H = padTop + rows.length * rowH + padBot;
+    const pfx = o.idPrefix || 'rpt';
 
-    let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Top 10 Trainer L&amp;D Jam Mengajar" xmlns="http://www.w3.org/2000/svg">
+    let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Top 10 Trainer L&amp;D dan Agregat Lainnya — Jam Mengajar" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="rptGradGoldH" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#D6A43C"/><stop offset="100%" stop-color="#B8862D"/></linearGradient>
+        <linearGradient id="${pfx}GradGoldH" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#D6A43C"/><stop offset="100%" stop-color="#B8862D"/></linearGradient>
+        <linearGradient id="${pfx}GradSlateH" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#94A3B8"/><stop offset="100%" stop-color="#64748B"/></linearGradient>
       </defs>`;
     [0.25, 0.5, 0.75, 1].forEach(frac => {
       const gx = (labelW + barMaxW * frac).toFixed(1);
       svg += `<line x1="${gx}" x2="${gx}" y1="${padTop}" y2="${H - padBot}" stroke="#F0EDE6" stroke-width="1"/>`;
     });
 
-    top.forEach((t, i) => {
+    rows.forEach((t, i) => {
       const y = padTop + i * rowH;
+      const isOther = Boolean(t.isOtherAggregate);
       const bw = t.jamMengajar > 0 ? Math.max(4, (t.jamMengajar / maxHrs) * barMaxW) : 0;
-      const shortName = t.name.length > 22 ? t.name.slice(0, 21) + '…' : t.name;
-      const tip = `${t.name} (${t.group}): ${fmtHrs(t.jamMengajar)} jam mengajar · ${fmtHrs(t.jamPeserta)} jam peserta · ${fmtInt(t.sesi)} sesi · Peserta Done ${fmtInt(t.done)} / Total ${fmtInt(t.total)} (${t.pctDone.toFixed(1)}%)`;
+      const dispLabel = isOther ? (t.shortName || `Lainnya (${fmtInt(t.count)} trainer)`) : t.name;
+      const shortName = dispLabel.length > 22 ? dispLabel.slice(0, 21) + '…' : dispLabel;
+      const tip = isOther
+        ? `Trainer Lainnya (${fmtInt(t.count)} trainer non-L&D): ${fmtHrs(t.jamMengajar)} jam mengajar · ${fmtHrs(t.jamPeserta)} jam peserta · ${fmtInt(t.sesi)} sesi · Klik untuk melihat daftar lengkap`
+        : `${t.name} (${t.group}): ${fmtHrs(t.jamMengajar)} jam mengajar · ${fmtHrs(t.jamPeserta)} jam peserta · ${fmtInt(t.sesi)} sesi · Peserta Done ${fmtInt(t.done)} / Total ${fmtInt(t.total)} (${t.pctDone.toFixed(1)}%)`;
+      const gAttr = isOther && !o.noClick ? ' style="cursor:pointer" onclick="openReportOtherTrainersModal(\'hours\')"' : '';
 
-      svg += `<g><title>${esc(tip)}</title>`;
-      svg += `<text x="${labelW - 10}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11.5" font-weight="500" fill="${CLR.ink}">${esc(shortName)}</text>`;
-      svg += `<rect x="${labelW}" y="${(y + 7).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="16" rx="3" fill="${CLR.track}"/>`;
-      if (bw > 0) {
-        svg += `<rect x="${labelW}" y="${(y + 7).toFixed(1)}" width="${bw.toFixed(1)}" height="16" rx="3" fill="url(#rptGradGoldH)"/>`;
+      if (isOther && i > 0) {
+        svg += `<line x1="8" x2="${W - 4}" y1="${(y - 0.5).toFixed(1)}" y2="${(y - 0.5).toFixed(1)}" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>`;
       }
-      svg += `<text x="${W - 4}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11" font-weight="600" fill="${CLR.ink}">${fmtHrs(t.jamMengajar)}j <tspan font-weight="400" fill="${CLR.mute}">(${fmtHrs(t.jamPeserta)}jp · ${t.sesi}s)</tspan></text>`;
+      svg += `<g${gAttr}><title>${esc(tip)}</title>`;
+      svg += `<text x="${labelW - 8}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${o.fontSize || 11.5}" font-weight="${isOther ? '700' : '500'}" fill="${isOther ? '#475569' : CLR.ink}">${esc(shortName)}</text>`;
+      svg += `<rect x="${labelW}" y="${(y + barOff).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="${barH}" rx="3" fill="${CLR.track}"/>`;
+      if (bw > 0) {
+        svg += `<rect x="${labelW}" y="${(y + barOff).toFixed(1)}" width="${bw.toFixed(1)}" height="${barH}" rx="3" fill="${isOther ? `url(#${pfx}GradSlateH)` : `url(#${pfx}GradGoldH)`}"/>`;
+      }
+      svg += `<text x="${W - 4}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${o.valFontSize || 11}" font-weight="600" fill="${isOther ? '#334155' : CLR.ink}">${fmtHrs(t.jamMengajar)}j <tspan font-weight="400" fill="${isOther ? '#64748B' : CLR.mute}">(${fmtHrs(t.jamPeserta)}jp · ${t.sesi}s)</tspan></text>`;
       svg += '</g>';
     });
     svg += '</svg>';
     return svg;
   }
 
-  function svgTrainerRatingBars(list, overallAvg) {
-    const valid = (list || []).filter(t => t && t.isRoster === true && t.evalCount > 0 && t.avgRating != null && Number.isFinite(t.avgRating));
-    const shown = valid.slice(0, 25);
+  function svgTrainerRatingBars(list, overallAvg, otherRatingAggregate, opts) {
+    const o = opts || {};
+    const valid = (list || []).filter(t => t && (o.allowNonRoster || t.isRoster === true) && t.evalCount > 0 && t.avgRating != null && Number.isFinite(t.avgRating));
+    const shownLnd = valid.slice(0, o.limit || 25);
+    const hasOther = Boolean(otherRatingAggregate && otherRatingAggregate.evalCount > 0 && otherRatingAggregate.avgRating != null && Number.isFinite(otherRatingAggregate.avgRating));
+    const shown = hasOther ? shownLnd.concat([otherRatingAggregate]) : shownLnd;
     if (!shown.length) {
-      return '<p class="py-8 text-center text-xs text-[#6B7280]">Belum ada data evaluasi untuk Trainer L&amp;D (Lnd_Trainer_List) pada periode &amp; filter ini (sesi berstatus &ldquo;Belum ada eval&rdquo; dikecualikan).</p>';
+      return '<p class="py-6 text-center text-xs text-[#6B7280]">Belum ada data evaluasi trainer pada periode &amp; filter ini (sesi berstatus &ldquo;Belum ada eval&rdquo; dikecualikan).</p>';
     }
-    const rowH = 30, padTop = 24, padBot = 10, labelW = 198, valW = 148, W = 920;
+    const rowH = o.rowH || 30, padTop = o.padTop != null ? o.padTop : 22, padBot = o.padBot != null ? o.padBot : 8;
+    const labelW = o.labelW || 198, valW = o.valW || 148, W = o.width || 920;
+    const barH = Math.min(16, Math.max(11, rowH - 10));
+    const barOff = (rowH - barH) / 2;
     const barMaxW = W - labelW - valW - 16;
     const H = padTop + shown.length * rowH + padBot;
     const xAt = score => labelW + (Math.max(0, Math.min(5, score)) / 5) * barMaxW;
+    const pfx = o.idPrefix || 'rpt';
 
     let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Rata-rata Rating Evaluasi per Trainer" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="rptRateHi" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#22A06B"/><stop offset="100%" stop-color="#15803D"/></linearGradient>
-        <linearGradient id="rptRateMid" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#D6A43C"/><stop offset="100%" stop-color="#B8862D"/></linearGradient>
-        <linearGradient id="rptRateLo" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#E05A5A"/><stop offset="100%" stop-color="#C83232"/></linearGradient>
+        <linearGradient id="${pfx}RateHi" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#22A06B"/><stop offset="100%" stop-color="#15803D"/></linearGradient>
+        <linearGradient id="${pfx}RateMid" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#D6A43C"/><stop offset="100%" stop-color="#B8862D"/></linearGradient>
+        <linearGradient id="${pfx}RateLo" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#E05A5A"/><stop offset="100%" stop-color="#C83232"/></linearGradient>
+        <linearGradient id="${pfx}RateOther" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#94A3B8"/><stop offset="100%" stop-color="#64748B"/></linearGradient>
       </defs>`;
 
     [0, 1, 2, 3, 4, 4.5, 5].forEach(tick => {
@@ -2520,25 +4546,80 @@
 
     shown.forEach((t, i) => {
       const y = padTop + i * rowH;
+      const isOther = Boolean(t.isOtherAggregate);
       const score = Math.max(0, Math.min(5, Number(t.avgRating)));
       const bw = Math.max(4, (score / 5) * barMaxW);
-      const fill = score >= 4.5 ? 'url(#rptRateHi)' : score >= 4.0 ? 'url(#rptRateMid)' : 'url(#rptRateLo)';
-      const valClr = ratingTierColor(score);
-      const shortName = t.name.length > 28 ? t.name.slice(0, 27) + '…' : t.name;
-      const tip = `${t.name} (${t.group}): Weighted Avg ★ ${score.toFixed(2)} / 5.00 · ${fmtInt(t.evalCount)} responden · ${fmtInt(t.evalSessions)} sesi terevaluasi · ${ratingTierLabel(score)}`;
+      const fill = isOther ? `url(#${pfx}RateOther)` : (score >= 4.5 ? `url(#${pfx}RateHi)` : score >= 4.0 ? `url(#${pfx}RateMid)` : `url(#${pfx}RateLo)`);
+      const valClr = isOther ? '#475569' : ratingTierColor(score);
+      const dispLabel = isOther ? (t.shortName || `Lainnya (${fmtInt(t.trainerCount)} trainer)`) : t.name;
+      const maxCh = o.maxLabelChars || 28;
+      const shortName = dispLabel.length > maxCh ? dispLabel.slice(0, maxCh - 1) + '…' : dispLabel;
+      const tip = isOther
+        ? `Trainer Lainnya (${fmtInt(t.trainerCount)} trainer non-L&D terevaluasi): Weighted Avg ★ ${score.toFixed(2)} / 5.00 · ${fmtInt(t.evalCount)} responden · Klik untuk lihat detail`
+        : `${t.name} (${t.group}): Weighted Avg ★ ${score.toFixed(2)} / 5.00 · ${fmtInt(t.evalCount)} responden · ${fmtInt(t.evalSessions)} sesi terevaluasi · ${ratingTierLabel(score)}`;
+      const gAttr = isOther && !o.noClick ? ' style="cursor:pointer" onclick="openReportOtherTrainersModal(\'rating\')"' : '';
 
-      svg += `<g><title>${esc(tip)}</title>`;
-      svg += `<text x="${labelW - 10}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11.5" font-weight="500" fill="${CLR.ink}">${esc(shortName)}</text>`;
-      svg += `<rect x="${labelW}" y="${(y + 7).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="16" rx="3" fill="${CLR.track}"/>`;
-      svg += `<rect x="${labelW}" y="${(y + 7).toFixed(1)}" width="${bw.toFixed(1)}" height="16" rx="3" fill="${fill}"/>`;
-      svg += `<text x="${W - 4}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="11.5" font-weight="700" fill="${valClr}">★ ${score.toFixed(2)} <tspan font-weight="500" font-size="10.5" fill="${CLR.mute}">(${fmtInt(t.evalCount)} resp)</tspan></text>`;
+      if (isOther && i > 0) {
+        svg += `<line x1="8" x2="${W - 4}" y1="${(y - 0.5).toFixed(1)}" y2="${(y - 0.5).toFixed(1)}" stroke="#CBD5E1" stroke-width="1" stroke-dasharray="3 3"/>`;
+      }
+      svg += `<g${gAttr}><title>${esc(tip)}</title>`;
+      svg += `<text x="${labelW - 8}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${o.fontSize || 11.5}" font-weight="${isOther ? '700' : '500'}" fill="${isOther ? '#475569' : CLR.ink}">${esc(shortName)}</text>`;
+      svg += `<rect x="${labelW}" y="${(y + barOff).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="${barH}" rx="3" fill="${CLR.track}"/>`;
+      svg += `<rect x="${labelW}" y="${(y + barOff).toFixed(1)}" width="${bw.toFixed(1)}" height="${barH}" rx="3" fill="${fill}"/>`;
+      svg += `<text x="${W - 4}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${o.valFontSize || 11}" font-weight="700" fill="${valClr}">★ ${score.toFixed(2)} <tspan font-weight="500" font-size="10" fill="${CLR.mute}">(${fmtInt(t.evalCount)} resp)</tspan></text>`;
       svg += '</g>';
     });
     svg += '</svg>';
-    if (valid.length > shown.length) {
-      svg += `<p class="text-[11px] text-[#6B7280] pt-1">Menampilkan ${fmtInt(shown.length)} dari ${fmtInt(valid.length)} trainer dengan rating tertinggi. Daftar lengkap tersedia di ekspor Excel.</p>`;
+    if (valid.length > shownLnd.length) {
+      svg += `<p class="text-[10.5px] text-[#6B7280] pt-1">Menampilkan ${fmtInt(shownLnd.length)} dari ${fmtInt(valid.length)} Trainer L&amp;D dengan rating tertinggi${hasOther ? ' + ringkasan Lainnya' : ''}. Daftar lengkap tersedia di ekspor Excel.</p>`;
     }
     return svg;
+  }
+
+  function buildReportInsights(model) {
+    const c = model.compliance, o = model.operator, tr = model.trainer;
+    const vt = tr.allTotals || tr.viewTotals;
+    const depts = (c.deptRows || []).filter(d => d.target > 0);
+    const bestDept = depts.slice().sort((a, b) => b.pct - a.pct || b.done - a.done)[0];
+    const focusDept = depts.slice().sort((a, b) => a.pct - b.pct || b.undone - a.undone)[0];
+    const topTrainer = (tr.lndHoursList || [])[0] || (tr.listedTrainers || [])[0];
+    const ul = o.unitListCombo || { hasData: false };
+    const pp = o.prePostAnalytics || { hasData: false };
+    const ext = c.externalSafetyMonthly || { year: new Date().getFullYear(), totals: { total: 0, done: 0, pct: 0, companyCount: 0 } };
+
+    return [
+      {
+        accent: c.pct >= 85 ? CLR.done : (c.pct >= 65 ? CLR.gold : CLR.undone),
+        kicker: 'Kepatuhan & Fokus Dept',
+        val: `${fmtPct(c.pct, c.target > 0)} tercapai (${fmtInt(c.done)}/${fmtInt(c.target)})${model.mode !== 'all' ? ` · +${fmtInt(c.addedInPeriod)} periode ini` : ''}`,
+        sub: bestDept && focusDept
+          ? `Tertinggi: ${bestDept.name} (${bestDept.pct.toFixed(1)}%) · Prioritas: ${focusDept.name} (${focusDept.pct.toFixed(1)}%, ${fmtInt(focusDept.undone)} undone)`
+          : `${fmtInt(c.mp)} manpower internal · Target acuan 85%`
+      },
+      {
+        accent: o.refAll.pct >= 85 ? CLR.done : CLR.primary,
+        kicker: 'Kesiapan Operator & HE',
+        val: `Refresh ${fmtPct(o.refAll.pct, o.refAll.total > 0)} (Mining ${o.refMining.pct.toFixed(1)}% · Proc ${o.refProcessing.pct.toFixed(1)}%)`,
+        sub: [
+          `KIMPER ${fmtPct(o.asHe.pct, o.asHe.total > 0)} (${fmtInt(o.asHe.done)}/${fmtInt(o.asHe.total)})`,
+          ul.hasData ? `Armada ${fmtInt(ul.totalUnits)} unit (${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'} op/unit)` : null,
+          pp.hasData && pp.avgPost != null ? `Post-Test ${pp.avgPost.toFixed(1)}` : null
+        ].filter(Boolean).join(' · ')
+      },
+      {
+        accent: CLR.gold,
+        kicker: 'Performa & Kualitas Trainer',
+        val: `${fmtInt(vt.activeCount)} trainer · ${fmtHrs(vt.jamMengajar)} jam ajar · ${fmtHrs(vt.jamPeserta)} man-hours`,
+        sub: (topTrainer ? `Top Jam: ${topTrainer.name} (${fmtHrs(topTrainer.jamMengajar)}j)` : `${fmtInt(vt.sesi)} sesi tercatat`)
+          + (tr.ratingOverallAvg != null ? ` · Rating ★ ${tr.ratingOverallAvg.toFixed(2)} (${fmtInt(tr.ratingRespTotal)} resp)` : '')
+      },
+      {
+        accent: CLR.slate,
+        kicker: 'Realisasi & Kontraktor',
+        val: `${fmtInt(c.realTotal)} peserta realisasi (${fmtInt(c.topicRows.length)} topik · ${fmtHrs(c.realManHours)} jam)`,
+        sub: `Kontraktor Eksternal (${ext.year}): ${fmtInt(ext.totals.done)}/${fmtInt(ext.totals.total)} Done (${fmtPct(ext.totals.pct, ext.totals.total > 0)}) · ${fmtInt(ext.totals.companyCount)} mitra`
+      }
+    ];
   }
 
   // =========================================================================
@@ -2549,34 +4630,34 @@
     const pct = calcPct(opts.done, opts.total);
     const doneW = hasT ? Math.min(100, Math.max(0, pct)).toFixed(1) : '0';
     const undoneW = hasT ? Math.max(0, 100 - Number(doneW)).toFixed(1) : '0';
-    const pillCls = !hasT ? 'text-xs font-medium text-[#9CA3AF]'
+    const pillCls = !hasT ? 'text-[11px] font-medium text-[#9CA3AF]'
       : pct >= 85 ? 'rpt-pill-done' : pct >= 65 ? 'rpt-pill-warn' : 'rpt-pill-undone';
 
-    return `<div class="rpt-kpi-card">
+    return `<div class="rpt-kpi-card" style="border-top:2.5px solid ${opts.accent || CLR.gold}">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-medium text-[#57534E]">${esc(opts.label)}</span>
+        <span class="text-[11.5px] font-medium text-[#57534E]">${esc(opts.label)}</span>
         <span class="${pillCls} tabular-nums">${fmtPct(pct, hasT)}</span>
       </div>
       <div class="flex items-baseline justify-between gap-2">
-        <span class="text-[22px] font-bold text-[#1F2937] tabular-nums leading-tight">${esc(opts.headline)}</span>
-        <span class="text-[11px] text-[#6B7280] tabular-nums">${esc(opts.subRight || '')}</span>
+        <span class="text-[20px] font-bold text-[#1F2937] tabular-nums leading-tight">${esc(opts.headline)}</span>
+        <span class="text-[10.5px] text-[#6B7280] tabular-nums">${esc(opts.subRight || '')}</span>
       </div>
       <div class="w-full h-1.5 rounded bg-[#EFECE6] overflow-hidden flex">
         ${hasT ? `<div class="h-full" style="width:${doneW}%;background:${CLR.done}"></div><div class="h-full" style="width:${undoneW}%;background:#E5A5A5"></div>` : ''}
       </div>
-      <div class="flex items-center justify-between gap-2 text-[11.5px] tabular-nums">
+      <div class="flex items-center justify-between gap-2 text-[11px] tabular-nums">
         <span class="text-[#15803D] font-medium">Done: <b>${fmtInt(opts.done)}</b></span>
         <span class="text-[#C83232] font-medium">Undone: <b>${fmtInt(opts.undone)}</b></span>
       </div>
-      ${opts.foot ? `<div class="text-[11px] text-[#6B7280] pt-1.5 border-t border-[#EFECE6] truncate" title="${esc(opts.foot)}">${esc(opts.foot)}</div>` : ''}
+      ${opts.foot ? `<div class="text-[10.5px] text-[#6B7280] pt-1 border-t border-[#EFECE6] truncate" title="${esc(opts.foot)}">${esc(opts.foot)}</div>` : ''}
     </div>`;
   }
 
   function miniTile(label, value, sub, toneClass) {
     return `<div class="rpt-metric-cell">
-      <span class="text-[11px] font-medium text-[#6B7280]">${esc(label)}</span>
-      <span class="text-base font-bold tabular-nums leading-snug ${toneClass || 'text-[#1F2937]'}">${esc(value)}</span>
-      ${sub ? `<span class="text-[11px] text-[#6B7280] tabular-nums">${esc(sub)}</span>` : ''}
+      <span class="text-[10.5px] font-medium text-[#6B7280]">${esc(label)}</span>
+      <span class="text-[15px] font-bold tabular-nums leading-snug ${toneClass || 'text-[#1F2937]'}">${esc(value)}</span>
+      ${sub ? `<span class="text-[10.5px] text-[#6B7280] tabular-nums">${esc(sub)}</span>` : ''}
     </div>`;
   }
 
@@ -2619,15 +4700,20 @@
 
     const pSelect = document.getElementById('rpt-period-select');
     if (pSelect) {
+      const activeYr = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+        ? String(window.GLOBAL_YEAR_FILTER)
+        : '';
       if (model.mode === 'all') {
         pSelect.disabled = true;
-        pSelect.innerHTML = '<option value="">Semua Periode (YTD)</option>';
+        pSelect.innerHTML = `<option value="">${activeYr ? 'Tahun ' + esc(activeYr) + ' (YTD)' : 'Semua Periode (YTD)'}</option>`;
       } else {
         pSelect.disabled = !model.periods.length;
         pSelect.innerHTML = model.periods.map(p => {
-          const lbl = model.mode === 'week' ? fmtWeekLabel(p) : fmtMonthLabel(p);
+          const lbl = model.mode === 'week'
+            ? fmtWeekLabel(p)
+            : (model.mode === 'month' ? fmtMonthLabel(p) : ('Tahun ' + p));
           return `<option value="${esc(p)}"${p === model.period ? ' selected' : ''}>${esc(lbl)}</option>`;
-        }).join('') || '<option value="">Belum ada data bertanggal</option>';
+        }).join('') || `<option value="">${activeYr ? 'Belum ada data di tahun ' + esc(activeYr) : 'Belum ada data bertanggal'}</option>`;
       }
     }
 
@@ -2654,6 +4740,32 @@
       trGrpSel.value = RPT_STATE.trainerGroup === 'he' ? 'cat:heavy equipment' : RPT_STATE.trainerGroup;
     }
 
+    const trPersonSel = document.getElementById('rpt-tr-person-filter');
+    if (trPersonSel && model.trainer) {
+      const pOpts = model.trainer.personOptions || [];
+      trPersonSel.innerHTML = [
+        `<option value="all">Semua Trainer (${fmtInt(pOpts.length)})</option>`,
+        ...pOpts.map(p => {
+          const heTag = p.heTypesPreview ? ` · ${p.heTypesPreview}` : '';
+          const suffix = p.isRoster ? '' : ' [Non-L&D]';
+          return `<option value="${esc(p.key)}"${model.trainer.personFilter === p.key ? ' selected' : ''}>${esc(p.name)}${suffix} (${fmtInt(p.total)} pes${heTag})</option>`;
+        })
+      ].join('');
+      trPersonSel.value = model.trainer.personFilter || 'all';
+    }
+
+    const trHeTypeSel = document.getElementById('rpt-tr-he-type-filter');
+    if (trHeTypeSel && model.trainer) {
+      const htOpts = model.trainer.heTypeOptions || [];
+      const htTot = model.trainer.heTypeTotalRows || 0;
+      trHeTypeSel.innerHTML = [
+        `<option value="all">Semua Sumber &amp; Jenis</option>`,
+        ...(htTot > 0 ? [`<option value="he_only"${model.trainer.heTypeFilter === 'he_only' ? ' selected' : ''}>heRecord: Semua Jenis (${fmtInt(htTot)})</option>`] : []),
+        ...htOpts.map(h => `<option value="${esc(h.value)}"${model.trainer.heTypeFilter === h.value ? ' selected' : ''}>heRecord: ${esc(h.label)} (${fmtInt(h.total)})</option>`)
+      ].join('');
+      trHeTypeSel.value = model.trainer.heTypeFilter || 'all';
+    }
+
     // --- Kop & Meta ---
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     setTxt('rpt-doc-kicker', model.bounds.kicker);
@@ -2662,9 +4774,69 @@
     const genStr = model.generatedAt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
       + ', ' + model.generatedAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA';
     setTxt('rpt-generated-at', 'Diperbarui: ' + genStr);
-    setTxt('rpt-status-pill', `${model.mode === 'week' ? 'Mingguan' : model.mode === 'month' ? 'Bulanan' : 'YTD'} · ${model.bounds.label}`);
+    setTxt('rpt-status-pill', `${model.mode === 'week' ? 'Mingguan' : model.mode === 'month' ? 'Bulanan' : model.mode === 'year' ? 'Tahunan' : 'YTD'} · ${model.bounds.label}`);
 
-    // --- Ringkasan Eksekutif (6 KPI) ---
+    // --- Executive Summary & KPI Scorecard Card (Laporan — sinkron dengan semua filter laporan) ---
+    if (model.scorecard) {
+      const sc = model.scorecard;
+      setTxt('esc-rpt-period-text', sc.reportingPeriod);
+      setTxt('esc-rpt-snapshot-heading', sc.snapshotHeading);
+      const rptScGrid = document.getElementById('esc-rpt-grid');
+      if (rptScGrid) rptScGrid.innerHTML = renderExecutiveScorecardTilesHtml(sc, { isReport: true });
+
+      const rptMonthlyEl = document.getElementById('esc-rpt-monthly');
+      if (rptMonthlyEl) {
+        const mHtml = renderExecutiveScorecardMonthlyHtml(sc, { isReport: true });
+        rptMonthlyEl.innerHTML = mHtml;
+        rptMonthlyEl.classList.toggle('hidden', !mHtml);
+      }
+
+      const rptTagsEl = document.getElementById('esc-rpt-filter-tags');
+      if (rptTagsEl) {
+        const tagBadges = (sc.activeFilterTags || []).map(tag => `<span class="esc-tile-badge">${esc(tag)}</span>`);
+        const focusChip = renderEscFocusChipHtml();
+        if (focusChip) tagBadges.push(focusChip);
+        rptTagsEl.innerHTML = tagBadges.join('');
+        rptTagsEl.classList.toggle('hidden', !tagBadges.length);
+      }
+      syncEscInteractiveDom(rptScGrid);
+
+      const rptPeriodSel = document.getElementById('esc-rpt-period-select');
+      if (rptPeriodSel && pSelect) {
+        rptPeriodSel.innerHTML = pSelect.innerHTML;
+        rptPeriodSel.value = pSelect.value;
+        rptPeriodSel.disabled = pSelect.disabled;
+      }
+      const rptPrevBtn = document.getElementById('esc-rpt-prev-btn');
+      const rptNextBtn = document.getElementById('esc-rpt-next-btn');
+      if (rptPrevBtn) rptPrevBtn.disabled = model.mode === 'all' || idx === -1 || idx >= model.periods.length - 1;
+      if (rptNextBtn) rptNextBtn.disabled = model.mode === 'all' || idx <= 0;
+
+      const rptBdEl = document.getElementById('esc-rpt-breakdown');
+      const rptBdBtn = document.getElementById('esc-rpt-breakdown-btn');
+      if (rptBdEl) {
+        rptBdEl.classList.toggle('hidden', !RPT_STATE.showScorecardBreakdown);
+        if (RPT_STATE.showScorecardBreakdown) rptBdEl.innerHTML = renderExecutiveScorecardBreakdownHtml(sc);
+      }
+      if (rptBdBtn) rptBdBtn.setAttribute('aria-expanded', String(RPT_STATE.showScorecardBreakdown));
+    }
+
+    const scopeTagsEl = document.getElementById('rpt-scope-tags');
+    if (scopeTagsEl) {
+      const trLbl = model.trainer.activePersonName
+        ? model.trainer.activePersonName
+        : (model.trainer.groupFilter === 'all' ? 'Semua Trainer'
+          : model.trainer.groupFilter === 'roster' ? 'Trainer L&D'
+          : model.trainer.groupFilter === 'other' ? 'Non-L&D'
+          : (model.trainer.activeCategoryLabel || 'Trainer L&D'));
+      scopeTagsEl.innerHTML = [
+        `<span class="rpt-scope-tag">Kepatuhan: ${esc(model.compliance.scope === 'safety' ? 'Safety 18' : 'All Internal')}</span>`,
+        `<span class="rpt-scope-tag">HE: ${esc(model.operator.heModeLabel)}</span>`,
+        `<span class="rpt-scope-tag">Trainer: ${esc(trLbl)}${model.trainer.activeHeTypeLabel ? ' · ' + esc(model.trainer.activeHeTypeLabel) : ''}</span>`
+      ].join('');
+    }
+
+    // --- Ringkasan Eksekutif (6 KPI + 4 Sorotan Utama) ---
     const execEl = document.getElementById('rpt-exec-kpis');
     if (execEl) {
       const c = model.compliance, o = model.operator, t = model.trainer.allTotals, cp = model.combinedParticipants;
@@ -2679,20 +4851,13 @@
             ? `${fmtInt(c.mp)} manpower internal · ${fmtInt(c.target)} target`
             : `+${fmtInt(c.addedInPeriod)} selesai (${c.deltaPct >= 0 ? '+' : ''}${c.deltaPct.toFixed(1)}%) · ${fmtInt(c.target)} target`
         }),
-        c.hasSchedule ? kpiDoneUndoneCard({
-          label: 'Realisasi vs Jadwal Periode',
-          headline: `${fmtInt(c.schedDone)}/${fmtInt(c.schedTotal)} Jadwal`,
-          subRight: `${fmtInt(c.realTotal)} peserta`,
-          done: c.schedDone, undone: c.schedUndone, total: c.schedTotal,
-          accent: CLR.done,
-          foot: `${fmtInt(c.realDone)} peserta selesai · ${fmtInt(c.topicRows.length)} topik · ${fmtHrs(c.realManHours)} jam`
-        }) : kpiDoneUndoneCard({
+        kpiDoneUndoneCard({
           label: 'Realisasi Pelatihan Periode',
           headline: `${fmtInt(c.realTotal)} Peserta`,
           subRight: `${fmtInt(c.realSessions)} sesi`,
           done: c.realDone, undone: c.realUndone, total: c.realTotal,
           accent: CLR.done,
-          foot: `${fmtInt(c.topicRows.length)} topik · ${fmtHrs(c.realManHours)} jam · Belum ada jadwal Schedule`
+          foot: `${fmtInt(c.topicRows.length)} topik · ${fmtHrs(c.realManHours)} jam peserta`
         }),
         kpiDoneUndoneCard({
           label: 'Refresh Operator & Armada',
@@ -2710,20 +4875,20 @@
           accent: CLR.slate,
           foot: `Training HE: ${fmtInt(o.trHe.total)} peserta (${fmtHrs(o.trHe.hours)} jam) · Kumulatif: ${fmtInt(o.asHeCum.total)}`
         }),
-        `<div class="rpt-kpi-card">
+        `<div class="rpt-kpi-card" style="border-top:2.5px solid ${CLR.gold}">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-medium text-[#57534E]">Aktivitas Trainer &amp; Jam</span>
-            <span class="px-2 py-0.5 rounded bg-[#F7F3EA] border border-[#E4D6B8] text-[#2B190B] text-[11px] font-semibold tabular-nums">${fmtInt(t.activeCount)} Trainer</span>
+            <span class="text-[11.5px] font-medium text-[#57534E]">Aktivitas Trainer &amp; Jam</span>
+            <span class="px-1.5 py-0.5 rounded bg-[#F7F3EA] border border-[#E4D6B8] text-[#2B190B] text-[10.5px] font-semibold tabular-nums">${fmtInt(t.activeCount)} Trainer</span>
           </div>
           <div class="flex items-baseline justify-between gap-2">
-            <span class="text-[22px] font-bold text-[#1F2937] tabular-nums leading-tight">${fmtHrs(t.jamMengajar)} <span class="text-xs font-normal text-[#6B7280]">jam ajar</span></span>
-            <span class="text-[11px] text-[#6B7280] tabular-nums">${fmtInt(t.sesi)} sesi</span>
+            <span class="text-[20px] font-bold text-[#1F2937] tabular-nums leading-tight">${fmtHrs(t.jamMengajar)} <span class="text-[11px] font-normal text-[#6B7280]">jam ajar</span></span>
+            <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(t.sesi)} sesi</span>
           </div>
-          <div class="flex items-center justify-between gap-2 text-[11.5px] pt-1.5 border-t border-[#EFECE6] tabular-nums">
+          <div class="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-[#EFECE6] tabular-nums">
             <span class="text-[#6B7280]">Jam Peserta (Man-Hours)</span>
             <span class="font-semibold text-[#2B190B]">${fmtHrs(t.jamPeserta)} jam</span>
           </div>
-          <div class="flex items-center justify-between gap-2 text-[11px] text-[#6B7280] tabular-nums">
+          <div class="flex items-center justify-between gap-2 text-[10.5px] text-[#6B7280] tabular-nums">
             <span>Avg Score Evaluasi</span>
             <span class="font-semibold text-[#1F2937]">${t.avgRating != null ? '★ ' + t.avgRating.toFixed(2) + ' (' + fmtInt(t.evalCount) + ')' : '—'}</span>
           </div>
@@ -2739,12 +4904,23 @@
       ].join('');
     }
 
+    const insEl = document.getElementById('rpt-exec-insights');
+    if (insEl) {
+      insEl.innerHTML = buildReportInsights(model).map(it => `<div class="rpt-insight-card" style="--ins-accent:${it.accent}">
+        <span class="rpt-insight-kicker">${esc(it.kicker)}</span>
+        <span class="rpt-insight-val tabular-nums">${esc(it.val)}</span>
+        <span class="rpt-insight-sub tabular-nums">${esc(it.sub)}</span>
+      </div>`).join('');
+    }
+
     // --- Grafik Tren Periode ---
     const trendTitle = model.mode === 'week'
       ? 'Tren Harian Peserta Pelatihan (Senin – Minggu · Done vs Undone)'
       : model.mode === 'month'
         ? 'Tren Mingguan Peserta Pelatihan dalam Bulan (Pekan 1 – 5 · Done vs Undone)'
-        : 'Tren Bulanan Peserta Pelatihan (12 Bulan Terakhir · Done vs Undone)';
+        : model.mode === 'year'
+          ? `Tren Bulanan Peserta Pelatihan Tahun ${model.period} (Jan – Des · Done vs Undone)`
+          : 'Tren Bulanan Peserta Pelatihan (12 Bulan Terakhir · Done vs Undone)';
     setTxt('rpt-trend-title', trendTitle);
     setTxt('rpt-trend-sub', `Total periode: ${fmtInt(model.combinedParticipants.total)} peserta · Done ${fmtInt(model.combinedParticipants.done)} (${fmtPct(model.combinedParticipants.pct, model.combinedParticipants.total > 0)}) · Undone ${fmtInt(model.combinedParticipants.undone)}.`);
     const trendHost = document.getElementById('rpt-trend-chart');
@@ -2757,10 +4933,8 @@
     if (secComp) secComp.classList.toggle('hidden', !model.sections.compliance);
     if (model.sections.compliance) {
       const c = model.compliance;
-      setTxt('rpt-comp-subtitle', `${c.scopeLabel} (${c.asOfLabel}) · ${fmtInt(c.mp)} personel internal + realisasi vs jadwal periode ${model.bounds.label}.`);
-      setTxt('rpt-comp-badge', c.hasSchedule
-        ? `Kepatuhan ${fmtPct(c.pct, c.target > 0)} · Jadwal ${fmtPct(c.schedPct, true)}`
-        : `Kepatuhan ${fmtPct(c.pct, c.target > 0)} · Realisasi ${fmtPct(c.realPct, c.realTotal > 0)}`);
+      setTxt('rpt-comp-subtitle', `${c.scopeLabel} (${c.asOfLabel}) · ${fmtInt(c.mp)} personel internal + realisasi pelatihan periode ${model.bounds.label}.`);
+      setTxt('rpt-comp-badge', `Kepatuhan ${fmtPct(c.pct, c.target > 0)} · Realisasi ${fmtPct(c.realPct, c.realTotal > 0)}`);
 
       const compKpi = document.getElementById('rpt-comp-kpis');
       if (compKpi) {
@@ -2769,9 +4943,7 @@
           miniTile('Matriks Done', fmtInt(c.done), fmtPct(c.pct, c.target > 0) + ' tercapai', 'text-[#15803D]'),
           miniTile('Matriks Undone', fmtInt(c.undone), fmtPct(c.target > 0 ? 100 - c.pct : 0, c.target > 0) + ' belum selesai', 'text-[#C83232]'),
           miniTile('Tambahan Periode', '+' + fmtInt(c.addedInPeriod), model.mode === 'all' ? 'Total bertanggal' : `${c.deltaPct >= 0 ? '+' : ''}${c.deltaPct.toFixed(1)}% di periode`, 'text-[#8A5F0F]'),
-          c.hasSchedule
-            ? miniTile('Realisasi vs Jadwal', `${fmtInt(c.schedDone)} / ${fmtInt(c.schedUndone)}`, `${fmtPct(c.schedPct, true)} dari ${fmtInt(c.schedTotal)} jadwal`)
-            : miniTile('Realisasi Periode', `${fmtInt(c.realDone)} / ${fmtInt(c.realUndone)}`, `${fmtPct(c.realPct, c.realTotal > 0)} dari ${fmtInt(c.realTotal)} peserta`)
+          miniTile('Realisasi Periode', `${fmtInt(c.realDone)} / ${fmtInt(c.realUndone)}`, `${fmtPct(c.realPct, c.realTotal > 0)} dari ${fmtInt(c.realTotal)} peserta`)
         ].join('');
       }
 
@@ -2783,17 +4955,6 @@
             sub: c.asOfLabel,
             unit: 'target',
             total: c.target, done: c.done, undone: c.undone, color: CLR.done
-          },
-          c.hasSchedule ? {
-            title: 'Realisasi vs Jadwal Periode',
-            sub: 'Terlaksana vs Terjadwal (Schedule)',
-            unit: 'jadwal',
-            total: c.schedTotal, done: c.schedDone, undone: c.schedUndone, color: CLR.done
-          } : {
-            title: 'Realisasi vs Jadwal Periode',
-            sub: c.realTotal > 0 ? 'Tanpa data Schedule · berbasis peserta' : 'Belum ada jadwal di sheet Schedule',
-            unit: 'peserta',
-            total: c.realTotal, done: c.realDone, undone: c.realUndone, color: CLR.done
           }
         ]);
       }
@@ -2916,7 +5077,9 @@
         scopeBody.innerHTML = scopes.map(s => {
           const tagCls = s.groupTag === 'Mandatory'
             ? 'bg-[#ECFDF5] text-[#065F46] border-[#BBF7D0]'
-            : s.groupTag === 'HE'
+            : s.groupTag === 'Induksi'
+              ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+              : s.groupTag === 'HE'
               ? 'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]'
               : 'bg-[#F3F1EC] text-[#2B190B] border-[#DDD8CE]';
           return `<tr class="align-top">
@@ -2951,6 +5114,269 @@
           <td class="py-2 px-2.5 text-right tabular-nums">${fmtHrs(scopeGrand.hours)} j</td>
         </tr>`;
       }
+
+      // Detail terpisah: Safety Mandatory (terhubung 18 Modul JCS Internal) vs Induksi
+      const scopeDetailHost = document.getElementById('rpt-comp-scope-detail');
+      if (scopeDetailHost) {
+        const renderSafetyJcsCard = (s, note) => {
+          const mods = s.jcsModules || [];
+          const jSum = s.jcsSummary || { target: 0, done: 0, undone: 0, pct: 0, mp: 0, asOfLabel: '' };
+          const jDepts = s.jcsDepts || [];
+          const hasMappedJcs = mods.some(m => m.target > 0);
+          const totSesi = mods.reduce((a, m) => a + (m.sessions || 0), 0);
+          const totHours = mods.reduce((a, m) => a + (m.hours || 0), 0);
+          const totTarget = mods.reduce((a, m) => a + (m.target || 0), 0);
+          const totDone = mods.reduce((a, m) => a + (m.done || 0), 0);
+          const totUndone = mods.reduce((a, m) => a + (m.undone || 0), 0);
+          const maxDeptTarget = Math.max(1, ...jDepts.map(d => d.target || 0));
+
+          const modRows = mods.length ? mods.map((m, i) => {
+            const subParts = [];
+            if (m.topPendingDepts && m.topPendingDepts.length) {
+              subParts.push(`Belum ambil terbanyak: ${m.topPendingDepts.map(d => `${d.name} (${fmtInt(d.undone)})`).join(', ')}`);
+            }
+            if (m.realTotal > 0) {
+              subParts.push(`Realisasi periode: ${fmtInt(m.realTotal)} (Int ${fmtInt(m.realInt)} · Mitra ${fmtInt(m.realExt)})`);
+            }
+            return `<tr class="align-top">
+              <td class="py-1.5 px-2 text-center tabular-nums text-[#6B7280]">${i + 1}</td>
+              <td class="py-1.5 px-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${m.code && m.code !== '-' ? `<span class="px-1.5 py-0.5 rounded bg-[#F5EFE0] border border-[#DFC994] font-mono text-[10px] font-semibold text-[#8A5F0F] shrink-0">${esc(m.code)}</span>` : ''}
+                  <span class="font-semibold text-[#1F2937] leading-snug">${esc(m.title)}</span>
+                </div>
+                ${subParts.length ? `<div class="text-[10px] text-[#6B7280] mt-0.5 leading-snug">${esc(subParts.join(' · '))}</div>` : ''}
+              </td>
+              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(m.sessions || 0)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums whitespace-nowrap text-[#4B5563]">${fmtHrs(m.hours || 0)} j</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-semibold">${m.mapped ? fmtInt(m.target) : '—'}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${m.mapped ? fmtInt(m.done) : '—'}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-bold ${m.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${m.mapped ? fmtInt(m.undone) : '—'}</td>
+              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(m.pct, m.mapped && m.target > 0)}</td>
+            </tr>`;
+          }).join('') : '<tr><td colspan="8" class="py-4 text-center text-[#6B7280]">Menunggu data Matriks JCS Internal.</td></tr>';
+
+          const modFoot = mods.length && hasMappedJcs ? `<tfoot>
+            <tr>
+              <td class="py-2 px-2" colspan="2">Total 18 Modul Safety Mandatory (JCS Internal)</td>
+              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totSesi)}</td>
+              <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap">${fmtHrs(totHours)} j</td>
+              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totTarget)}</td>
+              <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(totDone)}</td>
+              <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(totUndone)}</td>
+              <td class="py-2 px-2 text-right whitespace-nowrap tabular-nums">${fmtPct(calcPct(totDone, totTarget), totTarget > 0)}</td>
+            </tr>
+          </tfoot>` : '';
+
+          const deptRows = jDepts.length ? jDepts.map(d => {
+            const barW = Math.max(4, ((d.target || 0) / maxDeptTarget) * 100);
+            return `<tr>
+              <td class="py-1.5 px-2 font-medium text-[#1F2937]">
+                <div class="flex items-center justify-between gap-2">
+                  <span>${esc(d.name)}</span>
+                  <div class="hidden sm:block w-24 h-1.5 rounded bg-[#EFECE6] overflow-hidden shrink-0"><div class="h-full rounded" style="width:${barW.toFixed(1)}%;background:${CLR.done}"></div></div>
+                </div>
+              </td>
+              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(d.mp || 0)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-medium">${fmtInt(d.target || 0)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(d.done || 0)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-bold ${d.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${fmtInt(d.undone || 0)}</td>
+              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(d.pct, d.target > 0)}</td>
+            </tr>`;
+          }).join('') : '<tr><td colspan="6" class="py-3 text-center text-[#6B7280]">Menunggu data Matriks JCS Internal per departemen.</td></tr>';
+
+          const deptFoot = jDepts.length ? `<tfoot>
+            <tr>
+              <td class="py-2 px-2">Total Keseluruhan</td>
+              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(jSum.mp || 0)}</td>
+              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(jSum.target || 0)}</td>
+              <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(jSum.done || 0)}</td>
+              <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(jSum.undone || 0)}</td>
+              <td class="py-2 px-2 text-right tabular-nums">${fmtPct(jSum.pct, jSum.target > 0)}</td>
+            </tr>
+          </tfoot>` : '';
+
+          const extraTopics = s.extraRealTopics || [];
+          const extraNote = extraTopics.length
+            ? `<p class="text-[10.5px] text-[#6B7280]">Catatan realisasi periode: terdapat ${fmtInt(extraTopics.length)} topik varian Safety di luar 18 kode JCS (${esc(extraTopics.slice(0, 4).map(x => `${x.label} (${fmtInt(x.count)})`).join(', '))}${extraTopics.length > 4 ? `, +${extraTopics.length - 4} lainnya` : ''}).</p>`
+            : '';
+
+          const hasIntExt = (s.internalCount || 0) + (s.externalCount || 0) > 0;
+          return `<div class="rpt-chart-box flex flex-col gap-2.5" style="border-top:2.5px solid ${CLR.done}">
+            <div class="rpt-chart-head">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h4 class="rpt-chart-title">Detail ${esc(s.title)}</h4>
+                  <span class="inline-flex px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-[#ECFDF5] text-[#065F46] border-[#BBF7D0]">Matriks JCS Internal</span>
+                </div>
+                <p class="text-[11px] text-[#6B7280] mt-0.5">${esc(note)}</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                ${pctPill(jSum.pct, jSum.target > 0)}
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center">
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Target Wajib (JCS Int)</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(jSum.target || 0)}</div></div>
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Done (JCS Int)</div><div class="text-[13px] font-bold text-[#15803D] tabular-nums">${fmtInt(jSum.done || 0)}</div></div>
+              <div class="rounded bg-[#FEF2F2] border border-[#FECACA] py-1.5 px-2"><div class="text-[10px] text-[#991B1B]">Undone (Belum Ambil)</div><div class="text-[13px] font-bold text-[#C83232] tabular-nums">${fmtInt(jSum.undone || 0)}</div></div>
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Realisasi Periode</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.total)} <span class="text-[10px] font-medium text-[#8A5F0F]">(${fmtHrs(s.hours)} j)</span></div></div>
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Realisasi Int / Mitra</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${hasIntExt ? `${fmtInt(s.internalCount || 0)} / ${fmtInt(s.externalCount || 0)}` : '—'}</div></div>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian 18 Modul Safety Mandatory (Matriks JCS Internal · ${esc(jSum.asOfLabel || '')})</span>
+                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(mods.length)} modul</span>
+              </div>
+              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+                <table class="w-full text-left text-xs">
+                  <thead class="uppercase"><tr>
+                    <th class="py-1.5 px-2 w-8 text-center">No</th>
+                    <th class="py-1.5 px-2">Modul Safety Mandatory (JCS)</th>
+                    <th class="py-1.5 px-2 text-right">Sesi</th>
+                    <th class="py-1.5 px-2 text-right">Jam</th>
+                    <th class="py-1.5 px-2 text-right">Target</th>
+                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
+                    <th class="py-1.5 px-2 text-right rpt-th-undone">Undone</th>
+                    <th class="py-1.5 px-2 text-right">% Done</th>
+                  </tr></thead>
+                  <tbody class="divide-y">${modRows}</tbody>
+                  ${modFoot}
+                </table>
+              </div>
+              ${extraNote ? `<div class="mt-1.5">${extraNote}</div>` : ''}
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian per Departemen (Matriks JCS Internal)</span>
+                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(jDepts.length)} departemen</span>
+              </div>
+              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+                <table class="w-full text-left text-xs">
+                  <thead class="uppercase"><tr>
+                    <th class="py-1.5 px-2">Departemen</th>
+                    <th class="py-1.5 px-2 text-right">MP</th>
+                    <th class="py-1.5 px-2 text-right">Target</th>
+                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
+                    <th class="py-1.5 px-2 text-right rpt-th-undone">Undone</th>
+                    <th class="py-1.5 px-2 text-right">% Done</th>
+                  </tr></thead>
+                  <tbody class="divide-y">${deptRows}</tbody>
+                  ${deptFoot}
+                </table>
+              </div>
+            </div>
+          </div>`;
+        };
+
+        const detailCard = (s, accent, tagCls, note) => {
+          const topics = s.topicDetail || [];
+          const depts = s.deptDetail || [];
+          const maxDeptTotal = Math.max(1, ...depts.map(d => d.total));
+          const topicRows = topics.length ? topics.map((tp, i) => {
+            const subParts = [];
+            if (tp.depts && tp.depts.length) {
+              subParts.push(`Dept: ${tp.depts.slice(0, 3).join(', ')}${tp.depts.length > 3 ? ` +${tp.depts.length - 3}` : ''}`);
+            }
+            if (tp.trainers && tp.trainers.length) {
+              subParts.push(`Trainer: ${tp.trainers.slice(0, 2).join(', ')}${tp.trainers.length > 2 ? ` +${tp.trainers.length - 2}` : ''}`);
+            }
+            return `<tr class="align-top">
+              <td class="py-1.5 px-2 text-center tabular-nums text-[#6B7280]">${i + 1}</td>
+              <td class="py-1.5 px-2">
+                <div class="font-semibold text-[#1F2937] leading-snug">${esc(tp.label)}</div>
+                ${subParts.length ? `<div class="text-[10px] text-[#6B7280] mt-0.5 leading-snug">${esc(subParts.join(' · '))}</div>` : ''}
+              </td>
+              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(tp.sessions || 0)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(tp.people || 0)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-semibold">${fmtInt(tp.total)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(tp.done)}</td>
+              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(tp.pct, tp.total > 0)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">${fmtHrs(tp.hours)} j</td>
+            </tr>`;
+          }).join('') : '<tr><td colspan="8" class="py-4 text-center text-[#6B7280]">Belum ada sesi tercatat pada periode ini.</td></tr>';
+
+          const deptRows = depts.length ? depts.map(d => {
+            const barW = Math.max(4, (d.total / maxDeptTotal) * 100);
+            return `<tr>
+              <td class="py-1.5 px-2 font-medium text-[#1F2937]">
+                <div class="flex items-center justify-between gap-2">
+                  <span>${esc(d.name)}</span>
+                  <div class="hidden sm:block w-24 h-1.5 rounded bg-[#EFECE6] overflow-hidden shrink-0"><div class="h-full rounded" style="width:${barW.toFixed(1)}%;background:${accent}"></div></div>
+                </div>
+              </td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-medium">${fmtInt(d.total)}</td>
+              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(d.done)}</td>
+              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(d.pct, d.total > 0)}</td>
+            </tr>`;
+          }).join('') : '<tr><td colspan="4" class="py-3 text-center text-[#6B7280]">Belum ada rincian departemen pada periode ini.</td></tr>';
+
+          const hasIntExt = (s.internalCount || 0) + (s.externalCount || 0) > 0;
+          return `<div class="rpt-chart-box flex flex-col gap-2.5" style="border-top:2.5px solid ${accent}">
+            <div class="rpt-chart-head">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h4 class="rpt-chart-title">Detail ${esc(s.title)}</h4>
+                  <span class="inline-flex px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tagCls}">${esc(s.groupTag)}</span>
+                </div>
+                <p class="text-[11px] text-[#6B7280] mt-0.5">${esc(note)}</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                ${pctPill(s.pct, s.total > 0)}
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center">
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Total Peserta</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.total)}</div></div>
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Orang Unik</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.uniquePeople || 0)}</div></div>
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Sesi / Topik</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.sessionCount || 0)} <span class="text-[10px] font-medium text-[#6B7280]">(${fmtInt(topics.length)})</span></div></div>
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Jam Belajar</div><div class="text-[13px] font-bold text-[#8A5F0F] tabular-nums">${fmtHrs(s.hours)} j</div></div>
+              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Internal / Mitra</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${hasIntExt ? `${fmtInt(s.internalCount || 0)} / ${fmtInt(s.externalCount || 0)}` : '—'}</div></div>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian per Topik / Modul</span>
+                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(topics.length)} modul</span>
+              </div>
+              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+                <table class="w-full text-left text-xs">
+                  <thead class="uppercase"><tr>
+                    <th class="py-1.5 px-2 w-8 text-center">No</th>
+                    <th class="py-1.5 px-2">Topik / Modul</th>
+                    <th class="py-1.5 px-2 text-right">Sesi</th>
+                    <th class="py-1.5 px-2 text-right">Orang</th>
+                    <th class="py-1.5 px-2 text-right">Peserta</th>
+                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
+                    <th class="py-1.5 px-2 text-right">% Done</th>
+                    <th class="py-1.5 px-2 text-right">Jam</th>
+                  </tr></thead>
+                  <tbody class="divide-y">${topicRows}</tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian per Departemen</span>
+                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(depts.length)} departemen</span>
+              </div>
+              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+                <table class="w-full text-left text-xs">
+                  <thead class="uppercase"><tr>
+                    <th class="py-1.5 px-2">Departemen</th>
+                    <th class="py-1.5 px-2 text-right">Peserta</th>
+                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
+                    <th class="py-1.5 px-2 text-right">% Done</th>
+                  </tr></thead>
+                  <tbody class="divide-y">${deptRows}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>`;
+        };
+        const sm = scopes.find(s => s.key === 'safety_mandatory');
+        const ind = scopes.find(s => s.key === 'induction');
+        scopeDetailHost.innerHTML =
+          (sm ? renderSafetyJcsCard(sm, `18 modul wajib JCS × Manpower Internal (${sm.jcsSummary ? sm.jcsSummary.asOfLabel : ''}) · Realisasi periode ${model.bounds.label}`) : '') +
+          (ind ? detailCard(ind, '#1D4ED8', 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]', `General OHSE Induction, HR Induction, Site Induction & Orientasi · Periode ${model.bounds.label}`) : '');
+      }
     }
 
     // -----------------------------------------------------------------------
@@ -2960,7 +5386,12 @@
     if (secOp) secOp.classList.toggle('hidden', !model.sections.operator);
     if (model.sections.operator) {
       const o = model.operator;
-      setTxt('rpt-op-subtitle', `Mode filter: ${o.heModeLabel} · ${fmtInt(o.unitCount)} jenis unit armada tercatat.`);
+      const ul = o.unitListCombo || { hasData: false };
+      setTxt(
+        'rpt-op-subtitle',
+        `Mode filter: ${o.heModeLabel} · ${fmtInt(o.unitCount)} jenis unit HE tercatat`
+          + (ul.hasData ? ` · ${fmtInt(ul.totalUnits)} unit fisik (${fmtInt(ul.opsUnitTotal)} HE Ops) dari unit_List.` : '.')
+      );
       setTxt('rpt-op-badge', `Refresh ${fmtPct(o.refAll.pct, o.refAll.total > 0)} · KIMPER ${fmtPct(o.asHe.pct, o.asHe.total > 0)}`);
 
       const opKpi = document.getElementById('rpt-op-kpis');
@@ -2970,16 +5401,21 @@
           miniTile('Refresh Periode Ini', fmtInt(o.refInPeriod.done) + ' selesai', `${fmtInt(o.refInPeriod.undone)} belum · Total ${fmtInt(o.refInPeriod.total)}`),
           miniTile('Training HE', `${fmtInt(o.trHe.done)} / ${fmtInt(o.trHe.undone)}`, `${fmtPct(o.trHe.pct, o.trHe.total > 0)} · ${fmtHrs(o.trHe.hours)} jam`),
           miniTile('Assessment HE / KIMPER', `${fmtInt(o.asHe.done)} / ${fmtInt(o.asHe.undone)}`, `${fmtPct(o.asHe.pct, o.asHe.total > 0)} kompeten (${fmtInt(o.asHe.total)} total)`),
-          miniTile('Total Unit Armada', fmtInt(o.unitCount) + ' Unit', `Jam HE: ${fmtHrs(o.catTotals.hours)} jam`)
+          ul.hasData
+            ? miniTile('Populasi Unit (unit_List)', `${fmtInt(ul.totalUnits)} Unit`, `${fmtInt(ul.opsUnitTotal)} HE Ops · Rasio ${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'} op/unit`, 'text-[#8A5F0F]')
+            : miniTile('Total Unit Armada', fmtInt(o.unitCount) + ' Unit', `Jam HE: ${fmtHrs(o.catTotals.hours)} jam`)
         ].join('');
       }
 
       const opDonut = document.getElementById('rpt-op-donut');
       if (opDonut) {
+        const refMpDone = o.refMining.done + o.refProcessing.done;
+        const refMpUndone = o.refMining.undone + o.refProcessing.undone;
+        const refMpTotal = o.refMining.total + o.refProcessing.total;
         opDonut.innerHTML = svgDonutGroup([
           { title: 'Refresh Mining', total: o.refMining.total, done: o.refMining.done, undone: o.refMining.undone, color: CLR.done },
           { title: 'Refresh Processing', total: o.refProcessing.total, done: o.refProcessing.done, undone: o.refProcessing.undone, color: CLR.done },
-          { title: 'Assessment HE', total: o.asHe.total, done: o.asHe.done, undone: o.asHe.undone, color: CLR.done }
+          { title: 'Refresh Total', sub: 'Mining + Processing', total: refMpTotal, done: refMpDone, undone: refMpUndone, color: CLR.done }
         ]);
       }
 
@@ -3150,6 +5586,194 @@
           <td class="py-2 px-2.5 text-right tabular-nums ${scoreToneClass(heAvgScore)}">${fmtScore(heAvgScore)}</td>
         </tr>` : '';
       }
+
+      // Kombinasi unit_List (Populasi Unit Fisik) x Operator & Training HE
+      setTxt(
+        'rpt-op-unitlist-combo-sub',
+        ul.hasData
+          ? `${fmtInt(ul.opsUnitTotal)} unit HE operasional vs ${fmtInt(ul.opsRefreshDone)} Op Done & ${fmtInt(ul.opsRefreshUndone)} Undone · Rasio ${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'} op/unit`
+          : 'Data sheet unit_List belum termuat.'
+      );
+      const rptUlCombo = document.getElementById('rpt-op-unitlist-combo-chart');
+      if (rptUlCombo) {
+        rptUlCombo.innerHTML = typeof svgUnitListComboBars === 'function'
+          ? svgUnitListComboBars(ul, { idPrefix: 'rptUl', width: 640, labelW: 168, valW: 146 })
+          : '<p class="py-6 text-center text-xs text-[#6B7280]">Helper grafik unit_List belum tersedia.</p>';
+      }
+
+      setTxt(
+        'rpt-op-unitlist-mfg-sub',
+        ul.hasData
+          ? `${fmtInt(ul.totalUnits)} unit · ${fmtInt(ul.manufacturerCount)} manufaktur (${fmtInt(ul.categoryCount)} kategori)`
+          : 'Distribusi unit fisik berdasarkan merek/manufaktur'
+      );
+      const rptUlMfg = document.getElementById('rpt-op-unitlist-mfg-chart');
+      if (rptUlMfg) {
+        rptUlMfg.innerHTML = typeof svgUnitListMfgBars === 'function'
+          ? svgUnitListMfgBars(ul.manufacturerCounts, ul.totalUnits, { idPrefix: 'rptMfg', limit: 10 })
+          : '<p class="py-6 text-center text-xs text-[#6B7280]">Helper grafik manufaktur belum tersedia.</p>';
+      }
+
+      setTxt(
+        'rpt-op-unitlist-count',
+        ul.hasData
+          ? `${fmtInt(ul.totalUnits)} unit fisik (${fmtInt(ul.opsUnitTotal)} HE Ops + ${fmtInt(ul.auxUnitTotal)} Pendukung)`
+          : 'Sheet unit_List belum termuat'
+      );
+      const ulBody = document.getElementById('rpt-op-unitlist-tbody');
+      const ulFoot = document.getElementById('rpt-op-unitlist-tfoot');
+      const famRows = ul.familyRows || [];
+      if (ulBody) {
+        ulBody.innerHTML = famRows.length
+          ? famRows.map(f => {
+              const rTxt = f.ratioDonePerUnit != null ? `${f.ratioDonePerUnit.toFixed(2)}×` : (f.isOps ? '—' : 'Non-Op');
+              const rCls = f.ratioDonePerUnit == null ? 'text-[#9CA3AF]'
+                : f.ratioDonePerUnit >= 2 ? 'text-[#15803D] font-bold'
+                : f.ratioDonePerUnit >= 1 ? 'text-[#B8862D] font-bold'
+                : 'text-[#C83232] font-bold';
+              return `<tr>
+                <td class="py-1.5 px-2.5 font-semibold">${esc(f.label)}</td>
+                <td class="py-1.5 px-2 text-right tabular-nums font-bold text-[#2B190B]">${fmtInt(f.unitCount)}</td>
+                <td class="py-1.5 px-2 text-[11px] text-[#4B5563] max-w-[190px] truncate" title="${esc(f.topMfgText)}">${esc(f.topMfgText)}</td>
+                <td class="py-1.5 px-2 text-right tabular-nums font-bold text-[#15803D]">${fmtInt(f.refreshDone)}</td>
+                <td class="py-1.5 px-2 text-right tabular-nums font-bold text-[#C83232]">${fmtInt(f.refreshUndone)}</td>
+                <td class="py-1.5 px-2 text-right">${pctPill(f.refreshPct, f.refreshTotal > 0)}</td>
+                <td class="py-1.5 px-2 text-right tabular-nums font-medium">${fmtInt(f.trainTotal)}</td>
+                <td class="py-1.5 px-2 text-right tabular-nums">${f.assessTotal > 0 ? `${fmtInt(f.assessPass)}/${fmtInt(f.assessTotal)}` : '—'}</td>
+                <td class="py-1.5 px-2.5 text-right tabular-nums ${rCls}">${rTxt}</td>
+              </tr>`;
+            }).join('')
+          : '<tr><td colspan="9" class="py-5 text-center text-[#4B5563]">Data unit_List belum termuat pada sumber spreadsheet.</td></tr>';
+      }
+      if (ulFoot) {
+        ulFoot.innerHTML = famRows.length ? `<tr>
+          <td class="py-2 px-2.5">Total Armada Site (${fmtInt(ul.opsUnitTotal)} HE Ops + ${fmtInt(ul.auxUnitTotal)} Pendukung)</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(ul.totalUnits)}</td>
+          <td class="py-2 px-2 text-[11px]">${fmtInt(ul.manufacturerCount)} Manufaktur</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(ul.opsRefreshDone)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(ul.opsRefreshUndone)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtPct(ul.opsRefreshPct, ul.opsRefreshTotal > 0)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(ul.opsTrainTotal)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${ul.opsAssessTotal > 0 ? `${fmtInt(ul.opsAssessPass)}/${fmtInt(ul.opsAssessTotal)}` : '—'}</td>
+          <td class="py-2 px-2.5 text-right tabular-nums">${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'}</td>
+        </tr>` : '';
+      }
+
+      // Analisis Nilai Pre-Test & Post-Test HE (Per Unit, Departemen, Crew/Posisi, Company, Pelatih, Operator)
+      const pp = o.prePostAnalytics || { hasData: false, byUnit: [], byDepartment: [], byCrew: [], byCompany: [], byTrainer: [], byOperator: [] };
+      const dimSel = document.getElementById('rpt-op-prepost-dim');
+      if (dimSel) {
+        if (dimSel.value !== RPT_STATE.heScoreDim) dimSel.value = RPT_STATE.heScoreDim;
+        const crewOpt = dimSel.querySelector('option[value="crew"]');
+        if (crewOpt) crewOpt.textContent = pp.hasCrewCol ? 'Per Shift Crew' : 'Per Crew / Posisi';
+      }
+      const ppDimMap = {
+        unit:       { label: 'Unit Alat Berat', rows: pp.byUnit || [] },
+        department: { label: 'Departemen', rows: pp.byDepartment || [] },
+        crew:       { label: pp.crewDimLabel || 'Crew / Posisi', rows: pp.byCrew || [] },
+        company:    { label: 'Company / Mitra', rows: pp.byCompany || [] },
+        trainer:    { label: 'Pelatih / Assessor', rows: pp.byTrainer || [] },
+        operator:   { label: 'Operator / Peserta', rows: pp.byOperator || [] }
+      };
+      const activeDim = ppDimMap[RPT_STATE.heScoreDim] || ppDimMap.unit;
+      const ppRows = activeDim.rows;
+
+      setTxt(
+        'rpt-op-prepost-sub',
+        pp.hasData
+          ? `${fmtInt(pp.scoredRows)} rekaman bernilai (${fmtInt(pp.uniqueScoredPeople)} peserta unik)${pp.isCumulativeFallback ? ' · Kumulatif seluruh heRecord (belum ada data nilai pada periode ini)' : ' · Sesuai cakupan HE aktif'}`
+          : 'Belum ada nilai pada kolom Nilai Pre-Test / Nilai Post-Test di tab heRecord.'
+      );
+      const ppKpis = document.getElementById('rpt-op-prepost-kpis');
+      if (ppKpis) {
+        ppKpis.innerHTML = [
+          miniTile('Avg Nilai Pre-Test', pp.avgPre != null ? pp.avgPre.toFixed(1) : '—', pp.preCount ? `${fmtInt(pp.preCount)} data Pre-Test` : 'Belum ada data', 'text-[#8A5F0F]'),
+          miniTile('Avg Nilai Post-Test', pp.avgPost != null ? pp.avgPost.toFixed(1) : '—', pp.postCount ? `${fmtInt(pp.pass80Count)}/${fmtInt(pp.postCount)} skor ≥ 80` : 'Belum ada data', pp.avgPost != null && pp.avgPost >= 80 ? 'text-[#15803D]' : 'text-[#2B190B]'),
+          miniTile('Peserta Bernilai', fmtInt(pp.uniqueScoredPeople), `${fmtInt(pp.scoredRows)} rekaman bernilai`, 'text-[#2B190B]')
+        ].join('');
+      }
+      setTxt('rpt-op-prepost-chart-title', `Perbandingan Avg Pre-Test vs Post-Test — ${activeDim.label}`);
+      setTxt('rpt-op-prepost-chart-sub', pp.hasData ? `Skala 0–100 · garis acuan 80 · ${fmtInt(ppRows.length)} ${activeDim.label.toLowerCase()} bernilai` : 'Skala 0–100 dengan garis acuan kompetensi 80');
+      const ppChart = document.getElementById('rpt-op-prepost-chart');
+      if (ppChart) {
+        ppChart.innerHTML = typeof svgHePrePostBars === 'function'
+          ? svgHePrePostBars(ppRows, { width: 760, labelW: 186, valW: 130, maxRows: 12 })
+          : '<div class="py-6 text-center text-xs text-[#6B7280]">Helper grafik Pre/Post belum tersedia.</div>';
+      }
+      setTxt('rpt-op-prepost-table-title', `Rata-rata Nilai Pre-Test & Post-Test per ${activeDim.label}`);
+      setTxt('rpt-op-prepost-count', `${fmtInt(ppRows.length)} ${activeDim.label}`);
+      const ppThead = document.getElementById('rpt-op-prepost-thead');
+      const ppTbody = document.getElementById('rpt-op-prepost-tbody');
+      const ppTfoot = document.getElementById('rpt-op-prepost-tfoot');
+      const isOpDim = RPT_STATE.heScoreDim === 'operator';
+      if (ppThead) {
+        ppThead.innerHTML = isOpDim
+          ? `<tr>
+              <th class="py-2 px-2.5">Nama Operator / Peserta</th>
+              <th class="py-2 px-2">ID</th>
+              <th class="py-2 px-2">Crew / Posisi</th>
+              <th class="py-2 px-2">Departemen</th>
+              <th class="py-2 px-2">Unit</th>
+              <th class="py-2 px-2 text-right">Uji</th>
+              <th class="py-2 px-2 text-right">Avg Pre</th>
+              <th class="py-2 px-2.5 text-right">Avg Post</th>
+            </tr>`
+          : `<tr>
+              <th class="py-2 px-2.5">${esc(activeDim.label)}</th>
+              <th class="py-2 px-2 text-right">Data Nilai</th>
+              <th class="py-2 px-2 text-right">Total Baris</th>
+              <th class="py-2 px-2 text-right">Avg Pre-Test</th>
+              <th class="py-2 px-2 text-right">Avg Post-Test</th>
+              <th class="py-2 px-2 text-right">Min–Max Post</th>
+              <th class="py-2 px-2.5 text-right">≥ 80</th>
+            </tr>`;
+      }
+      if (ppTbody) {
+        if (!ppRows.length) {
+          ppTbody.innerHTML = `<tr><td colspan="${isOpDim ? 8 : 7}" class="py-5 text-center text-[#4B5563]">Belum ada data Nilai Pre-Test / Post-Test untuk ${esc(activeDim.label)}.</td></tr>`;
+        } else if (isOpDim) {
+          ppTbody.innerHTML = ppRows.map(r => `<tr>
+            <td class="py-1.5 px-2.5 font-semibold">${esc(r.label)}</td>
+            <td class="py-1.5 px-2 font-mono text-[11px] text-[#4B5563]">${esc(r.empId || '—')}</td>
+            <td class="py-1.5 px-2 text-[#4B5563]">${esc(r.position || '—')}</td>
+            <td class="py-1.5 px-2 text-[#4B5563]">${esc(r.department || '—')}</td>
+            <td class="py-1.5 px-2 font-medium text-[#8A5F0F]">${esc(r.unitsText || '—')}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums">${fmtInt(r.scoredRows)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums ${scoreToneClass(r.avgPre)}">${fmtScore(r.avgPre)}</td>
+            <td class="py-1.5 px-2.5 text-right tabular-nums ${scoreToneClass(r.avgPost)}">${fmtScore(r.avgPost)}</td>
+          </tr>`).join('');
+        } else {
+          ppTbody.innerHTML = ppRows.map(r => `<tr>
+            <td class="py-1.5 px-2.5 font-semibold">${esc(r.label)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums font-bold">${fmtInt(r.scoredRows)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums text-[#6B7280]">${fmtInt(r.totalRows)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums ${scoreToneClass(r.avgPre)}">${fmtScore(r.avgPre)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums ${scoreToneClass(r.avgPost)}">${fmtScore(r.avgPost)}</td>
+            <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${r.minPost != null && r.maxPost != null ? `${r.minPost.toFixed(0)}–${r.maxPost.toFixed(0)}` : '—'}</td>
+            <td class="py-1.5 px-2.5 text-right tabular-nums">${r.postCount > 0 ? `${fmtInt(r.pass80Count)}/${fmtInt(r.postCount)}` : '—'}</td>
+          </tr>`).join('');
+        }
+      }
+      if (ppTfoot) {
+        ppTfoot.innerHTML = ppRows.length
+          ? (isOpDim
+              ? `<tr>
+                  <td class="py-2 px-2.5" colspan="5">Total / Rata-rata Tertimbang (${fmtInt(ppRows.length)} Peserta)</td>
+                  <td class="py-2 px-2 text-right tabular-nums">${fmtInt(pp.scoredRows)}</td>
+                  <td class="py-2 px-2 text-right tabular-nums ${scoreToneClass(pp.avgPre)}">${fmtScore(pp.avgPre)}</td>
+                  <td class="py-2 px-2.5 text-right tabular-nums ${scoreToneClass(pp.avgPost)}">${fmtScore(pp.avgPost)}</td>
+                </tr>`
+              : `<tr>
+                  <td class="py-2 px-2.5">Total / Rata-rata Tertimbang (${fmtInt(ppRows.length)} ${esc(activeDim.label)})</td>
+                  <td class="py-2 px-2 text-right tabular-nums">${fmtInt(pp.scoredRows)}</td>
+                  <td class="py-2 px-2 text-right tabular-nums">${fmtInt(pp.totalRows)}</td>
+                  <td class="py-2 px-2 text-right tabular-nums ${scoreToneClass(pp.avgPre)}">${fmtScore(pp.avgPre)}</td>
+                  <td class="py-2 px-2 text-right tabular-nums ${scoreToneClass(pp.avgPost)}">${fmtScore(pp.avgPost)}</td>
+                  <td class="py-2 px-2 text-right tabular-nums">${pp.minPost != null && pp.maxPost != null ? `${pp.minPost.toFixed(0)}–${pp.maxPost.toFixed(0)}` : '—'}</td>
+                  <td class="py-2 px-2.5 text-right tabular-nums">${pp.postCount > 0 ? `${fmtInt(pp.pass80Count)}/${fmtInt(pp.postCount)}` : '—'}</td>
+                </tr>`)
+          : '';
+      }
     }
 
     // -----------------------------------------------------------------------
@@ -3160,8 +5784,21 @@
     if (model.sections.trainer) {
       const tr = model.trainer;
       const vt = tr.viewTotals;
-      setTxt('rpt-tr-subtitle', `Gabungan Realisasi Training, Instruktur HE & Log Aktivitas Trainer (tanpa hitung ganda) · Periode ${model.bounds.label}.`);
-      setTxt('rpt-tr-badge', `${fmtInt(vt.activeCount)} Trainer · ${fmtHrs(vt.jamMengajar)} Jam Ajar`);
+      const isSinglePerson = Boolean(tr.personFilter && tr.personFilter !== 'all');
+      const activeScopeNote = [
+        tr.activePersonName ? `Trainer: ${tr.activePersonName}` : '',
+        tr.activeHeTypeLabel ? `Jenis heRecord: ${tr.activeHeTypeLabel}` : ''
+      ].filter(Boolean).join(' · ');
+      setTxt(
+        'rpt-tr-subtitle',
+        activeScopeNote
+          ? `Filter aktif: ${activeScopeNote} · Periode ${model.bounds.label}.`
+          : `Gabungan Realisasi Training, Instruktur HE (heRecord: jenis training) & Log Aktivitas Trainer · Periode ${model.bounds.label}.`
+      );
+      setTxt(
+        'rpt-tr-badge',
+        `${fmtInt(vt.activeCount)} Trainer · ${fmtHrs(vt.jamMengajar)} Jam Ajar${tr.activeHeTypeLabel ? ` · ${tr.activeHeTypeLabel}` : ''}`
+      );
 
       const trKpi = document.getElementById('rpt-tr-kpis');
       if (trKpi) {
@@ -3175,39 +5812,137 @@
         ].join('');
       }
 
-      // Chart Jam Mengajar: HANYA Trainer L&D (Lnd_Trainer_List -> isRoster === true); Non-L&D dikecualikan
+      // Strip interaktif Jenis Training dari sheet heRecord (Refresh M, Assessment, Familiarisasi, dll.)
+      const heTypeStrip = document.getElementById('rpt-tr-he-type-strip');
+      if (heTypeStrip) {
+        const htList = tr.heTypeOptions || [];
+        if (htList.length > 0) {
+          heTypeStrip.classList.remove('hidden');
+          const curF = tr.heTypeFilter || 'all';
+          const pillsHtml = [
+            `<span class="text-[11px] font-semibold text-[#57534E] mr-1">Jenis Training (heRecord):</span>`,
+            `<button type="button" onclick="setReportTrainerHeTypeFilter('all')" class="rpt-he-pill${curF === 'all' ? ' is-active' : ''}"><span>Semua Sumber</span></button>`,
+            `<button type="button" onclick="setReportTrainerHeTypeFilter('he_only')" class="rpt-he-pill${curF === 'he_only' ? ' is-active' : ''}"><span>Semua heRecord</span><b>${fmtInt(tr.heTypeTotalRows)}</b></button>`,
+            ...htList.map(h => {
+              const active = curF === h.value;
+              const tone = heTypeBadgeTone(h.label);
+              const styleAttr = active ? '' : ` style="border-color:${tone.bd};background:${tone.bg};color:${tone.fg}"`;
+              return `<button type="button" onclick="setReportTrainerHeTypeFilter('${esc(h.value)}')" class="rpt-he-pill${active ? ' is-active' : ''}"${styleAttr} title="${esc(h.label)}: ${fmtInt(h.done)} Done / ${fmtInt(h.total)} total (${h.pct.toFixed(1)}%) · ${fmtHrs(h.hours)} jam ajar · ${fmtInt(h.trainerCount)} trainer"><span>${esc(h.label)}</span><b>${fmtInt(h.done)}/${fmtInt(h.total)}</b></button>`;
+            })
+          ].join('');
+          heTypeStrip.innerHTML = pillsHtml;
+        } else {
+          heTypeStrip.classList.add('hidden');
+          heTypeStrip.innerHTML = '';
+        }
+      }
+
+      // Chart Jam Mengajar: Batang individual HANYA Trainer L&D (Lnd_Trainer_List) + 1 agregat "Lainnya" (Non-L&D) warna slate
       const lndTot = tr.lndHoursTotals;
+      const otherAgg = tr.otherAggregate;
+      const otherRateAgg = tr.otherRatingAggregate;
       const rSrc = tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List';
-      const catTag = tr.activeCategoryLabel ? ` · Kategori: ${tr.activeCategoryLabel}` : '';
+      const catTag = [
+        tr.activeCategoryLabel ? `Kategori: ${tr.activeCategoryLabel}` : '',
+        tr.activePersonName ? `Trainer: ${tr.activePersonName}` : '',
+        tr.activeHeTypeLabel ? `heRecord: ${tr.activeHeTypeLabel}` : ''
+      ].filter(Boolean).join(' · ');
+      const catTagStr = catTag ? ` · ${catTag}` : '';
+      const syncOtherBtn = (id, count) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        const show = Number(count || 0) > 0;
+        btn.classList.toggle('hidden', !show);
+        if (show) btn.textContent = `Detail Lainnya (${fmtInt(count)})`;
+      };
+      syncOtherBtn('rpt-tr-hours-other-btn', otherAgg ? otherAgg.count : 0);
+      syncOtherBtn('rpt-tr-part-other-btn', otherAgg ? otherAgg.count : 0);
+      syncOtherBtn('rpt-tr-rating-other-btn', otherRateAgg ? otherRateAgg.trainerCount : 0);
+
       setTxt(
         'rpt-tr-hours-sub',
-        `Khusus Trainer L&D (${rSrc}${catTag}) · Total ${fmtHrs(lndTot.jamMengajar)} jam ajar · ${fmtHrs(lndTot.jamPeserta)} jam peserta`
-          + (tr.excludedNonLndCount > 0 ? ` · ${fmtInt(tr.excludedNonLndCount)} non-L&D dikecualikan` : '')
+        `Individual: ${isSinglePerson ? tr.activePersonName : 'Trainer L&D'} (${rSrc}${catTagStr} · ${fmtHrs(lndTot.jamMengajar)}j)`
+          + (otherAgg ? ` + Lainnya (${fmtInt(otherAgg.count)} non-L&D · ${fmtHrs(otherAgg.jamMengajar)}j)` : '')
       );
       const hoursChart = document.getElementById('rpt-tr-hours-chart');
-      if (hoursChart) hoursChart.innerHTML = svgTrainerHoursBars(tr.lndHoursList);
+      if (hoursChart) hoursChart.innerHTML = svgTrainerHoursBars(tr.lndHoursList, otherAgg, { allowNonRoster: isSinglePerson });
 
+      setTxt(
+        'rpt-tr-part-sub',
+        `Individual: ${isSinglePerson ? tr.activePersonName : 'Top 10 Trainer L&D'} (${rSrc}${catTagStr})`
+          + (otherAgg ? ` + 1 agregat Lainnya (${fmtInt(otherAgg.count)} trainer · ${fmtInt(otherAgg.total)} peserta)` : '')
+      );
       const partChart = document.getElementById('rpt-tr-part-chart');
       if (partChart) {
-        const byPart = tr.viewList.slice().sort((a, b) => b.total - a.total || b.done - a.done).slice(0, 10);
+        const byPartLnd = (tr.listedTrainers || []).slice().sort((a, b) => b.total - a.total || b.done - a.done).slice(0, 10)
+          .map(t => ({ label: t.name, total: t.total, done: t.done, undone: t.undone }));
+        const partRows = otherAgg
+          ? byPartLnd.concat([{ label: otherAgg.shortName, total: otherAgg.total, done: otherAgg.done, undone: otherAgg.undone, isOtherAggregate: true }])
+          : byPartLnd;
         partChart.innerHTML = svgHorizontalStackedBars(
-          byPart.map(t => ({ label: t.name, total: t.total, done: t.done, undone: t.undone })),
-          { scale: 'count', limit: 10, ariaLabel: 'Top 10 Trainer Peserta Done vs Undone', emptyText: 'Belum ada peserta tercatat pada periode ini.' }
+          partRows,
+          { scale: 'count', limit: partRows.length || 11, ariaLabel: 'Top 10 Trainer L&D dan Agregat Lainnya — Peserta Done vs Undone', emptyText: 'Belum ada peserta tercatat pada periode ini.' }
         );
       }
 
-      // Chart Baru: Rata-rata Rating Evaluasi Trainer L&D (Weighted Average, khusus Lnd_Trainer_List)
-      const exclEvalNote = tr.excludedNonLndRatingCount > 0 ? `, ${fmtInt(tr.excludedNonLndRatingCount)} non-L&D` : '';
+      // Chart Rating Evaluasi: Individual Trainer L&D + 1 batang ringkasan "Lainnya" (Weighted Average non-L&D)
       setTxt(
         'rpt-tr-rating-sub',
-        tr.ratingList.length > 0 && tr.ratingOverallAvg != null
-          ? `Khusus Trainer L&D (${rSrc}${catTag}) · Weighted Avg: ★ ${tr.ratingOverallAvg.toFixed(2)} (${fmtInt(tr.ratingRespTotal)} resp · ${fmtInt(tr.ratingList.length)} trainer; sesi "Belum ada eval"${exclEvalNote} dikecualikan)`
-          : `Khusus Trainer L&D (${rSrc}${catTag}) · Weighted average dari trainingEvaluation (sesi "Belum ada eval"${exclEvalNote} dikecualikan)`
+        (tr.ratingList.length > 0 || otherRateAgg) && tr.ratingOverallAvg != null
+          ? `Individual: ${fmtInt(tr.ratingList.length)} ${isSinglePerson ? 'Trainer terpilih' : 'Trainer L&D'} (${rSrc}${catTagStr})${otherRateAgg ? ` + Lainnya (${fmtInt(otherRateAgg.trainerCount)} non-L&D · ★ ${otherRateAgg.avgRating.toFixed(2)})` : ''} · Weighted Avg Total: ★ ${tr.ratingOverallAvg.toFixed(2)} (${fmtInt(tr.ratingRespTotal)} resp)`
+          : `Trainer L&D (${rSrc}${catTagStr}) + agregat Lainnya · Weighted average dari trainingEvaluation (sesi "Belum ada eval" dikecualikan)`
       );
       const ratingChart = document.getElementById('rpt-tr-rating-chart');
-      if (ratingChart) ratingChart.innerHTML = svgTrainerRatingBars(tr.ratingList, tr.ratingOverallAvg);
+      if (ratingChart) ratingChart.innerHTML = svgTrainerRatingBars(tr.ratingList, tr.ratingOverallAvg, otherRateAgg, { allowNonRoster: isSinglePerson });
 
-      setTxt('rpt-tr-table-count', `${fmtInt(tr.viewList.length)} trainer`);
+      // Grafik per Trainer: satu kartu per trainer (donut Done/Undone, bar peserta per pelatihan, rating)
+      const perTrHost = document.getElementById('rpt-tr-pertrainer');
+      if (perTrHost) {
+        const ptList = (tr.listedTrainers || []).slice().sort((a, b) => b.total - a.total || b.jamMengajar - a.jamMengajar);
+        const cardFor = (t, isOther) => {
+          const items = isOther
+            ? (t.topTrainings || []).map(x => ({ label: x.label, total: x.total, avgScore: x.evalCount > 0 ? x.evalSum / x.evalCount : null, evalCount: x.evalCount }))
+            : (t.trainings || []).filter(x => !x.evalOnly);
+          const top = items.slice(0, 6);
+          const maxV = Math.max(1, ...top.map(x => Number(x.total || 0)));
+          const bars = top.length ? top.map(x => {
+            const w = Math.max(3, (Number(x.total || 0) / maxV) * 100);
+            const score = x.avgScore != null ? evalScoreChip(x.avgScore, x.evalCount, true) : '';
+            return `<div class="flex flex-col gap-0.5">
+              <div class="flex items-center justify-between gap-2 text-[10.5px]"><span class="truncate font-medium text-[#1F2937]" title="${esc(x.label)}">${esc(x.label)}</span><span class="tabular-nums text-[#4B5563] shrink-0">${fmtInt(x.total)}${score ? ' ' + score : ''}</span></div>
+              <div class="h-1.5 rounded bg-[#EFECE6] overflow-hidden"><div class="h-full rounded" style="width:${w.toFixed(1)}%;background:${isOther ? '#64748B' : CLR.gold}"></div></div>
+            </div>`;
+          }).join('') : '<div class="text-[10.5px] text-[#9CA3AF]">Belum ada rincian pelatihan.</div>';
+          return `<div class="rounded border ${isOther ? 'border-[#CBD5E1] bg-[#F8FAFC]' : 'border-[#ECE8E0] bg-white'} p-3 flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-bold text-[#111827] truncate" title="${esc(t.name)}">${esc(isOther ? t.shortName || t.name : t.name)}</div>
+                <div class="text-[10.5px] text-[#6B7280] truncate">${esc(t.group || '')}</div>
+              </div>
+              ${t.avgRating != null ? evalScoreChip(t.avgRating, t.evalCount, true) : ''}
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-center">
+              <div class="rounded bg-[#F7F5F0] py-1"><div class="text-[9.5px] text-[#6B7280]">Sesi</div><div class="text-[12px] font-bold tabular-nums">${fmtInt(t.sesi)}</div></div>
+              <div class="rounded bg-[#F7F5F0] py-1"><div class="text-[9.5px] text-[#6B7280]">Jam Ajar</div><div class="text-[12px] font-bold tabular-nums text-[#8A5F0F]">${fmtHrs(t.jamMengajar)}</div></div>
+              <div class="rounded bg-[#F7F5F0] py-1"><div class="text-[9.5px] text-[#6B7280]">Peserta</div><div class="text-[12px] font-bold tabular-nums">${fmtInt(t.total)}</div></div>
+            </div>
+            <div class="flex flex-col gap-1.5">${bars}</div>
+          </div>`;
+        };
+        const cards = ptList.map(t => cardFor(t, false));
+        if (otherAgg) cards.push(cardFor(otherAgg, true));
+        perTrHost.innerHTML = cards.join('') || '<p class="py-4 text-center text-xs text-[#6B7280] col-span-full">Tidak ada aktivitas trainer pada periode &amp; filter terpilih.</p>';
+        setTxt('rpt-tr-pertrainer-sub', `${fmtInt(ptList.length)} trainer L&D${otherAgg ? ' + 1 agregat Lainnya (' + fmtInt(otherAgg.count) + ' trainer)' : ''} · mengikuti filter & periode aktif`);
+      }
+
+      const listedCount = (tr.listedTrainers || []).length;
+      const otherCount = otherAgg ? otherAgg.count : 0;
+      setTxt(
+        'rpt-tr-table-count',
+        otherCount > 0
+          ? `${fmtInt(listedCount)} Trainer L&D + ${fmtInt(otherCount)} Lainnya (Total ${fmtInt(vt.activeCount)})`
+          : `${fmtInt(listedCount)} Trainer L&D`
+      );
       const trBody = document.getElementById('rpt-tr-tbody');
       const trFoot = document.getElementById('rpt-tr-tfoot');
       if (trBody) {
@@ -3234,29 +5969,71 @@
           return `<div class="flex flex-col divide-y divide-[#EFECE6] min-w-[260px]">${rowsHtml}${more}</div>`;
         };
 
-        trBody.innerHTML = tr.viewList.length
-          ? tr.viewList.map((t, i) => `<tr class="align-top">
-              <td class="py-2 px-2 text-center tabular-nums font-bold text-[#4B5563]">${i + 1}</td>
-              <td class="py-2 px-2.5">
-                <div class="font-bold text-[#111827]">${esc(t.name)}</div>
-                <div class="text-[10.5px] font-medium text-[#4B5563] mt-0.5">${esc(t.group)}</div>
-                <div class="text-[10px] text-[#6B7280]">${t.id ? esc(t.id) + ' · ' : ''}${esc(t.sourcesLabel)}</div>
-              </td>
-              <td class="py-2 px-2.5">${renderTrainingsCell(t)}</td>
-              <td class="py-2 px-2 text-right tabular-nums font-medium">${fmtInt(t.sesi)}</td>
-              <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#8A5F0F]">${fmtHrs(t.jamMengajar)} j</td>
-              <td class="py-2 px-2 text-right tabular-nums text-[#374151]">${fmtHrs(t.jamPeserta)} j</td>
-              <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(t.total)}</td>
-              <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(t.done)}</td>
-              <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#C83232]">${fmtInt(t.undone)}</td>
-              <td class="py-2 px-2 text-right">${pctPill(t.pctDone, t.total > 0)}</td>
-              <td class="py-2 px-2.5 text-right">${evalScoreChip(t.avgRating, t.evalCount, false)}</td>
-            </tr>`).join('')
+        const renderTrainerHeBadges = t => {
+          if (!t.heTypes || !t.heTypes.length) return '';
+          return '<div class="mt-1 flex flex-wrap gap-1">' + t.heTypes.slice(0, 4).map(h => {
+            const tone = heTypeBadgeTone(h.label);
+            return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-semibold tabular-nums" style="background:${tone.bg};color:${tone.fg};border-color:${tone.bd}" title="heRecord Jenis Training: ${esc(h.label)} (${fmtInt(h.done)} Done / ${fmtInt(h.total)} total · ${fmtHrs(h.hours)} jam)">${esc(h.label)} <span>(${fmtInt(h.done)}/${fmtInt(h.total)})</span></span>`;
+          }).join('') + (t.heTypes.length > 4 ? `<span class="text-[9.5px] text-[#8A5F0F] font-semibold">+${fmtInt(t.heTypes.length - 4)}</span>` : '') + '</div>';
+        };
+
+        const listedRowsHtml = (tr.listedTrainers || []).map((t, i) => `<tr class="align-top">
+          <td class="py-2 px-2 text-center tabular-nums font-bold text-[#4B5563]">${i + 1}</td>
+          <td class="py-2 px-2.5">
+            <div class="font-bold text-[#111827]">${esc(t.name)}</div>
+            <div class="text-[10.5px] font-medium text-[#4B5563] mt-0.5">${esc(t.group)}</div>
+            <div class="text-[10px] text-[#6B7280]">${t.id ? esc(t.id) + ' · ' : ''}${esc(t.sourcesLabel)}</div>
+            ${renderTrainerHeBadges(t)}
+            ${t.heScoreCount > 0 ? `<div class="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-[#EBF7EE] text-[#15803D] font-mono text-[10px] font-semibold">HE Pre ${fmtScore(t.heAvgPre)} → Post ${fmtScore(t.heAvgPost)}</div>` : ''}
+          </td>
+          <td class="py-2 px-2.5">${renderTrainingsCell(t)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-medium">${fmtInt(t.sesi)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#8A5F0F]">${fmtHrs(t.jamMengajar)} j</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#374151]">${fmtHrs(t.jamPeserta)} j</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(t.total)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(t.done)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#C83232]">${fmtInt(t.undone)}</td>
+          <td class="py-2 px-2 text-right">${pctPill(t.pctDone, t.total > 0)}</td>
+          <td class="py-2 px-2.5 text-right">${evalScoreChip(t.avgRating, t.evalCount, false)}</td>
+        </tr>`).join('');
+
+        const otherSummaryRowHtml = otherAgg ? `<tr class="align-top bg-[#F8FAFC] border-t-2 border-[#CBD5E1]" id="rpt-tr-other-summary-row">
+          <td class="py-2.5 px-2 text-center font-bold text-[#64748B]">+</td>
+          <td class="py-2.5 px-2.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-bold text-[#334155]">Trainer Lainnya (Non-L&amp;D)</span>
+              <span class="px-1.5 py-0.5 rounded bg-[#E2E8F0] text-[#334155] text-[10px] font-semibold tabular-nums">${fmtInt(otherAgg.count)} trainer lainnya</span>
+            </div>
+            <div class="text-[10.5px] text-[#64748B] mt-0.5">Di luar Lnd_Trainer_List · ${esc(otherAgg.sourcesLabel)}</div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <button type="button" id="rpt-tr-other-detail-btn" onclick="openReportOtherTrainersModal('all')" class="report-no-print inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#94A3B8] bg-white hover:bg-[#F1F5F9] text-[11px] font-semibold text-[#334155] cursor-pointer transition-colors">Lihat Detail (${fmtInt(otherAgg.count)})</button>
+              ${otherAgg.heScoreCount > 0 ? `<span class="inline-block px-1.5 py-0.5 rounded bg-[#EBF7EE] text-[#15803D] font-mono text-[10px] font-semibold">HE Pre ${fmtScore(otherAgg.heAvgPre)} → Post ${fmtScore(otherAgg.heAvgPost)}</span>` : ''}
+            </div>
+          </td>
+          <td class="py-2.5 px-2.5">
+            <div class="text-[11px] font-semibold text-[#334155]">Agregat ${fmtInt(otherAgg.count)} trainer non-L&amp;D (${fmtInt(otherAgg.uniqueTrainingCount)} topik)</div>
+            ${otherAgg.topTrainings && otherAgg.topTrainings.length ? `<div class="text-[10.5px] text-[#64748B] mt-0.5 leading-snug">${otherAgg.topTrainings.map(it => `${esc(it.label)} (${fmtInt(it.total)})`).join(' · ')}${otherAgg.uniqueTrainingCount > 3 ? ` · +${fmtInt(otherAgg.uniqueTrainingCount - 3)} topik lainnya` : ''}</div>` : ''}
+          </td>
+          <td class="py-2.5 px-2 text-right tabular-nums font-semibold text-[#334155]">${fmtInt(otherAgg.sesi)}</td>
+          <td class="py-2.5 px-2 text-right tabular-nums font-semibold text-[#475569]">${fmtHrs(otherAgg.jamMengajar)} j</td>
+          <td class="py-2.5 px-2 text-right tabular-nums text-[#475569]">${fmtHrs(otherAgg.jamPeserta)} j</td>
+          <td class="py-2.5 px-2 text-right tabular-nums font-semibold text-[#334155]">${fmtInt(otherAgg.total)}</td>
+          <td class="py-2.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(otherAgg.done)}</td>
+          <td class="py-2.5 px-2 text-right tabular-nums font-semibold text-[#C83232]">${fmtInt(otherAgg.undone)}</td>
+          <td class="py-2.5 px-2 text-right">${pctPill(otherAgg.pctDone, otherAgg.total > 0)}</td>
+          <td class="py-2.5 px-2.5 text-right">${evalScoreChip(otherAgg.avgRating, otherAgg.evalCount, false)}</td>
+        </tr>` : '';
+
+        trBody.innerHTML = (listedRowsHtml || otherSummaryRowHtml)
+          ? (listedRowsHtml + otherSummaryRowHtml)
           : '<tr><td colspan="11" class="py-6 text-center text-[#4B5563]">Tidak ada aktivitas trainer pada periode &amp; filter terpilih.</td></tr>';
       }
       if (trFoot) {
-        trFoot.innerHTML = tr.viewList.length ? `<tr>
-          <td class="py-2 px-2.5" colspan="3">Total Aktivitas Trainer (${fmtInt(vt.activeCount)} Trainer)</td>
+        const totBreakdown = otherCount > 0
+          ? `${fmtInt(vt.activeCount)} Trainer: ${fmtInt(listedCount)} L&D + ${fmtInt(otherCount)} Lainnya`
+          : `${fmtInt(vt.activeCount)} Trainer`;
+        trFoot.innerHTML = (listedCount > 0 || otherCount > 0) ? `<tr>
+          <td class="py-2 px-2.5" colspan="3">Total Aktivitas Trainer (${totBreakdown})</td>
           <td class="py-2 px-2 text-right tabular-nums">${fmtInt(vt.sesi)}</td>
           <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F]">${fmtHrs(vt.jamMengajar)} j</td>
           <td class="py-2 px-2 text-right tabular-nums">${fmtHrs(vt.jamPeserta)} j</td>
@@ -3268,8 +6045,19 @@
         </tr>` : '';
       }
     }
-  }
 
+    // -----------------------------------------------------------------------
+    // BAGIAN 4: MEKANIKAL (sheet mechanicalResult)
+    // -----------------------------------------------------------------------
+    const secMek = document.getElementById('rpt-sec-mekanikal');
+    if (secMek) secMek.classList.toggle('hidden', !model.sections.mekanikal);
+    const mekChk = document.getElementById('rpt-inc-mekanikal');
+    if (mekChk) mekChk.checked = Boolean(model.sections.mekanikal);
+    if (model.sections.mekanikal && model.mekanikal && typeof window.__mekanikalRenderReport === 'function') {
+      try { window.__mekanikalRenderReport(model.mekanikal); }
+      catch (mekErr) { console.error('Bagian Mekanikal laporan gagal dirender:', mekErr); }
+    }
+  }
   // =========================================================================
   // 5. EKSPOR MULTI-FORMAT: PDF, EXCEL MULTI-SHEET (.xls), CSV, SALIN TEKS
   // =========================================================================
@@ -3381,7 +6169,22 @@
         rowXml([]),
         rowXml([{ v: 'Cakupan Program Training — Safety Mandatory, Training HE & Training Non-HE (' + model.bounds.label + ')', s: 'title' }]),
         rowXml(['Kategori Program', 'Kelompok', 'Cakupan Dept / Unit / Topik Utama', 'Total', 'Done', 'Undone', '% Done', 'Jam'], 'hdr'),
-        ...(c.programScopes || []).map(s => rowXml([s.title, s.groupTag, s.detail, s.total, s.done, s.undone, round1(s.pct), round1(s.hours)]))
+        ...(c.programScopes || []).map(s => rowXml([s.title, s.groupTag, s.detail, s.total, s.done, s.undone, round1(s.pct), round1(s.hours)])),
+        ...(() => {
+          const smScope = (c.programScopes || []).find(s => s.key === 'safety_mandatory');
+          const mods = smScope && Array.isArray(smScope.jcsModules) ? smScope.jcsModules : [];
+          if (!mods.length) return [];
+          const totT = mods.reduce((a, m) => a + (m.target || 0), 0);
+          const totD = mods.reduce((a, m) => a + (m.done || 0), 0);
+          const totU = mods.reduce((a, m) => a + (m.undone || 0), 0);
+          return [
+            rowXml([]),
+            rowXml([{ v: 'Rincian 18 Modul Safety Mandatory — Matriks JCS Internal (' + c.asOfLabel + ')', s: 'title' }]),
+            rowXml(['Kode', 'Modul Safety Mandatory', 'Sesi Periode', 'Jam Periode', 'Target Wajib (JCS)', 'Done (Int)', 'Undone (Belum Ambil)', '% Done'], 'hdr'),
+            ...mods.map(m => rowXml([m.code, m.title, m.sessions || 0, round1(m.hours || 0), m.mapped ? m.target : '-', m.mapped ? m.done : '-', m.mapped ? m.undone : '-', m.mapped ? round1(m.pct) : '-'])),
+            rowXml(['TOTAL', '18 Modul Safety Mandatory (JCS Internal)', mods.reduce((a, m) => a + (m.sessions || 0), 0), round1(mods.reduce((a, m) => a + (m.hours || 0), 0)), totT, totD, totU, round1(calcPct(totD, totT))], 'tot')
+          ];
+        })()
       ];
       sheets.push(wsXml('Kepatuhan Pelatihan', [230, 85, 220, 85, 110, 75, 190, 90, 95, 75], sComp));
     }
@@ -3429,50 +6232,184 @@
         rowXml([{ v: 'Rincian Training HE (Unit Alat Berat & Pelatihan yang Diikuti)', s: 'title' }]),
         rowXml(['Unit Alat Berat', 'Area', 'Pelatihan / Kegiatan HE yang Diikuti', 'Total', 'Done', 'Undone', '% Done', 'Jam', 'Avg Nilai'], 'hdr'),
         ...(o.heDetailRows || []).map(u => rowXml([u.unit, u.area, u.trainingsText || '-', u.total, u.done, u.undone, round1(u.pct), round1(u.hours), u.avgScore != null ? round1(u.avgScore) : '-'])),
-        rowXml(['TOTAL HE', '', `${(o.heDetailRows || []).length} Unit`, heTot.total, heTot.done, heTot.undone, round1(calcPct(heTot.done, heTot.total)), round1(heTot.hours), heTot.scoreCount > 0 ? round1(heTot.scoreSum / heTot.scoreCount) : '-'], 'tot')
+        rowXml(['TOTAL HE', '', `${(o.heDetailRows || []).length} Unit`, heTot.total, heTot.done, heTot.undone, round1(calcPct(heTot.done, heTot.total)), round1(heTot.hours), heTot.scoreCount > 0 ? round1(heTot.scoreSum / heTot.scoreCount) : '-'], 'tot'),
+        ...((o.unitListCombo && o.unitListCombo.hasData) ? [
+          rowXml([]),
+          rowXml([{ v: 'Matriks Kombinasi Populasi Unit Fisik (unit_List) x Kesiapan Operator & Training HE', s: 'title' }]),
+          rowXml(['Rumpun Armada HE', 'Unit Fisik', 'Manufaktur Utama', 'Refresh Done', 'Refresh Undone', '% Done', 'Training HE', 'KIMPER Pass/Total', 'Rasio Op/Unit'], 'hdr'),
+          ...o.unitListCombo.familyRows.map(f => rowXml([
+            f.label, f.unitCount, f.topMfgText, f.refreshDone, f.refreshUndone, round1(f.refreshPct), f.trainTotal,
+            f.assessTotal > 0 ? `${f.assessPass}/${f.assessTotal}` : '-',
+            f.ratioDonePerUnit != null ? Math.round(f.ratioDonePerUnit * 100) / 100 : (f.isOps ? '-' : 'Non-Op')
+          ])),
+          rowXml([
+            `TOTAL ARMADA (${o.unitListCombo.opsUnitTotal} HE Ops + ${o.unitListCombo.auxUnitTotal} Pendukung)`,
+            o.unitListCombo.totalUnits, `${o.unitListCombo.manufacturerCount} Manufaktur`,
+            o.unitListCombo.opsRefreshDone, o.unitListCombo.opsRefreshUndone, round1(o.unitListCombo.opsRefreshPct),
+            o.unitListCombo.opsTrainTotal,
+            o.unitListCombo.opsAssessTotal > 0 ? `${o.unitListCombo.opsAssessPass}/${o.unitListCombo.opsAssessTotal}` : '-',
+            o.unitListCombo.overallRatioDone != null ? Math.round(o.unitListCombo.overallRatioDone * 100) / 100 : '-'
+          ], 'tot'),
+          rowXml([]),
+          rowXml([{ v: 'Rekap 28 Kategori Unit Fisik & Manufaktur (unit_List)', s: 'title' }]),
+          rowXml(['Kategori Unit (unit_List)', 'Jumlah Unit', '% Populasi', 'Manufaktur', 'Jumlah Unit Mfg', '% Mfg'], 'hdr'),
+          ...Array.from({ length: Math.max(o.unitListCombo.categoryCounts.length, o.unitListCombo.manufacturerCounts.length) }, (_, idx) => {
+            const cat = o.unitListCombo.categoryCounts[idx];
+            const mfg = o.unitListCombo.manufacturerCounts[idx];
+            return rowXml([
+              cat ? cat.label : '', cat ? cat.count : '', cat ? round1(calcPct(cat.count, o.unitListCombo.totalUnits)) : '',
+              mfg ? mfg.label : '', mfg ? mfg.count : '', mfg ? round1(calcPct(mfg.count, o.unitListCombo.totalUnits)) : ''
+            ]);
+          })
+        ] : [])
       ];
       sheets.push(wsXml('Operator & Armada', [200, 95, 250, 75, 75, 75, 75, 80, 80], sOp));
+
+      // Sheet tambahan khusus Nilai Pre-Test & Post-Test HE (semua dimensi)
+      if (o.prePostAnalytics && o.prePostAnalytics.hasData) {
+        const pp = o.prePostAnalytics;
+        const dimBlock = (title, colLbl, arr) => [
+          rowXml([]),
+          rowXml([{ v: title, s: 'title' }]),
+          rowXml([colLbl, 'Data Nilai', 'Total Baris', 'Avg Pre-Test', 'Avg Post-Test', 'Min Post', 'Max Post', 'Skor >= 80'], 'hdr'),
+          ...arr.map(r => rowXml([
+            r.label, r.scoredRows, r.totalRows,
+            r.avgPre != null ? round1(r.avgPre) : '-',
+            r.avgPost != null ? round1(r.avgPost) : '-',
+            r.minPost != null ? round1(r.minPost) : '-',
+            r.maxPost != null ? round1(r.maxPost) : '-',
+            r.postCount > 0 ? `${r.pass80Count}/${r.postCount}` : '-'
+          ]))
+        ];
+        const sPP = [
+          rowXml([{ v: 'Analisis Nilai Pre-Test & Post-Test HE (' + model.bounds.label + ')', s: 'title' }]),
+          rowXml(['Metrik Ringkasan', 'Nilai', 'Keterangan'], 'hdr'),
+          rowXml(['Avg Pre-Test', pp.avgPre != null ? round1(pp.avgPre) : '-', `${pp.preCount} data`]),
+          rowXml(['Avg Post-Test', pp.avgPost != null ? round1(pp.avgPost) : '-', `${pp.pass80Count}/${pp.postCount} skor >= 80`]),
+          rowXml(['Total Rekaman Bernilai', pp.scoredRows, `${pp.uniqueScoredPeople} peserta unik`]),
+          ...dimBlock('Rata-rata Pre-Test & Post-Test per Unit Alat Berat', 'Unit Alat Berat', pp.byUnit || []),
+          ...dimBlock('Rata-rata Pre-Test & Post-Test per Departemen', 'Departemen', pp.byDepartment || []),
+          ...dimBlock('Rata-rata Pre-Test & Post-Test per ' + (pp.crewDimLabel || 'Crew / Posisi'), pp.crewDimLabel || 'Crew / Posisi', pp.byCrew || []),
+          ...dimBlock('Rata-rata Pre-Test & Post-Test per Company / Mitra', 'Company', pp.byCompany || []),
+          ...dimBlock('Rata-rata Pre-Test & Post-Test per Pelatih / Assessor', 'Pelatih / Assessor', pp.byTrainer || []),
+          rowXml([]),
+          rowXml([{ v: 'Rincian Nilai Pre-Test & Post-Test per Operator / Peserta', s: 'title' }]),
+          rowXml(['Nama Operator / Peserta', 'ID', 'Crew / Posisi', 'Departemen', 'Company', 'Unit', 'Pelatih', 'Jumlah Uji', 'Avg Pre-Test', 'Avg Post-Test'], 'hdr'),
+          ...(pp.byOperator || []).map(r => rowXml([
+            r.label, r.empId || '-', r.position || '-', r.department || '-', r.company || '-',
+            r.unitsText || '-', r.trainersText || '-', r.scoredRows,
+            r.avgPre != null ? round1(r.avgPre) : '-',
+            r.avgPost != null ? round1(r.avgPost) : '-'
+          ]))
+        ];
+        sheets.push(wsXml('Nilai Pre-Post HE', [190, 95, 130, 120, 130, 150, 130, 75, 80, 80], sPP));
+      }
     }
 
-    // Sheet 5: Aktivitas Trainer
+    // Sheet 5: Aktivitas Trainer (Individual: Lnd_Trainer_List + 1 baris ringkasan "Trainer Lainnya (Non-L&D)")
     if (model.sections.trainer) {
       const vt = tr.viewTotals;
       const lt = tr.lndHoursTotals;
+      const oa = tr.otherAggregate;
+      const ora = tr.otherRatingAggregate;
+      const listed = tr.listedTrainers || [];
+      const otherDetails = tr.otherDetailList || [];
       const sTr = [
-        rowXml([{ v: 'Rekap Aktivitas Trainer, Nama Pelatihan, Jam Training & Evaluasi (' + model.bounds.label + ')', s: 'title' }]),
-        rowXml(['No', 'Nama Trainer', 'ID', 'Kelompok', 'Sumber', 'Nama Pelatihan & Avg Score', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done', '% Undone', 'Avg Score', 'Responden'], 'hdr'),
-        ...tr.viewList.map((t, i) => rowXml([
+        rowXml([{ v: 'Rekap Aktivitas Trainer — Individual Lnd_Trainer_List + Ringkasan Lainnya (' + model.bounds.label + ')', s: 'title' }]),
+        rowXml(['No', 'Nama Trainer', 'ID', 'Kelompok', 'Sumber', 'Nama Pelatihan & Avg Score', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done', '% Undone', 'Avg Score', 'Responden', 'HE Avg Pre', 'HE Avg Post'], 'hdr'),
+        ...listed.map((t, i) => rowXml([
           i + 1, t.name, t.id || '-', t.group, t.sourcesLabel, t.trainingsText || '-', t.sesi,
           round1(t.jamMengajar), round1(t.jamPeserta), t.total, t.done, t.undone,
-          round1(t.pctDone), round1(t.pctUndone), t.avgRating != null ? Math.round(t.avgRating * 100) / 100 : '-', t.evalCount || 0
+          round1(t.pctDone), round1(t.pctUndone), t.avgRating != null ? Math.round(t.avgRating * 100) / 100 : '-', t.evalCount || 0,
+          t.heAvgPre != null ? round1(t.heAvgPre) : '-', t.heAvgPost != null ? round1(t.heAvgPost) : '-'
         ])),
+        ...(oa ? [rowXml([
+          '+', oa.name, `${oa.count} trainer`, oa.group, oa.sourcesLabel, oa.trainingsText || '-', oa.sesi,
+          round1(oa.jamMengajar), round1(oa.jamPeserta), oa.total, oa.done, oa.undone,
+          round1(oa.pctDone), round1(oa.pctUndone), oa.avgRating != null ? Math.round(oa.avgRating * 100) / 100 : '-', oa.evalCount || 0,
+          oa.heAvgPre != null ? round1(oa.heAvgPre) : '-', oa.heAvgPost != null ? round1(oa.heAvgPost) : '-'
+        ])] : []),
         rowXml([
-          '', 'TOTAL', '', '', `${vt.activeCount} Trainer`, '', vt.sesi,
+          '', 'TOTAL', '', '', `${vt.activeCount} Trainer (${listed.length} L&D${oa ? ' + ' + oa.count + ' Lainnya' : ''})`, '', vt.sesi,
           round1(vt.jamMengajar), round1(vt.jamPeserta), vt.total, vt.done, vt.undone,
-          round1(vt.pctDone), round1(vt.pctUndone), vt.avgRating != null ? Math.round(vt.avgRating * 100) / 100 : '-', vt.evalCount || 0
+          round1(vt.pctDone), round1(vt.pctUndone), vt.avgRating != null ? Math.round(vt.avgRating * 100) / 100 : '-', vt.evalCount || 0,
+          '', ''
         ], 'tot'),
         rowXml([]),
-        rowXml([{ v: 'Jam Mengajar Khusus Trainer L&D — ' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ' (' + model.bounds.label + ')', s: 'title' }]),
-        rowXml(['No', 'Nama Trainer L&D', 'ID', 'Kelompok L&D', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done'], 'hdr'),
+        rowXml([{ v: 'Jam Mengajar Trainer L&D (' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ') + Agregat Lainnya (' + model.bounds.label + ')', s: 'title' }]),
+        rowXml(['No', 'Nama Trainer', 'ID', 'Kelompok', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done'], 'hdr'),
         ...(tr.lndHoursList || []).map((t, i) => rowXml([
           i + 1, t.name, t.id || '-', t.group, t.sesi, round1(t.jamMengajar), round1(t.jamPeserta), t.total, t.done, t.undone, round1(t.pctDone)
         ])),
+        ...(oa ? [rowXml([
+          '+', oa.name, `${oa.count} trainer`, oa.group, oa.sesi, round1(oa.jamMengajar), round1(oa.jamPeserta), oa.total, oa.done, oa.undone, round1(oa.pctDone)
+        ])] : []),
         rowXml([
-          '', 'TOTAL TRAINER L&D', '', `${lt.activeCount} Trainer L&D`, lt.sesi, round1(lt.jamMengajar), round1(lt.jamPeserta), lt.total, lt.done, lt.undone, round1(lt.pctDone)
+          '', 'TOTAL JAM MENGAJAR', '', `${vt.activeCount} Trainer (${lt.activeCount} L&D${oa ? ' + ' + oa.count + ' Lainnya' : ''})`,
+          vt.sesi, round1(vt.jamMengajar), round1(vt.jamPeserta), vt.total, vt.done, vt.undone, round1(vt.pctDone)
         ], 'tot'),
         rowXml([]),
-        rowXml([{ v: 'Rata-rata Rating Evaluasi Trainer L&D (' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ') — Weighted Average (Tanpa "Belum ada eval")', s: 'title' }]),
+        rowXml([{ v: 'Rata-rata Rating Evaluasi Trainer (' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ' + Lainnya) — Weighted Average (Tanpa "Belum ada eval")', s: 'title' }]),
         rowXml(['Peringkat', 'Nama Trainer', 'Kelompok', 'Weighted Avg Rating', 'Total Responden', 'Sesi Terevaluasi', 'Kategori Rating'], 'hdr'),
         ...(tr.ratingList || []).map((t, i) => rowXml([
           i + 1, t.name, t.group, Math.round(t.avgRating * 100) / 100, t.evalCount, t.evalSessions, ratingTierLabel(t.avgRating)
         ])),
+        ...(ora ? [rowXml([
+          '+', `${ora.name} (${ora.trainerCount} trainer)`, ora.group,
+          Math.round(ora.avgRating * 100) / 100, ora.evalCount, ora.evalSessions, ratingTierLabel(ora.avgRating)
+        ])] : []),
         rowXml([
-          '', 'RATA-RATA KESELURUHAN (WEIGHTED)', `${(tr.ratingList || []).length} Trainer`,
+          '', 'RATA-RATA KESELURUHAN (WEIGHTED)', `${(tr.ratingList || []).length} L&D${ora ? ' + ' + ora.trainerCount + ' Lainnya' : ''}`,
           tr.ratingOverallAvg != null ? Math.round(tr.ratingOverallAvg * 100) / 100 : '-',
           tr.ratingRespTotal || 0, '', tr.ratingOverallAvg != null ? ratingTierLabel(tr.ratingOverallAvg) : '-'
         ], 'tot')
       ];
-      sheets.push(wsXml('Aktivitas Trainer', [55, 175, 85, 185, 105, 290, 50, 80, 80, 80, 60, 60, 65, 65, 70, 70], sTr));
+      sheets.push(wsXml('Aktivitas Trainer', [55, 175, 95, 185, 115, 290, 50, 80, 80, 80, 60, 60, 65, 65, 70, 70, 75, 75], sTr));
+
+      // Sheet 6 (Terpisah): Detail Trainer Lainnya (rincian lengkap seluruh trainer Non-L&D)
+      if (otherDetails.length > 0) {
+        let odSesi = 0, odJamAjar = 0, odJamPes = 0, odTot = 0, odDone = 0, odUndone = 0, odEvalSum = 0, odEvalCnt = 0;
+        otherDetails.forEach(t => {
+          odSesi += Number(t.sesi || 0);
+          odJamAjar += Number(t.jamMengajar || 0);
+          odJamPes += Number(t.jamPeserta || 0);
+          odTot += Number(t.total || 0);
+          odDone += Number(t.done || 0);
+          odUndone += Number(t.undone || 0);
+          if (t.avgRating != null && t.evalCount > 0) {
+            odEvalSum += t.avgRating * t.evalCount;
+            odEvalCnt += t.evalCount;
+          }
+        });
+        const odPctDone = calcPct(odDone, odTot);
+        const odPctUndone = calcPct(odUndone, odTot);
+        const odAvgRate = odEvalCnt > 0 ? odEvalSum / odEvalCnt : null;
+        const sOther = [
+          rowXml([{ v: 'Detail Lengkap Trainer Lainnya (Non-L&D — Di Luar Lnd_Trainer_List) · ' + model.bounds.label, s: 'title' }]),
+          rowXml(['No', 'Nama Trainer', 'ID', 'Kelompok', 'Sumber', 'Nama Pelatihan & Avg Score', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done', '% Undone', 'Avg Score', 'Responden', 'HE Avg Pre', 'HE Avg Post'], 'hdr'),
+          ...otherDetails.map((t, i) => rowXml([
+            i + 1, t.name, t.id || '-', t.group || 'Non-L&D / Lainnya', t.sourcesLabel || 'Non-L&D', t.trainingsText || '-',
+            t.sesi, round1(t.jamMengajar), round1(t.jamPeserta), t.total, t.done, t.undone,
+            round1(t.pctDone), round1(t.pctUndone),
+            t.avgRating != null ? Math.round(t.avgRating * 100) / 100 : '-', t.evalCount || 0,
+            t.heAvgPre != null ? round1(t.heAvgPre) : '-', t.heAvgPost != null ? round1(t.heAvgPost) : '-'
+          ])),
+          rowXml([
+            '', 'TOTAL TRAINER LAINNYA', '', `${otherDetails.length} Trainer`, '', '', odSesi,
+            round1(odJamAjar), round1(odJamPes), odTot, odDone, odUndone,
+            round1(odPctDone), round1(odPctUndone),
+            odAvgRate != null ? Math.round(odAvgRate * 100) / 100 : '-', odEvalCnt,
+            '', ''
+          ], 'tot')
+        ];
+        sheets.push(wsXml('Detail Trainer Lainnya', [55, 185, 85, 150, 115, 300, 50, 80, 80, 80, 60, 60, 65, 65, 70, 70, 75, 75], sOther));
+      }
+    }
+
+    if (model.sections.mekanikal && model.mekanikal && typeof window.__mekanikalExcelSheets === 'function') {
+      window.__mekanikalExcelSheets(model.mekanikal).forEach(sh => {
+        sheets.push(wsXml(sh.name, sh.widths, sh.rows.map(r => rowXml(r))));
+      });
     }
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -3553,37 +6490,112 @@
       out.push(line(['Unit Alat Berat', 'Area', 'Pelatihan / Kegiatan HE', 'Total', 'Done', 'Undone', '% Done', 'Jam', 'Avg Nilai']));
       (o.heDetailRows || []).forEach(u => out.push(line([u.unit, u.area, u.trainingsText || '-', u.total, u.done, u.undone, u.pct.toFixed(1) + '%', u.hours.toFixed(1), fmtScore(u.avgScore)])));
       out.push('');
+      if (o.unitListCombo && o.unitListCombo.hasData) {
+        const ul = o.unitListCombo;
+        out.push(line(['=== MATRIKS KOMBINASI UNIT FISIK (unit_List) x OPERATOR & TRAINING HE ===']));
+        out.push(line(['Rumpun Armada HE', 'Unit Fisik', 'Manufaktur Utama', 'Refresh Done', 'Refresh Undone', '% Done', 'Training HE', 'KIMPER Pass/Total', 'Rasio Op/Unit']));
+        ul.familyRows.forEach(f => out.push(line([
+          f.label, f.unitCount, f.topMfgText, f.refreshDone, f.refreshUndone, f.refreshTotal > 0 ? f.refreshPct.toFixed(1) + '%' : '-',
+          f.trainTotal, f.assessTotal > 0 ? `${f.assessPass}/${f.assessTotal}` : '-',
+          f.ratioDonePerUnit != null ? f.ratioDonePerUnit.toFixed(2) + 'x' : (f.isOps ? '-' : 'Non-Op')
+        ])));
+        out.push(line([
+          'TOTAL ARMADA', ul.totalUnits, `${ul.manufacturerCount} Manufaktur`, ul.opsRefreshDone, ul.opsRefreshUndone,
+          ul.opsRefreshTotal > 0 ? ul.opsRefreshPct.toFixed(1) + '%' : '-', ul.opsTrainTotal,
+          ul.opsAssessTotal > 0 ? `${ul.opsAssessPass}/${ul.opsAssessTotal}` : '-',
+          ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + 'x' : '-'
+        ]));
+        out.push('');
+      }
+      if (o.prePostAnalytics && o.prePostAnalytics.hasData) {
+        const pp = o.prePostAnalytics;
+        const pushDimCsv = (title, colLbl, arr) => {
+          out.push(line(['=== ' + title + ' ===']));
+          out.push(line([colLbl, 'Data Nilai', 'Total Baris', 'Avg Pre-Test', 'Avg Post-Test', 'Skor >= 80']));
+          (arr || []).forEach(r => out.push(line([
+            r.label, r.scoredRows, r.totalRows, fmtScore(r.avgPre), fmtScore(r.avgPost),
+            r.postCount > 0 ? `${r.pass80Count}/${r.postCount}` : '-'
+          ])));
+          out.push('');
+        };
+        pushDimCsv('NILAI PRE-TEST & POST-TEST HE — PER UNIT', 'Unit Alat Berat', pp.byUnit);
+        pushDimCsv('NILAI PRE-TEST & POST-TEST HE — PER DEPARTEMEN', 'Departemen', pp.byDepartment);
+        pushDimCsv('NILAI PRE-TEST & POST-TEST HE — PER ' + (pp.crewDimLabel || 'CREW / POSISI').toUpperCase(), pp.crewDimLabel || 'Crew / Posisi', pp.byCrew);
+        pushDimCsv('NILAI PRE-TEST & POST-TEST HE — PER COMPANY', 'Company', pp.byCompany);
+        pushDimCsv('NILAI PRE-TEST & POST-TEST HE — PER PELATIH', 'Pelatih / Assessor', pp.byTrainer);
+        out.push(line(['=== NILAI PRE-TEST & POST-TEST HE — PER OPERATOR / PESERTA ===']));
+        out.push(line(['Nama Operator', 'ID', 'Crew / Posisi', 'Departemen', 'Company', 'Unit', 'Pelatih', 'Uji', 'Avg Pre-Test', 'Avg Post-Test']));
+        (pp.byOperator || []).forEach(r => out.push(line([
+          r.label, r.empId || '-', r.position || '-', r.department || '-', r.company || '-',
+          r.unitsText || '-', r.trainersText || '-', r.scoredRows,
+          fmtScore(r.avgPre), fmtScore(r.avgPost)
+        ])));
+        out.push('');
+      }
     }
 
     if (model.sections.trainer) {
-      const tr = model.trainer, vt = tr.viewTotals;
-      out.push(line(['=== AKTIVITAS TRAINER ===']));
+      const tr = model.trainer, vt = tr.viewTotals, oa = tr.otherAggregate, ora = tr.otherRatingAggregate;
+      const listed = tr.listedTrainers || [];
+      const otherDetails = tr.otherDetailList || [];
+      out.push(line(['=== AKTIVITAS TRAINER (Lnd_Trainer_List + RINGKASAN LAINNYA) ===']));
       out.push(line(['No', 'Nama Trainer', 'Kelompok', 'Sumber', 'Nama Pelatihan & Avg Score', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done', 'Avg Score', 'Responden']));
-      tr.viewList.forEach((t, i) => out.push(line([
+      listed.forEach((t, i) => out.push(line([
         i + 1, t.name, t.group, t.sourcesLabel, t.trainingsText || '-', t.sesi, t.jamMengajar.toFixed(1), t.jamPeserta.toFixed(1),
         t.total, t.done, t.undone, t.pctDone.toFixed(1) + '%', t.avgRating != null ? t.avgRating.toFixed(2) : '-', t.evalCount || 0
       ])));
+      if (oa) {
+        out.push(line([
+          '+', `${oa.name} (${oa.count} trainer)`, oa.group, oa.sourcesLabel, oa.trainingsText || '-', oa.sesi,
+          oa.jamMengajar.toFixed(1), oa.jamPeserta.toFixed(1), oa.total, oa.done, oa.undone,
+          oa.pctDone.toFixed(1) + '%', oa.avgRating != null ? oa.avgRating.toFixed(2) : '-', oa.evalCount || 0
+        ]));
+      }
       out.push(line([
         '', 'TOTAL', '', `${vt.activeCount} Trainer`, '', vt.sesi, vt.jamMengajar.toFixed(1), vt.jamPeserta.toFixed(1),
         vt.total, vt.done, vt.undone, vt.pctDone.toFixed(1) + '%', vt.avgRating != null ? vt.avgRating.toFixed(2) : '-', vt.evalCount || 0
       ]));
       out.push('');
-      out.push(line(['=== JAM MENGAJAR KHUSUS TRAINER L&D (' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ') ===']));
-      out.push(line(['No', 'Nama Trainer L&D', 'ID', 'Kelompok', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done']));
+      out.push(line(['=== JAM MENGAJAR TRAINER L&D (' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ') + AGREGAT LAINNYA ===']));
+      out.push(line(['No', 'Nama Trainer', 'ID', 'Kelompok', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done']));
       (tr.lndHoursList || []).forEach((t, i) => out.push(line([
         i + 1, t.name, t.id || '-', t.group, t.sesi, t.jamMengajar.toFixed(1), t.jamPeserta.toFixed(1), t.total, t.done, t.undone, t.pctDone.toFixed(1) + '%'
       ])));
+      if (oa) {
+        out.push(line([
+          '+', oa.name, `${oa.count} trainer`, oa.group, oa.sesi, oa.jamMengajar.toFixed(1), oa.jamPeserta.toFixed(1), oa.total, oa.done, oa.undone, oa.pctDone.toFixed(1) + '%'
+        ]));
+      }
       out.push('');
-      out.push(line(['=== RATA-RATA RATING EVALUASI TRAINER L&D (' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ' · WEIGHTED AVERAGE) ===']));
+      out.push(line(['=== RATA-RATA RATING EVALUASI TRAINER (' + (tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List') + ' + LAINNYA · WEIGHTED AVERAGE) ===']));
       out.push(line(['Peringkat', 'Nama Trainer', 'Kelompok', 'Weighted Avg Rating', 'Total Responden', 'Sesi Terevaluasi', 'Kategori Rating']));
       (tr.ratingList || []).forEach((t, i) => out.push(line([
         i + 1, t.name, t.group, t.avgRating.toFixed(2), t.evalCount, t.evalSessions, ratingTierLabel(t.avgRating)
       ])));
+      if (ora) {
+        out.push(line([
+          '+', `${ora.name} (${ora.trainerCount} trainer)`, ora.group, ora.avgRating.toFixed(2), ora.evalCount, ora.evalSessions, ratingTierLabel(ora.avgRating)
+        ]));
+      }
       out.push(line([
-        '', 'RATA-RATA KESELURUHAN', `${(tr.ratingList || []).length} Trainer`,
+        '', 'RATA-RATA KESELURUHAN', `${(tr.ratingList || []).length} L&D${ora ? ' + ' + ora.trainerCount + ' Lainnya' : ''}`,
         tr.ratingOverallAvg != null ? tr.ratingOverallAvg.toFixed(2) : '-', tr.ratingRespTotal || 0, '',
         tr.ratingOverallAvg != null ? ratingTierLabel(tr.ratingOverallAvg) : '-'
       ]));
+      if (otherDetails.length > 0) {
+        out.push('');
+        out.push(line(['=== DETAIL TRAINER LAINNYA (NON-L&D) ===']));
+        out.push(line(['No', 'Nama Trainer', 'Kelompok', 'Sumber', 'Nama Pelatihan & Avg Score', 'Sesi', 'Jam Mengajar', 'Jam Peserta', 'Total Peserta', 'Done', 'Undone', '% Done', 'Avg Score', 'Responden']));
+        otherDetails.forEach((t, i) => out.push(line([
+          i + 1, t.name, t.group || 'Non-L&D / Lainnya', t.sourcesLabel || 'Non-L&D', t.trainingsText || '-', t.sesi,
+          t.jamMengajar.toFixed(1), t.jamPeserta.toFixed(1), t.total, t.done, t.undone,
+          t.pctDone.toFixed(1) + '%', t.avgRating != null ? t.avgRating.toFixed(2) : '-', t.evalCount || 0
+        ])));
+      }
+    }
+    if (model.sections.mekanikal && model.mekanikal && typeof window.__mekanikalCsvLines === 'function') {
+      out.push('');
+      window.__mekanikalCsvLines(model.mekanikal).forEach(l => out.push(l.length ? line(l) : ''));
     }
     return '\uFEFF' + out.join('\r\n');
   }
@@ -3608,30 +6620,39 @@
     }
     if (model.sections.operator) {
       const o = model.operator;
+      const ul = o.unitListCombo;
+      const pp = o.prePostAnalytics;
       lines.push(
         `*2. Operator & Armada (${o.heModeLabel})*`,
+        ...(ul && ul.hasData ? [`• Populasi Armada (unit_List): ${fmtInt(ul.totalUnits)} unit fisik (${fmtInt(ul.opsUnitTotal)} HE Operasional, ${fmtInt(ul.auxUnitTotal)} Pendukung) · ${fmtInt(ul.categoryCount)} kategori · ${fmtInt(ul.manufacturerCount)} manufaktur · Rasio Op Done/Unit HE: ${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'}`] : []),
         `• Refresh Operator: Done ${fmtInt(o.refAll.done)} | Undone ${fmtInt(o.refAll.undone)} | Total ${fmtInt(o.refAll.total)} (${fmtPct(o.refAll.pct, o.refAll.total > 0)}) [Mining ${o.refMining.pct.toFixed(1)}% (${fmtInt(o.miningUnitRows.length)} unit), Processing ${o.refProcessing.pct.toFixed(1)}% (${fmtInt(o.processingUnitRows.length)} unit)]`,
         `• Training HE: Done ${fmtInt(o.trHe.done)} | Undone ${fmtInt(o.trHe.undone)} | Total ${fmtInt(o.trHe.total)} (${fmtPct(o.trHe.pct, o.trHe.total > 0)}) · ${fmtHrs(o.trHe.hours)} jam`,
         `• Assessment HE / KIMPER: Kompeten ${fmtInt(o.asHe.done)} | Belum ${fmtInt(o.asHe.undone)} | Total ${fmtInt(o.asHe.total)} (${fmtPct(o.asHe.pct, o.asHe.total > 0)})`,
+        ...(pp && pp.hasData ? [`• Nilai Pre-Test & Post-Test HE: Avg Pre ${fmtScore(pp.avgPre)} → Avg Post ${fmtScore(pp.avgPost)} · ${fmtInt(pp.scoredRows)} rekaman / ${fmtInt(pp.uniqueScoredPeople)} peserta unik`] : []),
         ''
       );
     }
     if (model.sections.trainer) {
       const vt = model.trainer.viewTotals;
       const lt = model.trainer.lndHoursTotals;
+      const oa = model.trainer.otherAggregate;
+      const ora = model.trainer.otherRatingAggregate;
       const top3 = (model.trainer.lndHoursList || []).slice(0, 3)
         .map((t, i) => `  ${i + 1}. ${t.name}: ${fmtHrs(t.jamMengajar)}j ajar, ${fmtHrs(t.jamPeserta)}j peserta, Done ${fmtInt(t.done)}/${fmtInt(t.total)} (${t.pctDone.toFixed(1)}%)${t.avgRating != null ? ' · Rating ★ ' + t.avgRating.toFixed(2) : ''}`);
       const topRate = (model.trainer.ratingList || []).slice(0, 3)
         .map((t, i) => `  ${i + 1}. ${t.name}: ★ ${t.avgRating.toFixed(2)} (${fmtInt(t.evalCount)} resp)`);
       lines.push(
         `*3. Aktivitas Trainer*`,
-        `• Trainer Aktif: ${fmtInt(vt.activeCount)} trainer (L&D Roster: ${fmtInt(lt.activeCount)} trainer · ${fmtHrs(lt.jamMengajar)} jam ajar)`,
+        `• Trainer Aktif: ${fmtInt(vt.activeCount)} trainer (L&D Roster: ${fmtInt(lt.activeCount)} trainer · ${fmtHrs(lt.jamMengajar)} jam ajar${oa ? ` | Trainer Lainnya Non-L&D: ${fmtInt(oa.count)} trainer · ${fmtHrs(oa.jamMengajar)} jam ajar` : ''})`,
         `• Jam Training (Semua): ${fmtHrs(vt.jamMengajar)} jam mengajar | ${fmtHrs(vt.jamPeserta)} jam peserta (man-hours)`,
         `• Peserta: Done ${fmtInt(vt.done)} (${fmtPct(vt.pctDone, vt.total > 0)}) | Undone ${fmtInt(vt.undone)} (${fmtPct(vt.pctUndone, vt.total > 0)}) | Total ${fmtInt(vt.total)}`,
-        ...(model.trainer.ratingOverallAvg != null ? [`• Rating Evaluasi (Weighted Avg): ★ ${model.trainer.ratingOverallAvg.toFixed(2)} dari ${fmtInt(model.trainer.ratingRespTotal)} responden`] : []),
+        ...(model.trainer.ratingOverallAvg != null ? [`• Rating Evaluasi (Weighted Avg): ★ ${model.trainer.ratingOverallAvg.toFixed(2)} dari ${fmtInt(model.trainer.ratingRespTotal)} responden${ora ? ` (Lainnya Non-L&D: ★ ${ora.avgRating.toFixed(2)}, ${fmtInt(ora.evalCount)} resp)` : ''}`] : []),
         ...(top3.length ? ['• Top Jam Mengajar Trainer L&D:', ...top3] : []),
-        ...(topRate.length ? ['• Top Rating Evaluasi Trainer:', ...topRate] : [])
+        ...(topRate.length ? ['• Top Rating Evaluasi Trainer L&D:', ...topRate] : [])
       );
+    }
+    if (model.sections.mekanikal && model.mekanikal && typeof window.__mekanikalSummaryLines === 'function') {
+      lines.push('', '*4. Mekanikal (Asesmen Kompetensi)*', ...window.__mekanikalSummaryLines(model.mekanikal));
     }
     return lines.join('\n').trim();
   }
@@ -3639,14 +6660,1131 @@
   // =========================================================================
   // 6. AKSI INTERAKTIF & HANDLER GLOBAL
   // =========================================================================
+  // =========================================================================
+  // 7B. EXECUTIVE SUMMARY & KPI DASHBOARD SCORECARD (RINGKASAN & LAPORAN)
+  // =========================================================================
+    const FOCUS_LABELS = {
+      safety: 'Safety Mandatory',
+      induction: 'Induksi',
+      he: 'HE / Heavy Equipment',
+      other: 'Lainnya / Non-HE'
+    };
+    const renderEscFocusChipHtml = () => {
+      const fg = ESC_STATE.focusGroup;
+      if (!fg || !FOCUS_LABELS[fg]) return '';
+      return `<button type="button" class="esc-focus-chip" data-esc-clear-focus="1" title="Klik untuk menghapus sorotan program">
+        <span>Fokus: ${esc(FOCUS_LABELS[fg])}</span>
+        <span aria-hidden="true">×</span>
+      </button>`;
+    };
+
+    const syncEscDetailButtons = () => {
+      ['esc-detail-toggle-btn', 'esc-rpt-detail-toggle-btn'].forEach(id => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        const on = Boolean(ESC_STATE.showDetailRows);
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+    };
+
+    const syncEscInteractiveDom = (gridEl, hoverGroup) => {
+      syncEscDetailButtons();
+      const targetGroup = hoverGroup || ESC_STATE.focusGroup || '';
+      const grids = gridEl
+        ? [gridEl]
+        : [document.getElementById('esc-summary-grid'), document.getElementById('esc-rpt-grid')].filter(Boolean);
+      grids.forEach(g => {
+        g.querySelectorAll('.esc-bd-row[data-sc-group]').forEach(row => {
+          const grp = row.getAttribute('data-sc-group') || '';
+          const match = Boolean(targetGroup && grp === targetGroup);
+          const locked = Boolean(ESC_STATE.focusGroup && grp === ESC_STATE.focusGroup);
+          row.classList.toggle('is-focused', match);
+          row.classList.toggle('is-dimmed', Boolean(targetGroup && !match));
+          row.setAttribute('aria-pressed', String(locked));
+        });
+      });
+    };
+
+    function wireExecScorecardInteractions() {
+      if (typeof document === 'undefined' || window.__escInteractiveWired) return;
+      window.__escInteractiveWired = true;
+
+      document.addEventListener('click', ev => {
+        const clearBtn = ev.target.closest('[data-esc-clear-focus]');
+        if (clearBtn) {
+          ESC_STATE.focusGroup = '';
+          refreshEscFocusViews();
+          return;
+        }
+        const monthlyProgBtn = ev.target.closest('[data-esc-monthly-prog]');
+        if (monthlyProgBtn) {
+          const grp = monthlyProgBtn.getAttribute('data-esc-monthly-prog') || 'all';
+          ESC_STATE.focusGroup = grp === 'all' ? '' : grp;
+          refreshEscFocusViews();
+          return;
+        }
+        const toggleMonthlyBtn = ev.target.closest('[data-esc-toggle-monthly]');
+        if (toggleMonthlyBtn) {
+          ESC_STATE.showMonthlyPanel = !ESC_STATE.showMonthlyPanel;
+          refreshEscFocusViews();
+          return;
+        }
+        const drillMonthRow = ev.target.closest('[data-esc-drill-month]');
+        if (drillMonthRow) {
+          const mk = drillMonthRow.getAttribute('data-esc-drill-month') || '';
+          const srcKind = drillMonthRow.getAttribute('data-esc-drill-source') || 'summary';
+          if (mk) {
+            if (srcKind === 'report' && typeof window.drilldownReportMonth === 'function') {
+              window.drilldownReportMonth(mk);
+            } else if (typeof window.drilldownExecScorecardMonth === 'function') {
+              window.drilldownExecScorecardMonth(mk);
+            }
+          }
+          return;
+        }
+        const jumpBtn = ev.target.closest('[data-esc-jump-tab]');
+        if (jumpBtn) {
+          ev.stopPropagation();
+          const tabId = Number(jumpBtn.getAttribute('data-esc-jump-tab'));
+          if (tabId && typeof window.switchDashboardTab === 'function') {
+            window.switchDashboardTab(tabId);
+          }
+          return;
+        }
+        const openSessBtn = ev.target.closest('[data-esc-open-sessions]');
+        if (openSessBtn) {
+          ev.stopPropagation();
+          const srcFilter = openSessBtn.getAttribute('data-esc-open-sessions') || 'all';
+          const srcKind = openSessBtn.getAttribute('data-esc-sessions-ctx') || 'summary';
+          if (typeof window.openExecSessionsModal === 'function') {
+            window.openExecSessionsModal(srcKind, srcFilter, ESC_STATE.focusGroup || 'all', 'all');
+          }
+          return;
+        }
+        const bdRow = ev.target.closest('.esc-bd-row[data-sc-group]');
+        if (bdRow) {
+          const grp = bdRow.getAttribute('data-sc-group') || '';
+          ESC_STATE.focusGroup = ESC_STATE.focusGroup === grp ? '' : grp;
+          refreshEscFocusViews();
+        }
+      });
+
+      document.addEventListener('keydown', ev => {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        const bdRow = ev.target.closest && ev.target.closest('.esc-bd-row[data-sc-group]');
+        if (!bdRow) return;
+        ev.preventDefault();
+        const grp = bdRow.getAttribute('data-sc-group') || '';
+        ESC_STATE.focusGroup = ESC_STATE.focusGroup === grp ? '' : grp;
+        refreshEscFocusViews();
+      });
+
+      document.addEventListener('pointerover', ev => {
+        if (ev.pointerType && ev.pointerType !== 'mouse') return;
+        if (ESC_STATE.focusGroup) return;
+        const bdRow = ev.target.closest && ev.target.closest('.esc-bd-row[data-sc-group]');
+        if (!bdRow) return;
+        const grid = bdRow.closest('.esc-grid');
+        if (grid) syncEscInteractiveDom(grid, bdRow.getAttribute('data-sc-group') || '');
+      });
+
+      document.addEventListener('pointerout', ev => {
+        if (ev.pointerType && ev.pointerType !== 'mouse') return;
+        if (ESC_STATE.focusGroup) return;
+        const bdRow = ev.target.closest && ev.target.closest('.esc-bd-row[data-sc-group]');
+        if (!bdRow) return;
+        const nextRow = ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.esc-bd-row[data-sc-group]');
+        if (nextRow === bdRow) return;
+        const grid = bdRow.closest('.esc-grid');
+        if (grid && !nextRow) syncEscInteractiveDom(grid, '');
+      });
+    }
+
+    function refreshEscFocusViews() {
+      syncEscInteractiveDom();
+      const updateTagHost = (hostId, tags) => {
+        const host = document.getElementById(hostId);
+        if (!host) return;
+        const badges = (tags || []).map(tag => `<span class="esc-tile-badge">${esc(tag)}</span>`);
+        const chip = renderEscFocusChipHtml();
+        if (chip) badges.push(chip);
+        host.innerHTML = badges.join('');
+        host.classList.toggle('hidden', !badges.length);
+      };
+      if (lastExecScorecard) {
+        updateTagHost('esc-summary-filter-tags', lastExecScorecard.activeFilterTags);
+        const sumMonthlyEl = document.getElementById('esc-summary-monthly');
+        if (sumMonthlyEl) {
+          const mHtml = renderExecutiveScorecardMonthlyHtml(lastExecScorecard, { isReport: false });
+          sumMonthlyEl.innerHTML = mHtml;
+          sumMonthlyEl.classList.toggle('hidden', !mHtml);
+        }
+      }
+      if (lastReportModel && lastReportModel.scorecard) {
+        updateTagHost('esc-rpt-filter-tags', lastReportModel.scorecard.activeFilterTags);
+        const rptMonthlyEl = document.getElementById('esc-rpt-monthly');
+        if (rptMonthlyEl) {
+          const mHtml = renderExecutiveScorecardMonthlyHtml(lastReportModel.scorecard, { isReport: true });
+          rptMonthlyEl.innerHTML = mHtml;
+          rptMonthlyEl.classList.toggle('hidden', !mHtml);
+        }
+      }
+    }
+
+    function renderExecutiveScorecardMonthlyHtml(sc, opts) {
+      if (!sc || sc.mode !== 'year' || !Array.isArray(sc.monthlyBreakdown) || !sc.monthlyBreakdown.length) {
+        return '';
+      }
+      wireExecScorecardInteractions();
+      const isReportView = Boolean(opts && opts.isReport);
+      const srcKind = isReportView ? 'report' : 'summary';
+      const activeProg = ['safety', 'induction', 'he', 'other'].includes(ESC_STATE.focusGroup)
+        ? ESC_STATE.focusGroup
+        : 'all';
+      const expanded = ESC_STATE.showMonthlyPanel !== false;
+      const pills = [
+        { key: 'all', label: 'Semua Program', dot: '' },
+        { key: 'safety', label: 'Safety Mandatory', dot: 'safety' },
+        { key: 'induction', label: 'Induksi', dot: 'induction' },
+        { key: 'he', label: 'HE', dot: 'he' },
+        { key: 'other', label: 'Lainnya', dot: 'other' }
+      ];
+      const pillsHtml = pills.map(p => {
+        const active = activeProg === p.key;
+        const dotHtml = p.dot ? `<span class="esc-bd-dot is-${p.dot}"></span>` : '';
+        return `<button type="button" class="esc-monthly-pill${active ? ' is-active' : ''}" data-esc-monthly-prog="${p.key}" aria-pressed="${String(active)}">${dotHtml}<span>${esc(p.label)}</span></button>`;
+      }).join('');
+
+      const headerHtml = `<div class="esc-monthly-hdr">
+        <div class="esc-monthly-title-wrap">
+          <div class="esc-monthly-title">
+            <span class="material-symbols-outlined text-[16px] text-[#B29146]">calendar_month</span>
+            <span>Breakdown Bulanan — Tahun ${esc(sc.period)} (Jan – Des)</span>
+          </div>
+          <div class="esc-monthly-sub">Klik baris bulan untuk membuka snapshot Monthly bulan tersebut · Filter program sinkron dengan kartu di atas</div>
+        </div>
+        <div class="esc-monthly-actions">
+          <div class="esc-monthly-pills" role="group" aria-label="Filter program breakdown bulanan">${pillsHtml}</div>
+          <button type="button" class="esc-ctrl-btn" data-esc-toggle-monthly="1" aria-expanded="${String(expanded)}">
+            <span class="material-symbols-outlined text-[15px]">${expanded ? 'expand_less' : 'expand_more'}</span>
+            <span>${expanded ? 'Sembunyikan' : 'Tampilkan'}</span>
+          </button>
+        </div>
+      </div>`;
+
+      if (!expanded) return headerHtml;
+
+      const rowsData = sc.monthlyBreakdown.map(m => ({ m, g: m[activeProg] || m.all }));
+      const maxSess = Math.max(1, ...rowsData.map(x => Number(x.g.sessions || 0)));
+      const maxHrs = Math.max(1, ...rowsData.map(x => Number(x.g.manHours || 0)));
+      const maxEmp = Math.max(1, ...rowsData.map(x => Number(x.g.unique || 0)));
+      const maxAss = Math.max(1, ...rowsData.map(x => Number(x.g.assessTotal || 0)));
+
+      const progDotForScope = sk => sk === 'safety_mandatory' ? 'safety' : (sk === 'induction' ? 'induction' : (sk === 'he_training' ? 'he' : 'other'));
+      const renderSplitBar = (val, intVal, extVal, maxVal, mixVal) => {
+        if (!val || !maxVal) return '';
+        const iv = Number(intVal || 0), mv = Number(mixVal || 0), ev = Number(extVal || 0);
+        const sum = iv + mv + ev;
+        const factor = sum > 0 ? (val / maxVal) * (100 / sum) : 0;
+        const iw = Math.min(100, Math.max(0, iv * factor));
+        const mw = Math.min(100 - iw, Math.max(0, mv * factor));
+        const ew = Math.min(100 - iw - mw, Math.max(0, ev * factor));
+        return `<div class="esc-m-bar" aria-hidden="true">${iw > 0 ? `<span class="esc-bd-bar-int" style="width:${iw.toFixed(1)}%"></span>` : ''}${mw > 0 ? `<span class="esc-bd-bar-mix" style="width:${mw.toFixed(1)}%"></span>` : ''}${ew > 0 ? `<span class="esc-bd-bar-ext" style="width:${ew.toFixed(1)}%"></span>` : ''}</div>`;
+      };
+
+      const bodyRowsHtml = rowsData.map(({ m, g }) => {
+        const hasActivity = g.sessions > 0 || g.manHours > 0 || g.unique > 0 || g.assessTotal > 0 || g.planned > 0 || m.jcsAdded > 0;
+        const clickable = !m.isFuture || hasActivity;
+        const rowCls = `${clickable ? 'is-clickable' : ''}${m.isFuture && !hasActivity ? ' is-future' : ''}`.trim();
+        const rowAttr = clickable
+          ? ` class="${rowCls}" data-esc-drill-month="${esc(m.monthKey)}" data-esc-drill-source="${srcKind}" title="Klik untuk melihat detail bulan ${esc(m.fullLabel)}"`
+          : ` class="${rowCls}"`;
+
+        const sIntOnly = Number(g.sessionsIntOnly || 0);
+        const sExtOnly = Number(g.sessionsExtOnly || 0);
+        const sMixed = Number(g.sessionsMixed || 0);
+        const sessCell = g.sessions > 0 || g.planned > 0
+          ? `<div class="esc-m-main">${esc(fmtInt(g.sessions))} sesi</div>
+             <div class="esc-m-sub" title="Khusus Internal (${fmtInt(sIntOnly)}) + Khusus Mitra (${fmtInt(sExtOnly)}) + Campuran (${fmtInt(sMixed)}) = ${fmtInt(g.sessions)} sesi">Kh. Int ${esc(fmtInt(sIntOnly))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(sExtOnly))}</span> · <span class="esc-m-mix">Camp ${esc(fmtInt(sMixed))}</span>${g.planned > 0 ? ` · Jdwl ${esc(fmtInt(g.planned))}` : ''}</div>
+             ${renderSplitBar(g.sessions, sIntOnly, sExtOnly, maxSess, sMixed)}`
+          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
+
+        const hrsCell = g.manHours > 0 || g.teachHours > 0
+          ? `<div class="esc-m-main">${esc(fmtHrs(g.manHours))} j</div>
+             <div class="esc-m-sub">Int ${esc(fmtHrs(g.intHours))} · <span class="esc-m-mitra">Mitra ${esc(fmtHrs(g.extHours))}</span>${g.teachHours > 0 ? ` · Ajar ${esc(fmtHrs(g.teachHours))}` : ''}</div>
+             ${renderSplitBar(g.manHours, g.intHours, g.extHours, maxHrs)}`
+          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
+
+        const empCell = g.unique > 0
+          ? `<div class="esc-m-main">${g.uniqueNamed > 0 ? esc(fmtInt(g.unique)) + ' org' : '+' + esc(fmtInt(g.logParticipants)) + ' log'}</div>
+             <div class="esc-m-sub">${g.uniqueNamed > 0 ? `Int ${esc(fmtInt(g.intUnique))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(g.extUnique))}</span> · Hadir ${esc(fmtInt(g.attDone))}${g.logParticipants > 0 ? ` · +${esc(fmtInt(g.logParticipants))} log` : ''}` : 'Log Aktivitas'}</div>
+             ${g.uniqueNamed > 0 ? renderSplitBar(g.unique, g.intUnique, g.extUnique, maxEmp) : ''}`
+          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
+
+        let compCell = `<div class="esc-m-main text-[#9CA3AF]">—</div>`;
+        if (activeProg === 'all' || activeProg === 'safety') {
+          if (m.jcsPct != null && m.jcsTarget > 0) {
+            const deltaTxt = m.jcsAdded > 0 ? ` <span class="esc-m-delta">(+${esc(fmtInt(m.jcsAdded))})</span>` : '';
+            const mitraTxt = m.mitraSafetyTotal > 0
+              ? ` · <span class="esc-m-mitra">Mitra ${esc(fmtInt(m.mitraSafetyDone))}/${esc(fmtInt(m.mitraSafetyTotal))}</span>`
+              : '';
+            compCell = `<div class="esc-m-main">${m.jcsPct.toFixed(1)}%${deltaTxt}</div>
+              <div class="esc-m-sub">${esc(fmtInt(m.jcsDone))}/${esc(fmtInt(m.jcsTarget))} JCS${mitraTxt}</div>
+              <div class="esc-m-bar" aria-hidden="true"><span class="esc-bd-bar-pass" style="width:${Math.min(100, Math.max(0, m.jcsPct)).toFixed(1)}%"></span></div>`;
+          }
+        } else if (g.recTotal > 0) {
+          const rPct = calcPct(g.recDone, g.recTotal);
+          compCell = `<div class="esc-m-main">${esc(fmtInt(g.recDone))}/${esc(fmtInt(g.recTotal))} (${rPct.toFixed(0)}%)</div>
+            <div class="esc-m-sub">Int ${esc(fmtInt(g.recIntDone))}/${esc(fmtInt(g.recIntTotal))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(g.recExtDone))}/${esc(fmtInt(g.recExtTotal))}</span></div>
+            <div class="esc-m-bar" aria-hidden="true"><span class="esc-bd-bar-pass" style="width:${Math.min(100, Math.max(0, rPct)).toFixed(1)}%"></span></div>`;
+        }
+
+        const assessCell = g.assessTotal > 0
+          ? `<div class="esc-m-main">${esc(fmtInt(g.assessTotal))}${g.assessEval > 0 ? ` <span class="esc-m-delta">(${calcPct(g.assessPass, g.assessEval).toFixed(0)}%)</span>` : ''}</div>
+             <div class="esc-m-sub">Int ${esc(fmtInt(g.assessInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(g.assessExt))}</span></div>
+             ${renderSplitBar(g.assessTotal, g.assessInt, g.assessExt, maxAss)}`
+          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
+
+        const uniqueDots = Array.from(new Set((g.scopes || []).map(progDotForScope)));
+        const initCell = g.initiativesCount > 0
+          ? `<div class="esc-m-main">${activeProg === 'all' ? `${esc(fmtInt(g.initiativesCount))} prog` : 'Aktif'}</div>
+             <div class="esc-m-dots">${uniqueDots.map(d => `<span class="esc-bd-dot is-${esc(d)}" title="${esc(d)}"></span>`).join('')}</div>`
+          : `<div class="esc-m-main text-[#9CA3AF]">—</div>`;
+
+        return `<tr${rowAttr}>
+          <td><button type="button" class="esc-m-btn"${clickable ? '' : ' disabled'}><span>${esc(m.label)} ${esc(sc.period)}</span>${clickable ? '<span class="material-symbols-outlined esc-m-arrow">arrow_forward</span>' : ''}</button></td>
+          <td>${sessCell}</td>
+          <td>${hrsCell}</td>
+          <td>${empCell}</td>
+          <td>${compCell}</td>
+          <td>${assessCell}</td>
+          <td>${initCell}</td>
+        </tr>`;
+      }).join('');
+
+      // Footer ringkasan tahunan sesuai program aktif (agar konsisten dengan angka kartu)
+      const findBd = (arr, key) => (Array.isArray(arr) ? arr.find(x => x.key === key) : null) || {};
+      let totSess = sc.sessions.delivered, totSessIntOnly = sc.sessions.internalOnlyDelivered || 0, totSessExtOnly = sc.sessions.externalOnlyDelivered || 0, totSessMix = sc.sessions.mixedDelivered || 0, totPlan = sc.sessions.planned || 0;
+      let totHrs = sc.learningHours.manHours || 0, totHrsInt = sc.learningHours.internalHours || 0, totHrsExt = sc.learningHours.externalHours || 0, totTeach = sc.learningHours.teachingHours || 0;
+      let totEmp = sc.employeesTrained.unique || 0, totEmpInt = sc.employeesTrained.internalUnique || 0, totEmpExt = sc.employeesTrained.externalUnique || 0, totAtt = sc.employeesTrained.totalAttendances || 0, totLogP = sc.employeesTrained.logOnlyParticipants || 0;
+      let totAss = sc.assessments.total || 0, totAssInt = sc.assessments.internalTotal || 0, totAssExt = sc.assessments.externalTotal || 0, totAssPass = sc.assessments.passTotal || 0, totAssEval = sc.assessments.evalTotal || 0;
+      let totCompHtml = sc.mandatoryCompliance.target > 0
+        ? `<div class="esc-m-main">${sc.mandatoryCompliance.pct.toFixed(1)}%</div><div class="esc-m-sub">${esc(fmtInt(sc.mandatoryCompliance.done))}/${esc(fmtInt(sc.mandatoryCompliance.target))} JCS · <span class="esc-m-mitra">Mitra ${esc(fmtInt(sc.mandatoryCompliance.externalSafetyDone || 0))}/${esc(fmtInt(sc.mandatoryCompliance.externalSafetyTotal || 0))}</span></div>`
+        : '<div class="esc-m-main">—</div>';
+      let totInitTxt = `${fmtInt(sc.initiatives.count)} prog`;
+
+      if (activeProg !== 'all') {
+        const sb = findBd(sc.sessions.breakdown, activeProg);
+        totSess = sb.total || 0; totSessIntOnly = sb.intOnly || 0; totSessExtOnly = sb.extOnly || 0; totSessMix = sb.mixed || 0; totPlan = sb.planned || 0;
+        const hb = findBd(sc.learningHours.breakdown, activeProg);
+        totHrs = hb.total || 0; totHrsInt = hb.intHours || 0; totHrsExt = hb.extHours || 0; totTeach = hb.teachHours || 0;
+        const eb = findBd(sc.employeesTrained.breakdown, activeProg);
+        totEmp = eb.unique > 0 ? eb.unique : (eb.logParticipants || 0);
+        totEmpInt = eb.intUnique || 0; totEmpExt = eb.extUnique || 0; totAtt = eb.attDone || 0; totLogP = eb.logParticipants || 0;
+        const ab = findBd(sc.assessments.breakdown, activeProg);
+        totAss = ab.total || 0; totAssInt = ab.intCount || 0; totAssExt = ab.extCount || 0; totAssPass = ab.pass || 0; totAssEval = ab.evalTotal || 0;
+        if (activeProg !== 'safety') {
+          const cb = findBd(sc.mandatoryCompliance.breakdown, activeProg);
+          const rTot = cb.recTotal || 0, rDone = cb.recDone || 0;
+          totCompHtml = rTot > 0
+            ? `<div class="esc-m-main">${esc(fmtInt(rDone))}/${esc(fmtInt(rTot))} (${calcPct(rDone, rTot).toFixed(0)}%)</div><div class="esc-m-sub">Int ${esc(fmtInt(cb.recIntDone || 0))}/${esc(fmtInt(cb.recIntTotal || 0))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(cb.recExtDone || 0))}/${esc(fmtInt(cb.recExtTotal || 0))}</span></div>`
+            : '<div class="esc-m-main">—</div>';
+        }
+        const ib = findBd(sc.initiatives.breakdown, activeProg);
+        totInitTxt = ib.total > 0 ? `${fmtInt(ib.total)} pst` : '—';
+      }
+
+      const footHtml = `<tfoot>
+        <tr>
+          <td>Total / Akhir ${esc(sc.period)}</td>
+          <td>
+            <div class="esc-m-main">${esc(fmtInt(totSess))} sesi</div>
+            <div class="esc-m-sub" title="Khusus Internal (${fmtInt(totSessIntOnly)}) + Khusus Mitra (${fmtInt(totSessExtOnly)}) + Campuran (${fmtInt(totSessMix)}) = ${fmtInt(totSess)} sesi">Kh. Int ${esc(fmtInt(totSessIntOnly))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(totSessExtOnly))}</span> · <span class="esc-m-mix">Camp ${esc(fmtInt(totSessMix))}</span>${totPlan > 0 ? ` · Jdwl ${esc(fmtInt(totPlan))}` : ''}</div>
+          </td>
+          <td>
+            <div class="esc-m-main">${esc(fmtHrs(totHrs))} j</div>
+            <div class="esc-m-sub">Int ${esc(fmtHrs(totHrsInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtHrs(totHrsExt))}</span> · Ajar ${esc(fmtHrs(totTeach))}</div>
+          </td>
+          <td>
+            <div class="esc-m-main">${esc(fmtInt(totEmp))} org <span class="font-normal text-[9.5px] text-[#6B7280]">(unik thn)</span></div>
+            <div class="esc-m-sub">Int ${esc(fmtInt(totEmpInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(totEmpExt))}</span> · Hadir ${esc(fmtInt(totAtt))}${totLogP > 0 ? ` · +${esc(fmtInt(totLogP))} log` : ''}</div>
+          </td>
+          <td>${totCompHtml}</td>
+          <td>
+            <div class="esc-m-main">${esc(fmtInt(totAss))}${totAssEval > 0 ? ` <span class="esc-m-delta">(${calcPct(totAssPass, totAssEval).toFixed(0)}%)</span>` : ''}</div>
+            <div class="esc-m-sub">Int ${esc(fmtInt(totAssInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(totAssExt))}</span></div>
+          </td>
+          <td><div class="esc-m-main">${esc(totInitTxt)}</div></td>
+        </tr>
+      </tfoot>`;
+
+      return `${headerHtml}
+        <div class="esc-monthly-wrap">
+          <table class="esc-monthly-table">
+            <thead>
+              <tr>
+                <th>Bulan</th>
+                <th>Training Sessions</th>
+                <th>Learning Hours</th>
+                <th>Employees Trained</th>
+                <th>${activeProg === 'all' || activeProg === 'safety' ? 'Mandatory Compliance' : 'Penyelesaian Program'}</th>
+                <th>Assessments</th>
+                <th>Program Aktif</th>
+              </tr>
+            </thead>
+            <tbody>${bodyRowsHtml}</tbody>
+            ${footHtml}
+          </table>
+        </div>`;
+    }
+
+    function renderExecutiveScorecardTilesHtml(sc, opts) {
+      if (!sc) return '';
+      wireExecScorecardInteractions();
+      const isReportView = Boolean(opts && opts.isReport);
+      const showDetails = ESC_STATE.showDetailRows !== false;
+      const s = sc.sessions;
+      const h = sc.learningHours;
+      const e = sc.employeesTrained;
+      const c = sc.mandatoryCompliance;
+      const a = sc.assessments;
+      const i = sc.initiatives;
+
+      const splitBar = (intTxt, extTxt) => `
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] leading-snug mb-1">
+          <span class="font-semibold text-[#1D3B2F]">Internal: <span class="tabular-nums">${esc(intTxt)}</span></span>
+          <span class="font-semibold text-[#1D4ED8]">Non-Int / Mitra: <span class="tabular-nums">${esc(extTxt)}</span></span>
+        </div>`;
+
+      const ctxKind = isReportView ? 'report' : 'summary';
+      const sessChips = [];
+      if (s.realSessions) sessChips.push(`<button type="button" class="esc-sess-chip" data-esc-open-sessions="real" data-esc-sessions-ctx="${ctxKind}" title="Lihat sesi dari Realisasi (Tanggal + Topik)">Realisasi ${esc(fmtInt(s.realSessions))}</button>`);
+      if (s.heSessions) sessChips.push(`<button type="button" class="esc-sess-chip" data-esc-open-sessions="he" data-esc-sessions-ctx="${ctxKind}" title="Lihat sesi dari HE Record (Tanggal + Jenis HE + Trainer)">HE ${esc(fmtInt(s.heSessions))}</button>`);
+      if (s.actSessions) sessChips.push(`<button type="button" class="esc-sess-chip" data-esc-open-sessions="log" data-esc-sessions-ctx="${ctxKind}" title="Lihat sesi dari Log Aktivitas Trainer">Log ${esc(fmtInt(s.actSessions))}</button>`);
+      const sessSplit3Bar = `
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] leading-snug mb-1" title="Khusus Internal (${fmtInt(s.internalOnlyDelivered || 0)}) + Khusus Mitra (${fmtInt(s.externalOnlyDelivered || 0)}) + Campuran (${fmtInt(s.mixedDelivered || 0)}) = ${fmtInt(s.delivered)} sesi">
+          <span class="font-semibold text-[#1D3B2F]">Kh. Int: <span class="tabular-nums">${esc(fmtInt(s.internalOnlyDelivered || 0))}</span></span>
+          <span class="font-semibold text-[#1D4ED8]">Kh. Mitra: <span class="tabular-nums">${esc(fmtInt(s.externalOnlyDelivered || 0))}</span></span>
+          <span class="font-semibold text-[#8A6D2F]">Campuran: <span class="tabular-nums">${esc(fmtInt(s.mixedDelivered || 0))}</span></span>
+        </div>`;
+      const sessDetailHtml = sessSplit3Bar
+        + (sessChips.length
+          ? `<div class="flex flex-wrap items-center gap-1 mt-0.5">${sessChips.join('')}<button type="button" class="esc-sess-chip is-primary" data-esc-open-sessions="all" data-esc-sessions-ctx="${ctxKind}" title="Lihat rincian topik &amp; daftar semua sesi">Detail Sesi ↗</button></div>`
+          : `<div class="text-[#6B7280]">Belum ada sesi terlaksana di periode ini</div>`);
+      const sessRateBadge = s.planned > 0 ? `${fmtInt(Math.round(calcPct(s.delivered, s.planned)))}% vs schedule` : '';
+
+      const hoursVal = `${fmtHrs(h.delivered)} <span style="font-size:15px;font-weight:700;color:#526071">hrs</span>`;
+      const hoursDetailHtml = splitBar(`${fmtHrs(h.internalHours || 0)} j`, `${fmtHrs(h.externalHours || 0)} j`)
+        + `<div class="text-[#6B7280]">Jam ajar instruktur: ${esc(fmtHrs(h.teachingHours))} hrs</div>`;
+
+      const empDetailHtml = e.uniqueNamed > 0
+        ? splitBar(`${fmtInt(e.internalUnique || 0)} org`, `${fmtInt(e.externalUnique || 0)} org`)
+          + `<div class="text-[#6B7280]">Kehadiran: Int ${esc(fmtInt(e.internalAttendances || 0))} · Mitra ${esc(fmtInt(e.externalAttendances || 0))}` + (e.logOnlyParticipants > 0 ? ` · +${esc(fmtInt(e.logOnlyParticipants))} log` : '') + `</div>`
+        : `<div class="text-[#6B7280]">${e.logOnlyParticipants > 0 ? 'Sumber: Log Aktivitas Trainer' : 'Belum ada peserta tercatat di periode ini'}</div>`;
+
+      const compVal = c.target > 0 ? `${c.pct.toFixed(1)}%` : '—';
+      const compIntLine = c.target > 0
+        ? `Internal JCS: ${fmtInt(c.done)} / ${fmtInt(c.target)} wajib` + (c.addedInPeriod > 0 && sc.mode !== 'all' ? ` (+${fmtInt(c.addedInPeriod)} periode ini)` : '')
+        : 'Menunggu data JCS × Manpower Internal';
+      const compExtLine = `Non-Int / Mitra (Safety Mand.): ${fmtInt(c.externalSafetyDone || 0)}/${fmtInt(c.externalSafetyTotal || 0)} selesai`
+        + (c.externalSafetyPeople > 0 ? ` (${fmtInt(c.externalSafetyPeople)} org)` : '');
+      const compDetailHtml = `<div class="font-medium text-[#374151] mb-0.5">${esc(compIntLine)}</div>`
+        + `<div class="font-semibold text-[#1D4ED8] text-[10.5px]">${esc(compExtLine)}</div>`;
+
+      const assessBadge = a.evalTotal > 0 ? `Lulus ${a.passPct.toFixed(0)}%` : '';
+      const assessDetailHtml = splitBar(`${fmtInt(a.internalTotal || 0)} (${fmtInt(a.internalPass || 0)} lulus)`, `${fmtInt(a.externalTotal || 0)} (${fmtInt(a.externalPass || 0)} lulus)`)
+        + `<div class="text-[#6B7280]">${fmtInt(a.online)} Online · ${fmtInt(a.he)} HE / KIMPER</div>`;
+
+      const initVal = `${fmtInt(i.count)} ${i.count === 1 ? 'program' : 'programs'}`;
+      const initSub = `${fmtInt(i.count)} ${i.count === 1 ? 'program' : 'programs'} in progress`;
+      const initDetailHtml = (i.internalTotal || i.externalTotal ? splitBar(`${fmtInt(i.internalTotal || 0)} peserta`, `${fmtInt(i.externalTotal || 0)} peserta`) : '')
+        + `<div class="text-[#6B7280]">${esc(i.list.length ? i.list.map(x => x.shortName).join(' · ') : 'Belum ada program aktif di periode ini')}</div>`;
+
+      const renderBdBar = bar => {
+        if (!bar) return '';
+        const segs = [];
+        if (bar.passPct > 0) {
+          segs.push(`<span class="esc-bd-bar-pass" style="width:${Math.min(100, Math.max(0, bar.passPct)).toFixed(1)}%"></span>`);
+        } else {
+          const intPct = Math.min(100, Math.max(0, Number(bar.intPct || 0)));
+          const mixPct = Math.min(100 - intPct, Math.max(0, Number(bar.mixPct || 0)));
+          const extPct = Math.min(100 - intPct - mixPct, Math.max(0, Number(bar.extPct || 0)));
+          if (intPct > 0) segs.push(`<span class="esc-bd-bar-int" style="width:${intPct.toFixed(1)}%"></span>`);
+          if (mixPct > 0) segs.push(`<span class="esc-bd-bar-mix" style="width:${mixPct.toFixed(1)}%"></span>`);
+          if (extPct > 0) segs.push(`<span class="esc-bd-bar-ext" style="width:${extPct.toFixed(1)}%"></span>`);
+        }
+        return `<div class="esc-bd-bar" aria-hidden="true">${segs.join('')}</div>`;
+      };
+
+      const renderBdSection = (rows, rowFormatter) => {
+        if (!showDetails || !Array.isArray(rows) || !rows.length) return '';
+        const formatted = rows.map(r => {
+          const res = rowFormatter(r);
+          return res ? { row: r, res } : null;
+        }).filter(Boolean);
+        if (!formatted.length) return '';
+        const maxBarScale = Math.max(1, ...formatted.map(x => Number(x.res.scaleTotal || 0)));
+        const itemsHtml = formatted.map(({ row: r, res }) => {
+          const grp = r.groupKey || r.key;
+          const isFocused = ESC_STATE.focusGroup && ESC_STATE.focusGroup === grp;
+          const isDimmed = ESC_STATE.focusGroup && ESC_STATE.focusGroup !== grp;
+          const cls = `esc-bd-row${isFocused ? ' is-focused' : ''}${isDimmed ? ' is-dimmed' : ''}`;
+          let barSpec = res.bar || null;
+          if (!barSpec && res.scaleTotal > 0) {
+            const intVal = Number(res.scaleInt || 0);
+            const mixVal = Number(res.scaleMix || 0);
+            const extVal = Number(res.scaleExt || 0);
+            const sum = intVal + mixVal + extVal;
+            const normFactor = sum > 0 ? (res.scaleTotal / maxBarScale) * (100 / sum) : 0;
+            barSpec = { intPct: intVal * normFactor, mixPct: mixVal * normFactor, extPct: extVal * normFactor };
+          }
+          return `<div class="${cls}" data-sc-group="${esc(grp)}" role="button" tabindex="0" aria-pressed="${String(Boolean(isFocused))}" title="Klik untuk sorot ${esc(res.label || r.label)} di semua kartu">
+            <div class="esc-bd-row-main">
+              <div class="esc-bd-name">
+                <span class="esc-bd-dot is-${esc(r.key)}"></span>
+                <span class="esc-bd-lbl">${esc(res.label || r.label)}</span>
+              </div>
+              <div class="esc-bd-metric">
+                <div class="esc-bd-val">${res.valHtml}</div>
+                ${res.subHtml ? `<div class="esc-bd-sub">${res.subHtml}</div>` : ''}
+              </div>
+            </div>
+            ${renderBdBar(barSpec)}
+          </div>`;
+        }).join('');
+        return `<div class="esc-tile-bd">
+          <div class="esc-tile-bd-head">
+            <span>Breakdown Program</span>
+            <span class="esc-tile-bd-hint">Klik baris untuk sorot</span>
+          </div>
+          ${itemsHtml}
+        </div>`;
+      };
+
+      const sessBdHtml = renderBdSection(s.breakdown, r => {
+        if (r.key === 'other' && !r.total && !r.planned) return null;
+        const planTxt = r.planned > 0 ? ` · Jdwl ${fmtInt(r.planned)}` : '';
+        return {
+          valHtml: `${esc(fmtInt(r.total))} sesi`,
+          subHtml: `Kh. Int ${esc(fmtInt(r.intOnly || 0))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extOnly || 0))}</span> · <span class="esc-bd-mix">Camp ${esc(fmtInt(r.mixed || 0))}</span>${esc(planTxt)}`,
+          scaleTotal: r.total,
+          scaleInt: r.intOnly || 0,
+          scaleMix: r.mixed || 0,
+          scaleExt: r.extOnly || 0
+        };
+      });
+
+      const hoursBdHtml = renderBdSection(h.breakdown, r => {
+        if (r.key === 'other' && !r.total && !r.teachHours) return null;
+        const teachTxt = r.teachHours > 0 ? ` · Ajar ${fmtHrs(r.teachHours)} j` : '';
+        return {
+          valHtml: `${esc(fmtHrs(r.total))} j`,
+          subHtml: `Int ${esc(fmtHrs(r.intHours))} · <span class="esc-bd-mitra">Mitra ${esc(fmtHrs(r.extHours))}</span>${esc(teachTxt)}`,
+          scaleTotal: r.total,
+          scaleInt: r.intHours,
+          scaleExt: r.extHours
+        };
+      });
+
+      const empBdHtml = renderBdSection(e.breakdown, r => {
+        if (r.key === 'other' && !r.unique && !r.attDone && !r.logParticipants) return null;
+        const logTxt = r.logParticipants > 0 ? ` · +${fmtInt(r.logParticipants)} log` : '';
+        const valTxt = r.unique > 0
+          ? `${fmtInt(r.unique)} org`
+          : (r.logParticipants > 0 ? `+${fmtInt(r.logParticipants)} log` : '0 org');
+        return {
+          valHtml: esc(valTxt),
+          subHtml: r.unique > 0
+            ? `Int ${esc(fmtInt(r.intUnique))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extUnique))}</span> · Hadir ${esc(fmtInt(r.attDone))}${esc(logTxt)}`
+            : `Sumber: Log Aktivitas Trainer`,
+          scaleTotal: r.unique,
+          scaleInt: r.intUnique,
+          scaleExt: r.extUnique
+        };
+      });
+
+      const compBdHtml = renderBdSection(c.breakdown, r => {
+        if (r.key === 'safety') {
+          const jcsVal = c.target > 0 ? `${c.pct.toFixed(1)}%` : '—';
+          return {
+            valHtml: `Int ${esc(jcsVal)}`,
+            subHtml: `${esc(fmtInt(c.done))}/${esc(fmtInt(c.target))} JCS · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(c.externalSafetyDone || 0))}/${esc(fmtInt(c.externalSafetyTotal || 0))}</span>`,
+            bar: { passPct: c.target > 0 ? c.pct : 0 }
+          };
+        }
+        if (r.key === 'other' && !r.recTotal) return null;
+        const pct = r.recTotal > 0 ? calcPct(r.recDone, r.recTotal) : 0;
+        const pctTxt = r.recTotal > 0 ? `${pct.toFixed(0)}%` : '—';
+        return {
+          valHtml: `${esc(fmtInt(r.recDone))}/${esc(fmtInt(r.recTotal))} (${esc(pctTxt)})`,
+          subHtml: `Int ${esc(fmtInt(r.recIntDone))}/${esc(fmtInt(r.recIntTotal))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.recExtDone))}/${esc(fmtInt(r.recExtTotal))}</span>`,
+          bar: { passPct: pct }
+        };
+      });
+
+      const assessBdHtml = renderBdSection(a.breakdown, r => {
+        if (r.key === 'other' && !r.total) return null;
+        const passPct = r.evalTotal > 0 ? calcPct(r.pass, r.evalTotal) : 0;
+        const passTxt = r.evalTotal > 0 ? ` · Lulus ${passPct.toFixed(0)}%` : '';
+        return {
+          valHtml: `${esc(fmtInt(r.total))}`,
+          subHtml: `Int ${esc(fmtInt(r.intCount))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extCount))}</span>${esc(passTxt)}`,
+          bar: r.evalTotal > 0 ? { passPct } : { intPct: 0, extPct: 0 }
+        };
+      });
+
+      const initDotKey = k => k === 'safety_mandatory' ? 'safety' : (k === 'induction' ? 'induction' : (k === 'he_training' ? 'he' : 'other'));
+      const initDetailRows = Array.isArray(i.list) && i.list.length
+        ? i.list.map(x => {
+          const dk = initDotKey(x.key);
+          return {
+            key: dk,
+            groupKey: dk,
+            label: x.shortName || x.title || x.key,
+            total: (x.internalCount || 0) + (x.externalCount || 0),
+            intCount: x.internalCount || 0,
+            extCount: x.externalCount || 0,
+            scheduled: Boolean(x.scheduled)
+          };
+        })
+        : [];
+      const initBdHtml = renderBdSection(initDetailRows, r => ({
+        label: r.label,
+        valHtml: `${esc(fmtInt(r.total))} peserta`,
+        subHtml: `Int ${esc(fmtInt(r.intCount))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extCount))}</span>${r.scheduled ? ' · terjadwal' : ''}`,
+        scaleTotal: r.total,
+        scaleInt: r.intCount,
+        scaleExt: r.extCount
+      }));
+
+      const tile = (label, valHtml, sub, splitHtml, badge, bdHtml, jumpTab, jumpTitle) => {
+        const jumpBtn = jumpTab && !(isReportView && jumpTab === 13)
+          ? `<button type="button" class="esc-tile-jump" data-esc-jump-tab="${jumpTab}" title="${esc(jumpTitle)}" aria-label="${esc(jumpTitle)}"><span class="material-symbols-outlined text-[13px]">open_in_new</span></button>`
+          : '';
+        return `<div class="esc-tile">
+          <div class="esc-tile-top">
+            <div class="esc-tile-head">
+              <span class="esc-tile-label">${esc(label)}</span>
+              <div class="esc-tile-head-actions">
+                ${badge ? `<span class="esc-tile-badge">${esc(badge)}</span>` : ''}
+                ${jumpBtn}
+              </div>
+            </div>
+            <div class="esc-tile-val">${valHtml}</div>
+            <div class="esc-tile-sub">${esc(sub)}</div>
+            <div class="esc-tile-split">${splitHtml}</div>
+          </div>
+          ${bdHtml || ''}
+        </div>`;
+      };
+
+      return [
+        tile('TRAINING SESSIONS', esc(fmtInt(s.delivered)), `${s.plannedSub} (tab Schedule)`, sessDetailHtml, sessRateBadge, sessBdHtml, 10, 'Buka Tab Data Sumber'),
+        tile('LEARNING HOURS', hoursVal, 'Total participant hours (Man-Hours)', hoursDetailHtml, '', hoursBdHtml, 11, 'Buka Tab Aktivitas Trainer'),
+        tile('EMPLOYEES TRAINED', esc(fmtInt(e.unique)), 'Unique participants (Internal + Mitra)', empDetailHtml, '', empBdHtml, 6, 'Buka Tab Tenaga Kerja'),
+        tile(c.label || 'MANDATORY COMPLIANCE', esc(compVal), c.subLabel || 'Overall completion rate', compDetailHtml, c.asOfLabel, compBdHtml, 1, 'Buka Tab Kepatuhan Pelatihan'),
+        tile('ASSESSMENTS', esc(fmtInt(a.total)), 'Competency assessments', assessDetailHtml, assessBadge, assessBdHtml, 5, 'Buka Tab Operator & Armada'),
+        tile('ACTIVE INITIATIVES', esc(initVal), initSub, initDetailHtml, '', initBdHtml, 13, 'Buka Tab Laporan & Ekspor')
+      ].join('');
+    }
+
+  function renderExecutiveScorecardBreakdownHtml(sc) {
+    if (!sc) return '';
+    const s = sc.sessions, h = sc.learningHours, e = sc.employeesTrained, c = sc.mandatoryCompliance, a = sc.assessments, i = sc.initiatives;
+    const initNames = i.list.length
+      ? i.list.map(x => `${x.shortName} (Int ${fmtInt(x.internalCount || 0)} · Mitra ${fmtInt(x.externalCount || 0)}${x.scheduled ? ', terjadwal' : ''})`).join('; ')
+      : 'Tidak ada program aktif';
+    const items = [
+      {
+        title: '1. Training Sessions (Real DB)',
+        formula: `Total ${fmtInt(s.delivered)} sesi = Khusus Internal ${fmtInt(s.internalOnlyDelivered || 0)} + Khusus Mitra ${fmtInt(s.externalOnlyDelivered || 0)} + Campuran ${fmtInt(s.mixedDelivered || 0)}. Aturan pengelompokan: Realisasi & Log dikelompokkan per (Tanggal + Topik/Program) agar tidak terpecah oleh variasi/kosongnya nama trainer; HE Record dikelompokkan per (Tanggal + Jenis Kegiatan HE + Trainer) tanpa dipecah per model unit; serta otomatis deduplikasi lintas Realisasi vs HE bila tanggal & trainer sama pada topik HE${s.heDedupedCount > 0 ? ` (${fmtInt(s.heDedupedCount)} sesi ganda digabung)` : ''}. Sumber: Realisasi ${fmtInt(s.realSessions)} + HE ${fmtInt(s.heSessions)} + Log ${fmtInt(s.actSessions)}. Pembanding ${fmtInt(s.planned)} dari tab Schedule.`,
+        src: 'trainingRealization (Tgl+Topik) + heRecord (Tgl+Jenis HE+Trainer) + trainerActivity vs schedule'
+      },
+      {
+        title: '2. Learning Hours (Real DB)',
+        formula: `Angka utama ${fmtHrs(h.manHours)} hrs adalah Man-Hours Peserta = Σ(peserta Done × durasi modul/HE). Rincian: Internal ${fmtHrs(h.internalHours || 0)} hrs · Non-Internal/Mitra ${fmtHrs(h.externalHours || 0)} hrs. Jam Mengajar Instruktur murni (tanpa dikali jumlah peserta) = ${fmtHrs(h.teachingHours)} hrs.`,
+        src: 'competencyList (durasi) × trainingRealization + heRecord + trainerActivity'
+      },
+      {
+        title: '3. Employees Trained (Real DB)',
+        formula: `Total ${fmtInt(e.unique)} peserta unik merupakan gabungan Internal (${fmtInt(e.internalUnique || 0)} orang unik, ${fmtInt(e.internalAttendances || 0)} kehadiran) + Non-Internal/Mitra (${fmtInt(e.externalUnique || 0)} orang unik, ${fmtInt(e.externalAttendances || 0)} kehadiran)` + (e.logOnlyParticipants ? ` + ${fmtInt(e.logOnlyParticipants)} peserta log` : '') + '. Itulah sebabnya total unik lebih tinggi dari headcount internal saja.',
+        src: 'trainingRealization (Done) ∪ heRecord (Refresh Done, Training, Assessment)'
+      },
+      {
+        title: `4. ${c.scope === 'all' ? 'Matrix Compliance' : 'Mandatory Compliance'}`,
+        formula: `Persentase utama (${c.target ? c.pct.toFixed(1) + '%' : '—'} = ${fmtInt(c.done)}/${fmtInt(c.target)} target per ${c.asOfLabel}) dihitung khusus Manpower Internal sesuai Matriks JCS. Data Non-Internal/Mitra ditampilkan terpisah: ${fmtInt(c.externalSafetyDone || 0)}/${fmtInt(c.externalSafetyTotal || 0)} selesai pada Safety Mandatory periode ini (detail JCS per PT ada di tab Mitra & Kontraktor).`,
+        src: 'manpower_internal × JCS × trainingRealization (Internal) | Non-Internal terpisah'
+      },
+      {
+        title: '5. Assessments (Real DB)',
+        formula: `Total ${fmtInt(a.total)} = ${fmtInt(a.online)} Online (tab assessmentResults pada periode ini) + ${fmtInt(a.he)} HE/KIMPER (tab heRecord). Rincian: Internal ${fmtInt(a.internalTotal || 0)} (${fmtInt(a.internalPass || 0)} lulus) · Non-Internal/Mitra ${fmtInt(a.externalTotal || 0)} (${fmtInt(a.externalPass || 0)} lulus). Nilai Online = 0 berarti tidak ada baris assessmentResults bertanggal pada periode/tahun aktif.`,
+        src: 'assessmentResults (submitTime) + heRecord (Assessment HE)'
+      },
+      {
+        title: '6. Active Initiatives',
+        formula: `Jumlah kelompok program L&D dengan aktivitas atau jadwal berjalan (${fmtInt(i.count)} program): ${initNames}.`,
+        src: 'Safety Mandatory · Induksi · HE · Processing · OPP · CDP · General Non-HE'
+      }
+    ];
+    return `<div class="flex flex-wrap items-center justify-between gap-2">
+        <strong class="text-[#1D3B2F] text-xs">Penjelasan Validasi Database &amp; Rincian Rumus (${esc(sc.reportingPeriod)})</strong>
+        <span class="text-[11px] text-[#6B7280]">Seluruh angka dihitung real-time dari Google Sheets · Internal &amp; Non-Internal/Mitra dipisah</span>
+      </div>
+      <div class="esc-breakdown-grid">${items.map(it => `<div class="esc-bd-item">
+        <div class="esc-bd-title">${esc(it.title)}</div>
+        <div class="esc-bd-formula">${esc(it.formula)}</div>
+        <div class="esc-bd-src">${esc(it.src)}</div>
+      </div>`).join('')}</div>`;
+  }
+
+  function renderSummaryExecutiveScorecard(data) {
+    const gridEl = document.getElementById('esc-summary-grid');
+    if (!gridEl) return;
+    const src = data || window.EXCEL_DATA || {};
+    const model = buildReportModel(src, {
+      mode: ESC_STATE.mode,
+      period: ESC_STATE.period,
+      compScope: 'safety',
+      heMode: 'hybrid'
+    });
+    const sc = model.scorecard;
+    ESC_STATE.period = sc.period;
+    lastExecScorecard = sc;
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('esc-summary-period-text', sc.reportingPeriod);
+    setTxt('esc-summary-snapshot-heading', sc.snapshotHeading);
+
+    const sumTagsEl = document.getElementById('esc-summary-filter-tags');
+    if (sumTagsEl) {
+      const tagBadges = (sc.activeFilterTags || []).map(tag => `<span class="esc-tile-badge">${esc(tag)}</span>`);
+      const focusChip = renderEscFocusChipHtml();
+      if (focusChip) tagBadges.push(focusChip);
+      sumTagsEl.innerHTML = tagBadges.join('');
+      sumTagsEl.classList.toggle('hidden', !tagBadges.length);
+    }
+
+    document.querySelectorAll('[data-esc-mode]').forEach(btn => {
+      const active = btn.getAttribute('data-esc-mode') === sc.mode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const pSelect = document.getElementById('esc-period-select');
+    if (pSelect) {
+      const activeYr = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+        ? String(window.GLOBAL_YEAR_FILTER)
+        : '';
+      if (sc.mode === 'all') {
+        pSelect.disabled = true;
+        pSelect.innerHTML = `<option value="">${activeYr ? 'Tahun ' + esc(activeYr) + ' (YTD)' : 'Semua Periode (YTD)'}</option>`;
+      } else {
+        pSelect.disabled = !sc.periods.length;
+        pSelect.innerHTML = sc.periods.map(p => {
+          const lbl = sc.mode === 'week'
+            ? fmtWeekLabel(p)
+            : (sc.mode === 'month' ? fmtMonthLabel(p) : ('Tahun ' + p));
+          return `<option value="${esc(p)}"${p === sc.period ? ' selected' : ''}>${esc(lbl)}</option>`;
+        }).join('') || `<option value="">${activeYr ? 'Belum ada data di tahun ' + esc(activeYr) : 'Belum ada data bertanggal'}</option>`;
+      }
+    }
+
+    const idx = sc.periods.indexOf(sc.period);
+    const prevBtn = document.getElementById('esc-prev-btn');
+    const nextBtn = document.getElementById('esc-next-btn');
+    if (prevBtn) prevBtn.disabled = sc.mode === 'all' || idx === -1 || idx >= sc.periods.length - 1;
+    if (nextBtn) nextBtn.disabled = sc.mode === 'all' || idx <= 0;
+
+    gridEl.innerHTML = renderExecutiveScorecardTilesHtml(sc);
+    syncEscInteractiveDom(gridEl);
+
+    const sumMonthlyEl = document.getElementById('esc-summary-monthly');
+    if (sumMonthlyEl) {
+      const mHtml = renderExecutiveScorecardMonthlyHtml(sc, { isReport: false });
+      sumMonthlyEl.innerHTML = mHtml;
+      sumMonthlyEl.classList.toggle('hidden', !mHtml);
+    }
+
+    const bdEl = document.getElementById('esc-summary-breakdown');
+    const bdBtn = document.getElementById('esc-breakdown-btn');
+    if (bdEl) {
+      bdEl.classList.toggle('hidden', !ESC_STATE.showBreakdown);
+      if (ESC_STATE.showBreakdown) bdEl.innerHTML = renderExecutiveScorecardBreakdownHtml(sc);
+    }
+    if (bdBtn) bdBtn.setAttribute('aria-expanded', String(ESC_STATE.showBreakdown));
+
+    renderSummaryExecutiveBlocks(model);
+  }
+
+  function renderSummaryExecutiveBlocks(model) {
+    if (!model) return;
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const c = model.compliance;
+    const o = model.operator;
+    const tr = model.trainer;
+    const sc = model.scorecard;
+
+    // 1. Sorotan Eksekutif & Prioritas Tindakan (4 kartu)
+    const hlHost = document.getElementById('esc-summary-highlights');
+    if (hlHost) {
+      const validDepts = (c.deptRows || []).filter(d => d.target > 0);
+      const lowestDept = validDepts.length ? validDepts[validDepts.length - 1] : null;
+      const topDept = validDepts.length ? validDepts[0] : null;
+      const belowTarget = validDepts.filter(d => d.pct < 85).length;
+
+      const refMpDone = o.refMining.done + o.refProcessing.done;
+      const refMpTotal = o.refMining.total + o.refProcessing.total;
+      const refMpPct = calcPct(refMpDone, refMpTotal);
+
+      const smScope = (c.programScopes || []).find(s => s.key === 'safety_mandatory') || { total: 0, done: 0, hours: 0 };
+      const indScope = (c.programScopes || []).find(s => s.key === 'induction') || { total: 0, done: 0, hours: 0 };
+
+      const topTr = (tr.lndHoursList || [])[0] || (tr.listedTrainers || [])[0] || null;
+      const evalAvg = tr.ratingOverallAvg;
+
+      const hlCard = (accent, icon, kicker, val, sub, onClickJs) => `
+        <article onclick="${onClickJs}" role="button" tabindex="0" class="bg-surface-container-lowest rounded-lg border border-surface-container p-3.5 shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-1.5" style="border-left:3.5px solid ${accent}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-on-surface-variant">${esc(kicker)}</span>
+            <span class="material-symbols-outlined text-[18px]" style="color:${accent}">${icon}</span>
+          </div>
+          <div class="text-[16px] font-bold text-on-surface leading-snug tabular-nums">${esc(val)}</div>
+          <div class="text-[11.5px] text-on-surface-variant leading-snug">${esc(sub)}</div>
+        </article>`;
+
+      hlHost.innerHTML = [
+        hlCard(
+          lowestDept && lowestDept.pct < 70 ? CLR.undone : CLR.gold,
+          'priority_high',
+          'Prioritas Kepatuhan',
+          lowestDept ? `${lowestDept.name} (${lowestDept.pct.toFixed(1)}%)` : 'Belum ada data target',
+          lowestDept
+            ? `${fmtInt(belowTarget)} dari ${fmtInt(validDepts.length)} dept di bawah target 85% · Tertinggi: ${topDept ? topDept.name + ' (' + topDept.pct.toFixed(1) + '%)' : '—'}`
+            : 'Menunggu data JCS × Manpower Internal',
+          'switchDashboardTab(1)'
+        ),
+        hlCard(
+          refMpPct >= 75 ? CLR.done : (refMpPct >= 50 ? CLR.warn : CLR.undone),
+          'precision_manufacturing',
+          'Refresh Mining + Processing',
+          refMpTotal > 0 ? `${refMpPct.toFixed(1)}% (${fmtInt(refMpDone)}/${fmtInt(refMpTotal)})` : '—',
+          `Mining ${o.refMining.pct.toFixed(1)}% (${fmtInt(o.refMining.done)}/${fmtInt(o.refMining.total)}) · Proc. ${o.refProcessing.pct.toFixed(1)}% (${fmtInt(o.refProcessing.done)}/${fmtInt(o.refProcessing.total)})`,
+          'switchDashboardTab(5)'
+        ),
+        hlCard(
+          '#1D4ED8',
+          'health_and_safety',
+          'Safety Mandatory vs Induksi',
+          `${fmtInt(smScope.total)} Safety · ${fmtInt(indScope.total)} Induksi`,
+          `Periode ${sc.reportingPeriod} · ${fmtHrs(smScope.hours + indScope.hours)} jam belajar (${fmtInt(sc.initiatives.count)} program aktif)`,
+          'switchDashboardTab(13)'
+        ),
+        hlCard(
+          evalAvg != null ? ratingTierColor(evalAvg) : CLR.gold,
+          'star_rate',
+          'Kualitas Evaluasi & Trainer',
+          evalAvg != null ? `★ ${evalAvg.toFixed(2)} / 5,00` : (topTr ? `${topTr.name}` : 'Belum ada evaluasi'),
+          evalAvg != null
+            ? `${fmtInt(tr.ratingRespTotal)} responden (${ratingTierLabel(evalAvg)})${topTr ? ` · Top: ${topTr.name} (${fmtHrs(topTr.jamMengajar)}j)` : ''}`
+            : (topTr ? `Top Trainer L&D: ${fmtHrs(topTr.jamMengajar)} jam ajar · ${fmtInt(topTr.total)} peserta` : 'Menunggu data trainingEvaluation'),
+          'switchDashboardTab(11)'
+        )
+      ].join('');
+    }
+
+    // 2A. Tren Peserta Pelatihan Periode (Done vs Undone)
+    const sumTrendTitle = model.mode === 'week'
+      ? 'Tren Harian Peserta Pelatihan (Senin – Minggu)'
+      : model.mode === 'month'
+        ? 'Tren Mingguan Peserta Pelatihan dalam Bulan (Pekan 1 – 5)'
+        : model.mode === 'year'
+          ? `Tren Bulanan Peserta Pelatihan Tahun ${model.period} (Jan – Des)`
+          : 'Tren Bulanan Peserta Pelatihan (12 Bulan Terakhir)';
+    setTxt('esc-sum-trend-title', sumTrendTitle);
+    setTxt('esc-sum-trend-sub', `Periode ${sc.reportingPeriod} · Total ${fmtInt(model.combinedParticipants.total)} peserta · Done ${fmtInt(model.combinedParticipants.done)} (${fmtPct(model.combinedParticipants.pct, model.combinedParticipants.total > 0)}) · Undone ${fmtInt(model.combinedParticipants.undone)}.`);
+    const sumTrendHost = document.getElementById('esc-sum-trend-chart');
+    if (sumTrendHost) {
+      sumTrendHost.innerHTML = svgTrendStackedColumns(model.trendBuckets, model.mode, { idPrefix: 'escSumTr', width: 680, height: 235 });
+    }
+
+    // 2B. Cakupan Program L&D (Safety Mandatory, Induksi, HE, Non-HE)
+    const sumScopeHost = document.getElementById('esc-sum-scope-bars');
+    if (sumScopeHost) {
+      const scopes = c.programScopes || [];
+      const maxSc = Math.max(1, ...scopes.map(s => Number(s.total || 0)));
+      const grandSc = scopes.reduce((a, s) => a + Number(s.total || 0), 0);
+      setTxt('esc-sum-scope-sub', `Periode ${sc.reportingPeriod} · Total ${fmtInt(grandSc)} peserta lintas ${fmtInt(scopes.filter(s => s.total > 0).length)} kategori aktif.`);
+      const colorForScope = k => k === 'safety_mandatory' ? CLR.done
+        : k === 'induction' ? '#1D4ED8'
+        : k === 'he_training' ? CLR.gold
+        : '#475569';
+      sumScopeHost.innerHTML = scopes.map(s => {
+        const w = s.total > 0 ? Math.max(3, (s.total / maxSc) * 100) : 0;
+        const barClr = colorForScope(s.key);
+        const tagCls = s.groupTag === 'Mandatory'
+          ? 'bg-[#ECFDF5] text-[#065F46] border-[#BBF7D0]'
+          : s.groupTag === 'Induksi'
+            ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+            : s.groupTag === 'HE'
+              ? 'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]'
+              : 'bg-[#F3F1EC] text-[#2B190B] border-[#DDD8CE]';
+        return `<div class="flex flex-col gap-1">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="font-semibold text-on-surface truncate" title="${esc(s.title)}">${esc(s.title)}</span>
+              <span class="px-1.5 py-0 rounded border text-[9.5px] font-semibold shrink-0 ${tagCls}">${esc(s.groupTag)}</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 tabular-nums text-[11px]">
+              <span class="font-bold text-on-surface">${fmtInt(s.total)}</span>
+              <span class="text-on-surface-variant">${fmtHrs(s.hours)}j</span>
+            </div>
+          </div>
+          <div class="h-2 rounded bg-surface-container overflow-hidden">
+            <div class="h-full rounded transition-all" style="width:${w.toFixed(1)}%;background:${barClr}"></div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    // 3A. Benchmark Kepatuhan Safety per Departemen (vs Target 85%)
+    const sumDeptHost = document.getElementById('esc-sum-dept-chart');
+    if (sumDeptHost) {
+      setTxt('esc-sum-dept-sub', `${c.scopeLabel} (${c.asOfLabel}) · ${fmtInt(c.done)} selesai dari ${fmtInt(c.target)} target wajib (${fmtPct(c.pct, c.target > 0)}).`);
+      sumDeptHost.innerHTML = svgHorizontalStackedBars(
+        (c.deptRows || []).filter(d => d.target > 0).map(d => ({ label: d.name, total: d.target, done: d.done, undone: d.undone })),
+        { idPrefix: 'escSumDept', scale: 'percent', targetLine: 85, limit: 16, width: 640, labelW: 158, valW: 122, ariaLabel: 'Benchmark Kepatuhan Safety per Departemen', emptyText: 'Menunggu data kepatuhan departemen.' }
+      );
+    }
+
+    // 3B. Status Refresh Operator (Mining, Processing, Total Gabungan)
+    const sumRefHost = document.getElementById('esc-sum-refresh-donuts');
+    if (sumRefHost) {
+      const refMpDone = o.refMining.done + o.refProcessing.done;
+      const refMpUndone = o.refMining.undone + o.refProcessing.undone;
+      const refMpTotal = o.refMining.total + o.refProcessing.total;
+      sumRefHost.innerHTML = svgDonutGroup([
+        { title: 'Refresh Mining', total: o.refMining.total, done: o.refMining.done, undone: o.refMining.undone, color: CLR.done },
+        { title: 'Refresh Processing', total: o.refProcessing.total, done: o.refProcessing.done, undone: o.refProcessing.undone, color: CLR.done },
+        { title: 'Refresh Total', sub: 'Mining + Processing', total: refMpTotal, done: refMpDone, undone: refMpUndone, color: CLR.done }
+      ]);
+    }
+    const sumRefFoot = document.getElementById('esc-sum-refresh-foot');
+    if (sumRefFoot) {
+      sumRefFoot.innerHTML = `<span>Periode ini: <b class="text-on-surface">${fmtInt(o.refInPeriod.done)}</b> refresh selesai</span><span>Training HE: <b class="text-on-surface">${fmtInt(o.trHe.total)}</b> · Assessment HE: <b class="text-on-surface">${fmtInt(o.asHe.total)}</b></span>`;
+    }
+
+    // 4A. Top Trainer L&D — Jam Mengajar & Peserta
+    const sumTrHost = document.getElementById('esc-sum-trainer-bars');
+    if (sumTrHost) {
+      const lndList = (tr.lndHoursList || []).slice(0, 6);
+      const otherAgg = tr.otherAggregate;
+      setTxt('esc-sum-trainer-sub', `Periode ${sc.reportingPeriod} · ${fmtInt(tr.lndAllList.length)} trainer L&D aktif (${fmtHrs(tr.lndHoursTotals.jamMengajar)} jam ajar · ${fmtHrs(tr.lndHoursTotals.jamPeserta)} jam peserta)${otherAgg ? ` + ${fmtInt(otherAgg.count)} Non-L&D` : ''}.`);
+      const rows = lndList.concat(otherAgg ? [otherAgg] : []);
+      if (!rows.length) {
+        sumTrHost.innerHTML = '<p class="py-6 text-center font-body-sm text-on-surface-variant">Belum ada aktivitas trainer tercatat pada periode ini.</p>';
+      } else {
+        const maxHrs = Math.max(1, ...rows.map(r => Number(r.jamMengajar || 0)));
+        sumTrHost.innerHTML = rows.map(t => {
+          const isOther = Boolean(t.isOtherAggregate);
+          const w = t.jamMengajar > 0 ? Math.max(4, (t.jamMengajar / maxHrs) * 100) : 0;
+          const chip = t.avgRating != null ? evalScoreChip(t.avgRating, t.evalCount, true) : '';
+          return `<div class="rounded border ${isOther ? 'border-surface-container bg-surface-container-low/60' : 'border-surface-container bg-white'} px-3 py-2 flex flex-col gap-1">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <div class="min-w-0 flex items-center gap-1.5">
+                <span class="font-semibold text-on-surface truncate" title="${esc(t.name)}">${esc(isOther ? (t.shortName || t.name) : t.name)}</span>
+                <span class="text-[10.5px] text-on-surface-variant truncate hidden sm:inline">· ${esc(t.group || '')}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 tabular-nums text-[11px]">
+                <span class="font-bold text-[#8A5F0F]">${fmtHrs(t.jamMengajar)}j</span>
+                <span class="text-on-surface-variant">${fmtInt(t.sesi)} sesi · ${fmtInt(t.total)} pes</span>
+                ${chip}
+              </div>
+            </div>
+            <div class="h-1.5 rounded bg-surface-container overflow-hidden">
+              <div class="h-full rounded" style="width:${w.toFixed(1)}%;background:${isOther ? '#64748B' : CLR.gold}"></div>
+            </div>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    // 4B. Kualitas Evaluasi Pelatihan & Rating Trainer
+    const sumEvalHost = document.getElementById('esc-sum-eval-body');
+    if (sumEvalHost) {
+      const rated = (tr.ratingList || []).slice();
+      const allRated = rated.concat(tr.otherRatingAggregate ? [tr.otherRatingAggregate] : []);
+      const avg = tr.ratingOverallAvg;
+      const respTot = tr.ratingRespTotal || 0;
+      setTxt('esc-sum-eval-sub', avg != null
+        ? `Periode ${sc.reportingPeriod} · ${fmtInt(respTot)} responden evaluasi pada ${fmtInt(rated.length)} trainer L&D.`
+        : `Periode ${sc.reportingPeriod} · Belum ada data evaluasi pelatihan.`);
+      if (avg == null || !allRated.length) {
+        sumEvalHost.innerHTML = '<p class="py-6 text-center font-body-sm text-on-surface-variant">Belum ada data evaluasi pelatihan pada periode ini.</p>';
+      } else {
+        const tierHigh = rated.filter(r => r.avgRating >= 4.5).length;
+        const tierMid = rated.filter(r => r.avgRating >= 4.0 && r.avgRating < 4.5).length;
+        const tierLow = rated.filter(r => r.avgRating < 4.0).length;
+        const topRated = rated.slice(0, 5);
+        sumEvalHost.innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div class="rounded-lg border border-surface-container bg-[#FAF9F5] p-2.5 flex flex-col justify-between">
+              <span class="text-[10px] uppercase font-semibold text-on-surface-variant">Weighted Avg</span>
+              <span class="text-lg font-extrabold tabular-nums mt-0.5" style="color:${ratingTierColor(avg)}">★ ${avg.toFixed(2)}</span>
+              <span class="text-[10.5px] text-on-surface-variant">${fmtInt(respTot)} responden</span>
+            </div>
+            <div class="rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] p-2.5 flex flex-col justify-between">
+              <span class="text-[10px] uppercase font-semibold text-[#065F46]">Sangat Baik (≥4,5)</span>
+              <span class="text-lg font-extrabold text-[#15803D] tabular-nums mt-0.5">${fmtInt(tierHigh)}</span>
+              <span class="text-[10.5px] text-[#065F46]">trainer L&amp;D</span>
+            </div>
+            <div class="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-2.5 flex flex-col justify-between">
+              <span class="text-[10px] uppercase font-semibold text-[#92400E]">Baik (4,0–4,49)</span>
+              <span class="text-lg font-extrabold text-[#B45309] tabular-nums mt-0.5">${fmtInt(tierMid)}</span>
+              <span class="text-[10.5px] text-[#92400E]">trainer L&amp;D</span>
+            </div>
+            <div class="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5 flex flex-col justify-between">
+              <span class="text-[10px] uppercase font-semibold text-[#991B1B]">Perhatian (&lt;4,0)</span>
+              <span class="text-lg font-extrabold text-[#C83232] tabular-nums mt-0.5">${fmtInt(tierLow)}</span>
+              <span class="text-[10.5px] text-[#991B1B]">trainer L&amp;D</span>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            ${topRated.map((r, i) => {
+              const barW = Math.min(100, Math.max(6, (r.avgRating / 5) * 100));
+              const clr = ratingTierColor(r.avgRating);
+              return `<div class="flex items-center gap-2 text-xs">
+                <span class="w-4 text-[11px] font-mono text-on-surface-variant">${i + 1}.</span>
+                <span class="w-36 sm:w-44 truncate font-medium text-on-surface" title="${esc(r.name)}">${esc(r.name)}</span>
+                <div class="flex-1 h-2 rounded bg-surface-container overflow-hidden"><div class="h-full rounded" style="width:${barW.toFixed(1)}%;background:${clr}"></div></div>
+                <span class="w-24 text-right font-mono text-[11px] font-bold tabular-nums" style="color:${clr}">★ ${r.avgRating.toFixed(2)} <span class="font-normal text-on-surface-variant">(${fmtInt(r.evalCount)})</span></span>
+              </div>`;
+            }).join('')}
+          </div>`;
+      }
+    }
+  }
+
+  window.renderSummaryExecutiveScorecard = renderSummaryExecutiveScorecard;
+  window.setExecScorecardMode = function (mode) {
+    if (!['week', 'month', 'year', 'all'].includes(mode)) return;
+    ESC_STATE.mode = mode;
+    ESC_STATE.period = '';
+    renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+  };
+  window.setExecScorecardPeriod = function (period) {
+    ESC_STATE.period = String(period || '');
+    renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+  };
+  window.drilldownExecScorecardMonth = function (monthKey) {
+    if (!/^\d{4}-\d{2}$/.test(String(monthKey || ''))) return;
+    ESC_STATE.mode = 'month';
+    ESC_STATE.period = String(monthKey);
+    renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+  };
+  window.drilldownReportMonth = function (monthKey) {
+    if (!/^\d{4}-\d{2}$/.test(String(monthKey || ''))) return;
+    RPT_STATE.mode = 'month';
+    RPT_STATE.period = String(monthKey);
+    renderReportDashboard(window.EXCEL_DATA || {});
+  };
+  window.stepExecScorecardPeriod = function (delta) {
+    if (!lastExecScorecard || lastExecScorecard.mode === 'all') return;
+    const list = lastExecScorecard.periods || [];
+    const idx = list.indexOf(lastExecScorecard.period);
+    if (idx === -1) return;
+    const nextIdx = idx - Number(delta || 0);
+    if (nextIdx >= 0 && nextIdx < list.length) {
+      ESC_STATE.period = list[nextIdx];
+      renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+    }
+  };
+  window.toggleExecScorecardBreakdown = function () {
+    ESC_STATE.showBreakdown = !ESC_STATE.showBreakdown;
+    renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+  };
+  window.toggleExecScorecardDetails = function () {
+    ESC_STATE.showDetailRows = !ESC_STATE.showDetailRows;
+    renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+    const rptPanel = document.getElementById('panel-report');
+    if (rptPanel && !rptPanel.classList.contains('hidden') && typeof renderReportDashboard === 'function') {
+      renderReportDashboard(window.EXCEL_DATA || {});
+    } else {
+      syncEscDetailButtons();
+    }
+  };
+  window.copyExecScorecardText = async function (sourceKind) {
+    let sc = null;
+    if (sourceKind === 'report') {
+      if (!lastReportModel) renderReportDashboard(window.EXCEL_DATA || {});
+      sc = lastReportModel && lastReportModel.scorecard;
+    } else {
+      if (!lastExecScorecard) renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+      sc = lastExecScorecard;
+    }
+    if (!sc) return;
+    const filterLine = (sc.activeFilterTags && sc.activeFilterTags.length)
+      ? `Active filters: ${sc.activeFilterTags.join(' | ')}`
+      : '';
+    const lines = [
+      'EXECUTIVE SUMMARY & KPI DASHBOARD — PANI GOLD PROJECT',
+      `Reporting period: ${sc.reportingPeriod} | Prepared by: Learning & Development`,
+      sc.snapshotHeading,
+      ...(filterLine ? [filterLine] : []),
+      '',
+      `1. TRAINING SESSIONS: ${fmtInt(sc.sessions.delivered)} (Khusus Int: ${fmtInt(sc.sessions.internalOnlyDelivered || 0)} | Khusus Mitra: ${fmtInt(sc.sessions.externalOnlyDelivered || 0)} | Campuran: ${fmtInt(sc.sessions.mixedDelivered || 0)} | ${sc.sessions.plannedSub})`,
+      `2. LEARNING HOURS: ${fmtHrs(sc.learningHours.delivered)} hrs participant (Internal: ${fmtHrs(sc.learningHours.internalHours || 0)} hrs | Non-Internal/Mitra: ${fmtHrs(sc.learningHours.externalHours || 0)} hrs | Teaching: ${fmtHrs(sc.learningHours.teachingHours)} hrs)`,
+      `3. EMPLOYEES TRAINED: ${fmtInt(sc.employeesTrained.unique)} unique participants (Internal: ${fmtInt(sc.employeesTrained.internalUnique || 0)} org | Non-Internal/Mitra: ${fmtInt(sc.employeesTrained.externalUnique || 0)} org)`,
+      `4. ${sc.mandatoryCompliance.label || 'MANDATORY COMPLIANCE'}: ${sc.mandatoryCompliance.target ? sc.mandatoryCompliance.pct.toFixed(1) + '%' : '—'} Internal (${fmtInt(sc.mandatoryCompliance.done)}/${fmtInt(sc.mandatoryCompliance.target)} targets) | Non-Internal Safety Mand.: ${fmtInt(sc.mandatoryCompliance.externalSafetyDone || 0)}/${fmtInt(sc.mandatoryCompliance.externalSafetyTotal || 0)} selesai`,
+      `5. ASSESSMENTS: ${fmtInt(sc.assessments.total)} competency assessments (${fmtInt(sc.assessments.online)} Online + ${fmtInt(sc.assessments.he)} HE/KIMPER | Internal: ${fmtInt(sc.assessments.internalTotal || 0)} | Non-Internal/Mitra: ${fmtInt(sc.assessments.externalTotal || 0)})`,
+      `6. ACTIVE INITIATIVES: ${fmtInt(sc.initiatives.count)} ${sc.initiatives.count === 1 ? 'program' : 'programs'} in progress` + (sc.initiatives.list.length ? ` (${sc.initiatives.list.map(x => x.shortName).join(', ')})` : '')
+    ];
+    const txt = lines.join('\n');
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(txt);
+        ok = true;
+      }
+    } catch (e) {}
+    if (!ok) {
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+    }
+    if (typeof showToastNotification === 'function') {
+      showToastNotification(ok ? 'Scorecard KPI berhasil disalin ke clipboard.' : 'Gagal menyalin Scorecard KPI.');
+    }
+  };
+  window.toggleReportScorecardBreakdown = function () {
+    RPT_STATE.showScorecardBreakdown = !RPT_STATE.showScorecardBreakdown;
+    renderReportDashboard(window.EXCEL_DATA || {});
+  };
+
   window.renderReportDashboard = renderReportDashboard;
   window.__buildReportModel = buildReportModel;
   window.__buildReportExcelXml = buildExcelWorkbookXml;
   window.__buildReportCsv = buildReportCsv;
   window.__buildReportSummaryText = buildSummaryText;
 
+  window.__resetReportPeriodForYearChange = function () {
+    RPT_STATE.period = '';
+    ESC_STATE.period = '';
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('dash:rendered', function () {
+      const sumPanel = document.getElementById('panel-summary');
+      if (sumPanel && !sumPanel.classList.contains('hidden')) {
+        try { renderSummaryExecutiveScorecard(window.EXCEL_DATA || {}); } catch (e) { console.error('Executive Scorecard gagal dirender:', e); }
+      }
+    });
+  }
+
   window.setReportMode = function (mode) {
-    if (!['week', 'month', 'all'].includes(mode)) return;
+    if (!['week', 'month', 'year', 'all'].includes(mode)) return;
     RPT_STATE.mode = mode;
     RPT_STATE.period = '';
     renderReportDashboard(window.EXCEL_DATA || {});
@@ -3681,6 +7819,12 @@
     renderReportDashboard(window.EXCEL_DATA || {});
   };
 
+  window.setReportHeScoreDim = function (dim) {
+    if (!['unit', 'department', 'crew', 'company', 'trainer', 'operator'].includes(dim)) return;
+    RPT_STATE.heScoreDim = dim;
+    renderReportDashboard(window.EXCEL_DATA || {});
+  };
+
   window.setReportTrainerGroupFilter = function (grp) {
     const val = String(grp || 'all');
     if (val === 'he') {
@@ -3690,7 +7834,21 @@
     } else {
       return;
     }
+    RPT_STATE.trainerPerson = 'all';
     renderReportDashboard(window.EXCEL_DATA || {});
+  };
+
+  window.setReportTrainerPersonFilter = function (personKey) {
+    RPT_STATE.trainerPerson = String(personKey || 'all');
+    renderReportDashboard(window.EXCEL_DATA || {});
+  };
+
+  window.setReportTrainerHeTypeFilter = function (heTypeVal) {
+    const val = String(heTypeVal || 'all');
+    if (val === 'all' || val === 'he_only' || val.startsWith('hetype:')) {
+      RPT_STATE.trainerHeType = val;
+      renderReportDashboard(window.EXCEL_DATA || {});
+    }
   };
 
   window.toggleReportSection = function (key, checked) {
@@ -3711,9 +7869,2009 @@
     }
   };
 
+  function renderReportOtherTrainersModalRows() {
+    const model = lastReportModel || buildReportModel(window.EXCEL_DATA || {});
+    const tr = model && model.trainer ? model.trainer : null;
+    const allOther = (tr && tr.otherDetailList) ? tr.otherDetailList : [];
+    const searchEl = document.getElementById('rpt-other-tr-search');
+    const modeEl = document.getElementById('rpt-other-tr-mode');
+    const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+    const mode = modeEl ? modeEl.value : 'all';
+
+    const list = allOther.filter(t => {
+      if (mode === 'hours' && !(t.jamMengajar > 0)) return false;
+      if (mode === 'rating' && !(t.avgRating != null && t.evalCount > 0)) return false;
+      if (!q) return true;
+      const hay = `${t.name || ''} ${t.sourcesLabel || ''} ${t.trainingsText || ''} ${t.group || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('rpt-other-tr-subtitle', `Periode ${model.bounds.label} · ${fmtInt(allOther.length)} trainer di luar ${tr && tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List'}`);
+    setTxt('rpt-other-tr-count', `Menampilkan ${fmtInt(list.length)} dari ${fmtInt(allOther.length)} trainer non-L&D`);
+
+    let sesi = 0, jamMengajar = 0, jamPeserta = 0, total = 0, done = 0, undone = 0, evalSum = 0, evalCount = 0;
+    list.forEach(t => {
+      sesi += Number(t.sesi || 0);
+      jamMengajar += Number(t.jamMengajar || 0);
+      jamPeserta += Number(t.jamPeserta || 0);
+      total += Number(t.total || 0);
+      done += Number(t.done || 0);
+      undone += Number(t.undone || 0);
+      if (t.avgRating != null && t.evalCount > 0) {
+        evalSum += t.avgRating * t.evalCount;
+        evalCount += t.evalCount;
+      }
+    });
+    const avgRate = evalCount > 0 ? evalSum / evalCount : null;
+    const pctDone = calcPct(done, total);
+
+    const kpiEl = document.getElementById('rpt-other-tr-kpis');
+    if (kpiEl) {
+      kpiEl.innerHTML = [
+        miniTile('Trainer Non-L&D', fmtInt(list.length), `dari ${fmtInt(allOther.length)} total`, 'text-[#334155]'),
+        miniTile('Total Sesi', fmtInt(sesi), 'Sesi tercatat'),
+        miniTile('Jam Mengajar', fmtHrs(jamMengajar) + ' jam', 'Total durasi sesi', 'text-[#475569]'),
+        miniTile('Jam Peserta', fmtHrs(jamPeserta) + ' jam', 'Man-hours Done'),
+        miniTile('Peserta Done', fmtInt(done), `${fmtPct(pctDone, total > 0)} dari ${fmtInt(total)}`, 'text-[#15803D]'),
+        miniTile('Weighted Avg Score', avgRate != null ? '★ ' + avgRate.toFixed(2) : '—', evalCount ? `${fmtInt(evalCount)} responden` : 'Belum ada eval', 'text-[#475569]')
+      ].join('');
+    }
+
+    const renderOtherTrainings = t => {
+      if (!t.trainings || !t.trainings.length) return '<span class="text-[#9CA3AF]">—</span>';
+      return '<div class="flex flex-col divide-y divide-[#EFECE6] min-w-[240px]">' + t.trainings.slice(0, 4).map(item => {
+        const meta = !item.evalOnly
+          ? `<span class="text-[10.5px] text-[#4B5563] tabular-nums">(${fmtInt(item.total)} peserta${item.hours > 0 ? ' · ' + fmtHrs(item.hours) + 'j' : ''})</span>`
+          : '<span class="text-[10.5px] text-[#4B5563]">(evaluasi)</span>';
+        const scoreBadge = item.avgScore != null ? evalScoreChip(item.avgScore, item.evalCount, true) : '';
+        return `<div class="flex items-center justify-between gap-2 py-0.5"><div class="min-w-0 leading-snug"><span class="font-medium text-[#111827]">${esc(item.label)}</span> ${meta}</div>${scoreBadge}</div>`;
+      }).join('') + (t.trainings.length > 4 ? `<div class="text-[10.5px] text-[#64748B] pt-0.5">+${fmtInt(t.trainings.length - 4)} pelatihan lainnya</div>` : '') + '</div>';
+    };
+
+    const tbody = document.getElementById('rpt-other-tr-tbody');
+    if (tbody) {
+      tbody.innerHTML = list.length
+        ? list.map((t, i) => `<tr class="align-top hover:bg-[#F8FAFC]">
+            <td class="py-2 px-2 text-center tabular-nums font-bold text-[#64748B]">${i + 1}</td>
+            <td class="py-2 px-2.5">
+              <div class="font-semibold text-[#111827]">${esc(t.name)}</div>
+              <div class="text-[10px] text-[#64748B] mt-0.5">${esc(t.sourcesLabel || 'Non-L&D')}</div>
+              ${t.heScoreCount > 0 ? `<div class="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-[#EBF7EE] text-[#15803D] font-mono text-[10px] font-semibold">HE Pre ${fmtScore(t.heAvgPre)} → Post ${fmtScore(t.heAvgPost)}</div>` : ''}
+            </td>
+            <td class="py-2 px-2.5">${renderOtherTrainings(t)}</td>
+            <td class="py-2 px-2 text-right tabular-nums">${fmtInt(t.sesi)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#475569]">${fmtHrs(t.jamMengajar)} j</td>
+            <td class="py-2 px-2 text-right tabular-nums text-[#374151]">${fmtHrs(t.jamPeserta)} j</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(t.total)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(t.done)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#C83232]">${fmtInt(t.undone)}</td>
+            <td class="py-2 px-2 text-right">${pctPill(t.pctDone, t.total > 0)}</td>
+            <td class="py-2 px-2.5 text-right">${evalScoreChip(t.avgRating, t.evalCount, false)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="11" class="py-8 text-center text-[#6B7280]">Tidak ada trainer non-L&amp;D yang cocok dengan filter/pencarian.</td></tr>';
+    }
+    const tfoot = document.getElementById('rpt-other-tr-tfoot');
+    if (tfoot) {
+      tfoot.innerHTML = list.length ? `<tr>
+        <td class="py-2 px-2.5" colspan="3">Total Trainer Lainnya (${fmtInt(list.length)} Trainer)</td>
+        <td class="py-2 px-2 text-right tabular-nums">${fmtInt(sesi)}</td>
+        <td class="py-2 px-2 text-right tabular-nums text-[#475569]">${fmtHrs(jamMengajar)} j</td>
+        <td class="py-2 px-2 text-right tabular-nums">${fmtHrs(jamPeserta)} j</td>
+        <td class="py-2 px-2 text-right tabular-nums">${fmtInt(total)}</td>
+        <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(done)}</td>
+        <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(undone)}</td>
+        <td class="py-2 px-2 text-right tabular-nums">${fmtPct(pctDone, total > 0)}</td>
+        <td class="py-2 px-2.5 text-right tabular-nums">${avgRate != null ? '★ ' + avgRate.toFixed(2) + (evalCount ? ' (' + fmtInt(evalCount) + ')' : '') : '—'}</td>
+      </tr>` : '';
+    }
+  }
+
+  window.openReportOtherTrainersModal = function (initialMode) {
+    const modal = document.getElementById('rpt-other-trainers-modal');
+    if (!modal) return;
+    if (!lastReportModel) lastReportModel = buildReportModel(window.EXCEL_DATA || {});
+    const searchEl = document.getElementById('rpt-other-tr-search');
+    const modeEl = document.getElementById('rpt-other-tr-mode');
+    if (searchEl) searchEl.value = '';
+    if (modeEl && ['all', 'hours', 'rating'].includes(initialMode)) modeEl.value = initialMode;
+    else if (modeEl) modeEl.value = 'all';
+    renderReportOtherTrainersModalRows();
+    modal.classList.remove('hidden');
+  };
+
+  window.closeReportOtherTrainersModal = function () {
+    const modal = document.getElementById('rpt-other-trainers-modal');
+    if (modal) modal.classList.add('hidden');
+  };
+
+  window.filterReportOtherTrainersModal = function () {
+    renderReportOtherTrainersModalRows();
+  };
+
+  // =========================================================================
+  // 6B. MODAL DETAIL TRAINING SESSIONS (TOPIK & DAFTAR SESI UNIK)
+  // =========================================================================
+  const ESC_SESS_MODAL_STATE = {
+    ctx: 'summary',
+    view: 'topics',     // 'topics' | 'sessions'
+    limit: 150
+  };
+
+  function getExecSessionsScorecard() {
+    if (ESC_SESS_MODAL_STATE.ctx === 'report') {
+      if (!lastReportModel) renderReportDashboard(window.EXCEL_DATA || {});
+      return lastReportModel ? lastReportModel.scorecard : null;
+    }
+    if (!lastExecScorecard) renderSummaryExecutiveScorecard(window.EXCEL_DATA || {});
+    return lastExecScorecard;
+  }
+
+  function renderExecSessionsModalRows() {
+    const sc = getExecSessionsScorecard();
+    if (!sc || !sc.sessions) return;
+    const allSessions = Array.isArray(sc.sessions.sessionList) ? sc.sessions.sessionList : [];
+    const q = (document.getElementById('esc-sess-search')?.value || '').toLowerCase().trim();
+    const srcF = document.getElementById('esc-sess-source')?.value || 'all';
+    const progF = document.getElementById('esc-sess-program')?.value || 'all';
+    const audF = document.getElementById('esc-sess-audience')?.value || 'all';
+    const monthEl = document.getElementById('esc-sess-month');
+    const monthF = (monthEl && !monthEl.classList.contains('hidden')) ? (monthEl.value || 'all') : 'all';
+
+    const filtered = allSessions.filter(s => {
+      if (srcF !== 'all' && s.sourceKey !== srcF) return false;
+      if (progF !== 'all' && s.groupKey !== progF) return false;
+      if (audF === 'int_only' && s.audienceKind !== 'int_only') return false;
+      if (audF === 'ext_only' && s.audienceKind !== 'ext_only') return false;
+      if (audF === 'mixed' && s.audienceKind !== 'mixed') return false;
+      if (audF === 'int' && !s.hasInt) return false;
+      if (audF === 'ext' && !s.hasExt) return false;
+      if (monthF !== 'all' && s.monthKey !== monthF) return false;
+      if (!q) return true;
+      const hay = `${s.topic} ${s.baseTopic || ''} ${s.unitsLabel || ''} ${s.subProgram} ${s.groupLabel} ${s.trainer} ${s.source} ${s.dateLabel} ${s.iso}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    let realCnt = 0, heCnt = 0, logCnt = 0, intOnlyCnt = 0, extOnlyCnt = 0, mixedCnt = 0, totPart = 0, totInt = 0, totExt = 0, totHrs = 0;
+    const topicMap = new Map();
+    filtered.forEach(s => {
+      if (s.sourceKey === 'real') realCnt++;
+      else if (s.sourceKey === 'he') heCnt++;
+      else logCnt++;
+      if (s.audienceKind === 'mixed') mixedCnt++;
+      else if (s.audienceKind === 'ext_only') extOnlyCnt++;
+      else intOnlyCnt++;
+      totPart += s.participants;
+      totInt += s.intCount;
+      totExt += s.extCount;
+      totHrs += s.manHours;
+
+      const tBase = s.baseTopic || s.topic;
+      const tk = (s.groupKey || 'other') + '|' + normKey(tBase);
+      let t = topicMap.get(tk);
+      if (!t) {
+        t = {
+          topic: tBase,
+          groupKey: s.groupKey,
+          groupLabel: s.groupLabel,
+          subProgram: s.subProgram,
+          sessions: 0,
+          realCount: 0,
+          heCount: 0,
+          logCount: 0,
+          intOnlySessions: 0,
+          extOnlySessions: 0,
+          mixedSessions: 0,
+          participants: 0,
+          intCount: 0,
+          extCount: 0,
+          manHours: 0,
+          trainers: new Set()
+        };
+        topicMap.set(tk, t);
+      }
+      t.sessions++;
+      if (s.sourceKey === 'real') t.realCount++;
+      else if (s.sourceKey === 'he') t.heCount++;
+      else t.logCount++;
+      if (s.audienceKind === 'mixed') t.mixedSessions++;
+      else if (s.audienceKind === 'ext_only') t.extOnlySessions++;
+      else t.intOnlySessions++;
+      t.participants += s.participants;
+      t.intCount += s.intCount;
+      t.extCount += s.extCount;
+      t.manHours += s.manHours;
+      (s.trainersAll && s.trainersAll.length ? s.trainersAll : (s.trainer && s.trainer !== '—' ? [s.trainer] : [])).forEach(trN => t.trainers.add(trN));
+    });
+    const topicList = Array.from(topicMap.values())
+      .map(t => ({ ...t, trainerCount: t.trainers.size, trainers: Array.from(t.trainers) }))
+      .sort((a, b) => b.sessions - a.sessions || b.participants - a.participants || a.topic.localeCompare(b.topic, 'id'));
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('esc-sess-modal-sub', `Periode ${sc.reportingPeriod} · ${fmtInt(allSessions.length)} sesi unik (Realisasi/Log: Tgl+Topik · HE: Tgl+Jenis HE+Trainer)`);
+    setTxt('esc-sess-modal-count', ESC_SESS_MODAL_STATE.view === 'topics'
+      ? `${fmtInt(topicList.length)} topik unik dari ${fmtInt(filtered.length)} sesi`
+      : `Menampilkan ${fmtInt(Math.min(ESC_SESS_MODAL_STATE.limit, filtered.length))} dari ${fmtInt(filtered.length)} sesi`);
+
+    const kpiEl = document.getElementById('esc-sess-modal-kpis');
+    if (kpiEl) {
+      kpiEl.innerHTML = [
+        miniTile('Total Sesi Filter', fmtInt(filtered.length), `Real ${fmtInt(realCnt)} · HE ${fmtInt(heCnt)} · Log ${fmtInt(logCnt)}`, 'text-[#1D3B2F]'),
+        miniTile('Khusus Internal', fmtInt(intOnlyCnt), 'Hanya peserta Internal', 'text-[#1D3B2F]'),
+        miniTile('Khusus Mitra', fmtInt(extOnlyCnt), 'Hanya peserta Mitra', 'text-[#1D4ED8]'),
+        miniTile('Sesi Campuran', fmtInt(mixedCnt), 'Internal + Mitra bersama', 'text-[#8A6D2F]'),
+        miniTile('Peserta Done', fmtInt(totPart), `Int ${fmtInt(totInt)} · Mitra ${fmtInt(totExt)}`, 'text-[#15803D]'),
+        miniTile('Man-Hours', fmtHrs(totHrs) + ' j', `${fmtInt(topicList.length)} topik unik`, 'text-[#8A6D2F]')
+      ].join('');
+    }
+
+    const tabTopics = document.getElementById('esc-sess-tab-topics');
+    const tabSessions = document.getElementById('esc-sess-tab-sessions');
+    const isTopics = ESC_SESS_MODAL_STATE.view === 'topics';
+    if (tabTopics) { tabTopics.classList.toggle('is-active', isTopics); tabTopics.setAttribute('aria-selected', String(isTopics)); }
+    if (tabSessions) { tabSessions.classList.toggle('is-active', !isTopics); tabSessions.setAttribute('aria-selected', String(!isTopics)); }
+
+    const thead = document.getElementById('esc-sess-thead');
+    const tbody = document.getElementById('esc-sess-tbody');
+    const tfoot = document.getElementById('esc-sess-tfoot');
+    const moreWrap = document.getElementById('esc-sess-more-wrap');
+
+    const dotBadge = (grp, lbl) => `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#F6F5F0] border border-[#E5E0D4] text-[10.5px] font-semibold text-[#2B190B] whitespace-nowrap"><span class="esc-bd-dot is-${esc(grp)}"></span>${esc(lbl)}</span>`;
+
+    if (isTopics) {
+      if (moreWrap) moreWrap.classList.add('hidden');
+      if (thead) {
+        thead.innerHTML = `<tr>
+          <th class="py-2 px-2 w-10 text-center">No</th>
+          <th class="py-2 px-2.5">Topik / Materi Pelatihan</th>
+          <th class="py-2 px-2.5">Program</th>
+          <th class="py-2 px-2.5">Sumber Sesi</th>
+          <th class="py-2 px-2 text-right">Jml Sesi</th>
+          <th class="py-2 px-2 text-right">Internal</th>
+          <th class="py-2 px-2 text-right text-[#1D4ED8]">Mitra</th>
+          <th class="py-2 px-2 text-right">Peserta</th>
+          <th class="py-2 px-2.5 text-right">Man-Hours</th>
+        </tr>`;
+      }
+      if (tbody) {
+        tbody.innerHTML = topicList.length
+          ? topicList.map((t, idx) => {
+            const srcParts = [];
+            if (t.realCount) srcParts.push(`Real ${fmtInt(t.realCount)}`);
+            if (t.heCount) srcParts.push(`HE ${fmtInt(t.heCount)}`);
+            if (t.logCount) srcParts.push(`Log ${fmtInt(t.logCount)}`);
+            const trPreview = t.trainers.length
+              ? `${t.trainers.slice(0, 2).join(', ')}${t.trainers.length > 2 ? ` (+${t.trainers.length - 2})` : ''}`
+              : '—';
+            return `<tr class="hover:bg-[#FAF8F3] cursor-pointer" data-esc-drill-topic="${esc(t.topic)}" data-esc-drill-group="${esc(t.groupKey)}" onclick="drillExecSessionsTopic(this.dataset.escDrillTopic, this.dataset.escDrillGroup)" title="Klik untuk melihat daftar sesi topik ini">
+              <td class="py-2 px-2 text-center tabular-nums text-[#6B7280] font-semibold">${idx + 1}</td>
+              <td class="py-2 px-2.5">
+                <div class="font-semibold text-[#1D3B2F] hover:underline">${esc(t.topic)}</div>
+                <div class="text-[10.5px] text-[#6B7280] mt-0.5">${fmtInt(t.trainerCount)} trainer: ${esc(trPreview)}</div>
+              </td>
+              <td class="py-2 px-2.5">${dotBadge(t.groupKey, t.subProgram)}</td>
+              <td class="py-2 px-2.5 text-[11px] text-[#4B5563] tabular-nums">
+                <div>${esc(srcParts.join(' · '))}</div>
+                <div class="text-[10px] text-[#6B7280]">Kh.Int ${fmtInt(t.intOnlySessions || 0)} · <span class="text-[#1D4ED8]">Mitra ${fmtInt(t.extOnlySessions || 0)}</span> · <span class="text-[#8A6D2F]">Camp ${fmtInt(t.mixedSessions || 0)}</span></div>
+              </td>
+              <td class="py-2 px-2 text-right tabular-nums font-bold text-[#1D3B2F]">${fmtInt(t.sessions)}</td>
+              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(t.intCount)}</td>
+              <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#1D4ED8]">${fmtInt(t.extCount)}</td>
+              <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(t.participants)}</td>
+              <td class="py-2 px-2.5 text-right tabular-nums">${fmtHrs(t.manHours)} j</td>
+            </tr>`;
+          }).join('')
+          : '<tr><td colspan="9" class="py-8 text-center text-[#6B7280]">Tidak ada topik sesi yang cocok dengan filter.</td></tr>';
+      }
+      if (tfoot) {
+        tfoot.innerHTML = topicList.length ? `<tr>
+          <td class="py-2 px-2.5" colspan="4">Total (${fmtInt(topicList.length)} Topik)</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(filtered.length)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totInt)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#1D4ED8]">${fmtInt(totExt)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totPart)}</td>
+          <td class="py-2 px-2.5 text-right tabular-nums">${fmtHrs(totHrs)} j</td>
+        </tr>` : '';
+      }
+      return;
+    }
+
+    const shown = filtered.slice(0, ESC_SESS_MODAL_STATE.limit);
+    if (moreWrap) {
+      const hasMore = filtered.length > shown.length;
+      moreWrap.classList.toggle('hidden', !hasMore);
+      const moreBtn = moreWrap.querySelector('button');
+      if (moreBtn && hasMore) {
+        moreBtn.textContent = `Tampilkan +150 sesi lagi (${fmtInt(filtered.length - shown.length)} tersisa)`;
+      }
+    }
+    if (thead) {
+      thead.innerHTML = `<tr>
+        <th class="py-2 px-2 w-10 text-center">No</th>
+        <th class="py-2 px-2.5 whitespace-nowrap">Tanggal</th>
+        <th class="py-2 px-2.5">Topik / Unit</th>
+        <th class="py-2 px-2.5">Program</th>
+        <th class="py-2 px-2.5">Trainer</th>
+        <th class="py-2 px-2.5">Sumber</th>
+        <th class="py-2 px-2 text-right">Int</th>
+        <th class="py-2 px-2 text-right text-[#1D4ED8]">Mitra</th>
+        <th class="py-2 px-2 text-right">Peserta</th>
+        <th class="py-2 px-2.5 text-right">Man-Hours</th>
+      </tr>`;
+    }
+    if (tbody) {
+      const audBadge = k => k === 'mixed'
+        ? '<span class="inline-block px-1.5 py-0.5 rounded bg-[#FDF6E7] border border-[#E5CFA0] text-[#8A6D2F] text-[9.5px] font-semibold">Campuran</span>'
+        : (k === 'ext_only'
+          ? '<span class="inline-block px-1.5 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[9.5px] font-semibold">Kh. Mitra</span>'
+          : '<span class="inline-block px-1.5 py-0.5 rounded bg-[#ECFDF5] border border-[#BBF7D0] text-[#1D3B2F] text-[9.5px] font-semibold">Kh. Int</span>');
+      tbody.innerHTML = shown.length
+        ? shown.map((s, idx) => `<tr class="hover:bg-[#FAF8F3]">
+            <td class="py-2 px-2 text-center tabular-nums text-[#6B7280]">${idx + 1}</td>
+            <td class="py-2 px-2.5 whitespace-nowrap font-medium text-[#1F2937] tabular-nums">${esc(s.dateLabel)}</td>
+            <td class="py-2 px-2.5 font-semibold text-[#1D3B2F]">${esc(s.topic)}</td>
+            <td class="py-2 px-2.5">${dotBadge(s.groupKey, s.subProgram)}</td>
+            <td class="py-2 px-2.5 text-[#374151]">${esc(s.trainer)}</td>
+            <td class="py-2 px-2.5 text-[11px] text-[#4B5563] whitespace-nowrap">${esc(s.source)} ${audBadge(s.audienceKind)}</td>
+            <td class="py-2 px-2 text-right tabular-nums">${fmtInt(s.intCount)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#1D4ED8]">${fmtInt(s.extCount)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(s.participants)}</td>
+            <td class="py-2 px-2.5 text-right tabular-nums">${fmtHrs(s.manHours)} j${s.hours > 0 ? ` <span class="text-[10px] text-[#6B7280]">(${fmtHrs(s.hours)}j)</span>` : ''}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="10" class="py-8 text-center text-[#6B7280]">Tidak ada sesi yang cocok dengan filter.</td></tr>';
+    }
+    if (tfoot) {
+      tfoot.innerHTML = filtered.length ? `<tr>
+        <td class="py-2 px-2.5" colspan="6">Total (${fmtInt(filtered.length)} Sesi Unik)</td>
+        <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totInt)}</td>
+        <td class="py-2 px-2 text-right tabular-nums text-[#1D4ED8]">${fmtInt(totExt)}</td>
+        <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totPart)}</td>
+        <td class="py-2 px-2.5 text-right tabular-nums">${fmtHrs(totHrs)} j</td>
+      </tr>` : '';
+    }
+  }
+
+  window.openExecSessionsModal = function (ctx, initialSource, initialProgram, initialMonth) {
+    const modal = document.getElementById('esc-sessions-modal');
+    if (!modal) return;
+    ESC_SESS_MODAL_STATE.ctx = ctx === 'report' ? 'report' : 'summary';
+    ESC_SESS_MODAL_STATE.view = 'topics';
+    ESC_SESS_MODAL_STATE.limit = 150;
+    const sc = getExecSessionsScorecard();
+    const searchEl = document.getElementById('esc-sess-search');
+    const srcEl = document.getElementById('esc-sess-source');
+    const progEl = document.getElementById('esc-sess-program');
+    const audEl = document.getElementById('esc-sess-audience');
+    const monthEl = document.getElementById('esc-sess-month');
+    if (searchEl) searchEl.value = '';
+    if (srcEl) srcEl.value = ['all', 'real', 'he', 'log'].includes(initialSource) ? initialSource : 'all';
+    if (progEl) progEl.value = ['all', 'safety', 'induction', 'he', 'other'].includes(initialProgram) ? initialProgram : 'all';
+    if (audEl) audEl.value = 'all';
+    if (monthEl) {
+      if (sc && sc.mode === 'year' && Array.isArray(sc.monthlyBreakdown) && sc.monthlyBreakdown.length) {
+        monthEl.innerHTML = '<option value="all">Semua Bulan (' + esc(sc.period) + ')</option>'
+          + sc.monthlyBreakdown.map(m => `<option value="${esc(m.monthKey)}">${esc(m.fullLabel)}</option>`).join('');
+        monthEl.value = initialMonth && sc.monthlyBreakdown.some(m => m.monthKey === initialMonth) ? initialMonth : 'all';
+        monthEl.classList.remove('hidden');
+      } else {
+        monthEl.value = 'all';
+        monthEl.classList.add('hidden');
+      }
+    }
+    renderExecSessionsModalRows();
+    modal.classList.remove('hidden');
+  };
+
+  window.closeExecSessionsModal = function () {
+    const modal = document.getElementById('esc-sessions-modal');
+    if (modal) modal.classList.add('hidden');
+  };
+
+  window.filterExecSessionsModal = function () {
+    ESC_SESS_MODAL_STATE.limit = 150;
+    renderExecSessionsModalRows();
+  };
+
+  window.setExecSessionsModalView = function (view) {
+    if (!['topics', 'sessions'].includes(view)) return;
+    ESC_SESS_MODAL_STATE.view = view;
+    ESC_SESS_MODAL_STATE.limit = 150;
+    renderExecSessionsModalRows();
+  };
+
+  window.loadMoreExecSessionsModal = function () {
+    ESC_SESS_MODAL_STATE.limit += 150;
+    renderExecSessionsModalRows();
+  };
+
+  window.drillExecSessionsTopic = function (topicName, groupKey) {
+    const searchEl = document.getElementById('esc-sess-search');
+    const progEl = document.getElementById('esc-sess-program');
+    if (searchEl) searchEl.value = topicName || '';
+    if (progEl && ['safety', 'induction', 'he', 'other'].includes(groupKey)) progEl.value = groupKey;
+    ESC_SESS_MODAL_STATE.view = 'sessions';
+    ESC_SESS_MODAL_STATE.limit = 150;
+    renderExecSessionsModalRows();
+  };
+
+  // =========================================================================
+  // 7. GENERATOR DOKUMEN PDF MULTI-HALAMAN (A4 PORTRAIT · AUTO-FIT)
+  // =========================================================================
+  function getReportLogoSrc() {
+    const imgs = document.querySelectorAll('img[data-gas-asset="logo"], #report-printable-area header img, #app-header img');
+    let fallbackSrc = '';
+    for (let i = 0; i < imgs.length; i++) {
+      const img = imgs[i];
+      const attrSrc = (img.getAttribute('src') || '').trim();
+      const liveSrc = (img.currentSrc || attrSrc || '').trim();
+      if (liveSrc && img.complete && img.naturalWidth > 0) return liveSrc;
+      if (!fallbackSrc && liveSrc) fallbackSrc = liveSrc;
+    }
+    if (fallbackSrc) return fallbackSrc;
+    // Hindari 404 path relatif bila berjalan di Google Apps Script sebelum aset terhidrasi
+    if (document.querySelector('[data-gas-asset="logo"]')) return '';
+    return 'Logo-MGR-Long-default.png';
+  }
+
+  function pdfPctPill(pct, hasTotal) {
+    if (hasTotal === false) return '<span class="mute">—</span>';
+    const cls = pct >= 85 ? 'pdf-pill-ok' : pct >= 65 ? 'pdf-pill-warn' : 'pdf-pill-bad';
+    return `<span class="pdf-pill ${cls}">${pct.toFixed(1)}%</span>`;
+  }
+
+  function pdfScoreTxt(val) {
+    if (val == null || !Number.isFinite(val)) return '<span class="mute">—</span>';
+    const cls = val >= 80 ? 'done' : val >= 65 ? 'gold' : 'undone';
+    return `<span class="${cls}">${Number(val).toFixed(1)}</span>`;
+  }
+
+  function pdfEvalBadge(score, count) {
+    if (score == null || !Number.isFinite(score)) return '<span class="mute">—</span>';
+    const cls = score >= 4.5 ? 'pdf-pill-ok' : score >= 4.0 ? 'pdf-pill-warn' : 'pdf-pill-bad';
+    return `<span class="pdf-pill ${cls}">★ ${score.toFixed(2)}${count ? ` (${fmtInt(count)})` : ''}</span>`;
+  }
+
+  function pdfKpiCard(opts) {
+    const hasT = Number(opts.total || 0) > 0;
+    const pct = calcPct(opts.done, opts.total);
+    const doneW = hasT ? Math.min(100, Math.max(0, pct)).toFixed(1) : '0';
+    const undoneW = hasT ? Math.max(0, 100 - Number(doneW)).toFixed(1) : '0';
+    return `<div class="pdf-kpi-card" style="--kpi-accent:${opts.accent || CLR.gold}">
+      <div class="pdf-kpi-top">
+        <span class="pdf-kpi-lbl">${esc(opts.label)}</span>
+        ${pdfPctPill(pct, hasT)}
+      </div>
+      <div class="pdf-kpi-top" style="align-items:baseline">
+        <span class="pdf-kpi-val">${esc(opts.headline)}</span>
+        <span class="pdf-kpi-sub">${esc(opts.subRight || '')}</span>
+      </div>
+      <div class="pdf-kpi-bar">
+        ${hasT ? `<div style="width:${doneW}%;background:${CLR.done}"></div><div style="width:${undoneW}%;background:#E5A5A5"></div>` : ''}
+      </div>
+      <div class="pdf-kpi-split">
+        <span style="color:#15803D;font-weight:600">Done: <b>${fmtInt(opts.done)}</b></span>
+        <span style="color:#C83232;font-weight:600">Undone: <b>${fmtInt(opts.undone)}</b></span>
+      </div>
+      ${opts.foot ? `<div class="pdf-kpi-foot">${esc(opts.foot)}</div>` : ''}
+    </div>`;
+  }
+
+  function pdfStripCell(label, value, sub, color) {
+    return `<div class="pdf-strip-cell">
+      <span class="pdf-strip-lbl">${esc(label)}</span>
+      <span class="pdf-strip-val"${color ? ` style="color:${color}"` : ''}>${esc(value)}</span>
+      ${sub ? `<span class="pdf-strip-sub">${esc(sub)}</span>` : ''}
+    </div>`;
+  }
+
+  function buildPdfExecBlock(model) {
+    const c = model.compliance, o = model.operator, t = model.trainer.allTotals;
+    const kpiHtml = `<div class="pdf-kpi-row-6">
+      ${pdfKpiCard({
+        label: 'Kepatuhan (' + (c.scope === 'safety' ? 'Safety 18' : 'All Int.') + ')',
+        headline: fmtPct(c.pct, c.target > 0),
+        subRight: c.asOfLabel,
+        done: c.done, undone: c.undone, total: c.target, accent: CLR.gold,
+        foot: model.mode === 'all' ? `${fmtInt(c.mp)} MP · ${fmtInt(c.target)} target` : `+${fmtInt(c.addedInPeriod)} (${c.deltaPct >= 0 ? '+' : ''}${c.deltaPct.toFixed(1)}%) periode`
+      })}
+      ${pdfKpiCard({
+        label: 'Realisasi Periode',
+        headline: `${fmtInt(c.realTotal)} Pes`,
+        subRight: `${fmtInt(c.realSessions)} sesi`,
+        done: c.realDone, undone: c.realUndone, total: c.realTotal, accent: CLR.done,
+        foot: `${fmtInt(c.topicRows.length)} topik · ${fmtHrs(c.realManHours)} jam peserta`
+      })}
+      ${pdfKpiCard({
+        label: 'Refresh Operator',
+        headline: fmtPct(o.refAll.pct, o.refAll.total > 0),
+        subRight: `${fmtInt(o.refAll.total)} op`,
+        done: o.refAll.done, undone: o.refAll.undone, total: o.refAll.total, accent: CLR.primary,
+        foot: `Mining ${o.refMining.pct.toFixed(1)}% · Proc ${o.refProcessing.pct.toFixed(1)}%`
+      })}
+      ${pdfKpiCard({
+        label: 'Assessment KIMPER',
+        headline: `${fmtInt(o.asHe.total)} Uji`,
+        subRight: o.heMode === 'all' ? 'Kumulatif' : 'Periode',
+        done: o.asHe.done, undone: o.asHe.undone, total: o.asHe.total, accent: CLR.slate,
+        foot: `Tr. HE ${fmtInt(o.trHe.total)} (${fmtHrs(o.trHe.hours)}j) · Kum ${fmtInt(o.asHeCum.total)}`
+      })}
+      <div class="pdf-kpi-card" style="--kpi-accent:${CLR.gold}">
+        <div class="pdf-kpi-top">
+          <span class="pdf-kpi-lbl">Aktivitas Trainer</span>
+          <span class="pdf-pill" style="background:#F7F3EA;border-color:#E4D6B8;color:#2B190B">${fmtInt(t.activeCount)} Trn</span>
+        </div>
+        <div class="pdf-kpi-top" style="align-items:baseline">
+          <span class="pdf-kpi-val">${fmtHrs(t.jamMengajar)}<span style="font-size:10px;font-weight:500;color:#6B7280"> j ajar</span></span>
+          <span class="pdf-kpi-sub">${fmtInt(t.sesi)} sesi</span>
+        </div>
+        <div class="pdf-kpi-split" style="padding-top:2px;border-top:1px solid #EFECE6">
+          <span style="color:#6B7280">Man-Hours</span>
+          <b style="color:#2B190B">${fmtHrs(t.jamPeserta)} jam</b>
+        </div>
+        <div class="pdf-kpi-split">
+          <span style="color:#6B7280">Avg Evaluasi</span>
+          <b>${t.avgRating != null ? '★ ' + t.avgRating.toFixed(2) + ' (' + fmtInt(t.evalCount) + ')' : '—'}</b>
+        </div>
+      </div>
+      ${pdfKpiCard({
+        label: 'Total Peserta Trainer',
+        headline: `${fmtInt(t.total)} Pes`,
+        subRight: `${fmtInt(t.sesi)} sesi`,
+        done: t.done, undone: t.undone, total: t.total, accent: CLR.done,
+        foot: `Done ${fmtPct(t.pctDone, t.total > 0)} · Undone ${fmtPct(t.pctUndone, t.total > 0)}`
+      })}
+    </div>`;
+
+    const insHtml = `<div class="pdf-insights-row">${buildReportInsights(model).map(it => `<div class="pdf-insight" style="--ins-accent:${it.accent}">
+      <span class="pdf-insight-k">${esc(it.kicker)}</span>
+      <span class="pdf-insight-v">${esc(it.val)}</span>
+      <span class="pdf-insight-s">${esc(it.sub)}</span>
+    </div>`).join('')}</div>`;
+
+    return kpiHtml + insHtml;
+  }
+
+  function buildPdfScorecardBody(model) {
+    const sc = model.scorecard;
+    if (!sc) return buildPdfExecBlock(model) + buildPdfTrendCard(model);
+    const s = sc.sessions, h = sc.learningHours, e = sc.employeesTrained, c = sc.mandatoryCompliance, a = sc.assessments, i = sc.initiatives;
+    const renderBd = (rows, fmtRow) => {
+      const items = (rows || []).map(r => {
+        const res = fmtRow(r);
+        if (!res) return '';
+        return `<div class="pdf-esc-bd-row"><span class="pdf-esc-bd-name"><span class="esc-bd-dot is-${esc(r.key)}"></span>${esc(res.label || r.label)}</span><span class="pdf-esc-bd-val">${res.valHtml}</span></div>`;
+      }).filter(Boolean).join('');
+      return items ? `<div class="pdf-esc-bd">${items}</div>` : '';
+    };
+
+    const tile = (label, valHtml, sub, splitLeft, splitRight, footTxt, badge, bdHtml) => `
+      <div class="pdf-esc-tile">
+        <div>
+          <div class="pdf-esc-head">
+            <span class="pdf-esc-lbl">${esc(label)}</span>
+            ${badge ? `<span class="pdf-esc-badge">${esc(badge)}</span>` : ''}
+          </div>
+          <div class="pdf-esc-val">${valHtml}</div>
+          <div class="pdf-esc-sub">${esc(sub)}</div>
+          <div class="pdf-esc-split"><span><b>Int:</b> ${esc(splitLeft)}</span><span style="color:#1D4ED8"><b>Mitra:</b> ${esc(splitRight)}</span></div>
+          ${footTxt ? `<div style="font-size:8.5px;color:#6B7280;margin-top:2px">${esc(footTxt)}</div>` : ''}
+        </div>
+        ${bdHtml || ''}
+      </div>`;
+
+    const sessBadge = s.planned > 0 ? `${fmtInt(Math.round(calcPct(s.delivered, s.planned)))}% vs sched` : '';
+    const sessFoot = [s.realSessions ? `Real ${fmtInt(s.realSessions)}` : '', s.heSessions ? `HE ${fmtInt(s.heSessions)}` : '', s.actSessions ? `Log ${fmtInt(s.actSessions)}` : '', s.mixedDelivered ? `Campuran ${fmtInt(s.mixedDelivered)}` : ''].filter(Boolean).join(' · ');
+    const sessBd = renderBd(s.breakdown, r => (r.key === 'other' && !r.total && !r.planned) ? null : ({ valHtml: `${fmtInt(r.total)} sesi (Kh.Int ${fmtInt(r.intOnly || 0)} · Mitra ${fmtInt(r.extOnly || 0)} · Camp ${fmtInt(r.mixed || 0)})` }));
+
+    const hrsBd = renderBd(h.breakdown, r => (r.key === 'other' && !r.total && !r.teachHours) ? null : ({ valHtml: `${fmtHrs(r.total)} j (Int ${fmtHrs(r.intHours)} · Mitra ${fmtHrs(r.extHours)})` }));
+
+    const empBd = renderBd(e.breakdown, r => (r.key === 'other' && !r.unique && !r.attDone && !r.logParticipants) ? null : ({ valHtml: r.unique > 0 ? `${fmtInt(r.unique)} org (Int ${fmtInt(r.intUnique)} · Mitra ${fmtInt(r.extUnique)})` : `+${fmtInt(r.logParticipants)} log` }));
+
+    const compBd = renderBd(c.breakdown, r => {
+      if (r.key === 'safety') {
+        return { valHtml: `Int ${c.target > 0 ? c.pct.toFixed(1) + '%' : '—'} (${fmtInt(c.done)}/${fmtInt(c.target)}) · Mitra ${fmtInt(c.externalSafetyDone || 0)}/${fmtInt(c.externalSafetyTotal || 0)}` };
+      }
+      if (r.key === 'other' && !r.recTotal) return null;
+      const pctTxt = r.recTotal > 0 ? `${calcPct(r.recDone, r.recTotal).toFixed(0)}%` : '—';
+      return { valHtml: `${fmtInt(r.recDone)}/${fmtInt(r.recTotal)} (${pctTxt})` };
+    });
+
+    const assBadge = a.evalTotal > 0 ? `Lulus ${a.passPct.toFixed(0)}%` : '';
+    const assBd = renderBd(a.breakdown, r => (r.key === 'other' && !r.total) ? null : ({ valHtml: `${fmtInt(r.total)} (Int ${fmtInt(r.intCount)} · Mitra ${fmtInt(r.extCount)})` }));
+
+    const initDotKey = k => k === 'safety_mandatory' ? 'safety' : (k === 'induction' ? 'induction' : (k === 'he_training' ? 'he' : 'other'));
+    const initRows = (i.list || []).map(x => ({ key: initDotKey(x.key), label: x.shortName || x.title, total: (x.internalCount || 0) + (x.externalCount || 0), intCount: x.internalCount || 0, extCount: x.externalCount || 0 }));
+    const initBd = renderBd(initRows, r => ({ label: r.label, valHtml: `${fmtInt(r.total)} pst (Int ${fmtInt(r.intCount)} · Mitra ${fmtInt(r.extCount)})` }));
+
+    const scGridHtml = `<div class="pdf-esc-grid">
+      ${tile('TRAINING SESSIONS', esc(fmtInt(s.delivered)), `${s.plannedSub} (tab Schedule)`, `Kh. ${fmtInt(s.internalOnlyDelivered || 0)}`, `Kh. ${fmtInt(s.externalOnlyDelivered || 0)}`, sessFoot, sessBadge, sessBd)}
+      ${tile('LEARNING HOURS', `${esc(fmtHrs(h.delivered))} <span style="font-size:12px;font-weight:700;color:#526071">hrs</span>`, 'Total participant hours (Man-Hours)', `${fmtHrs(h.internalHours || 0)} j`, `${fmtHrs(h.externalHours || 0)} j`, `Jam ajar instruktur: ${fmtHrs(h.teachingHours)} hrs`, '', hrsBd)}
+      ${tile('EMPLOYEES TRAINED', esc(fmtInt(e.unique)), 'Unique participants (Internal + Mitra)', `${fmtInt(e.internalUnique || 0)} org`, `${fmtInt(e.externalUnique || 0)} org`, `Kehadiran: Int ${fmtInt(e.internalAttendances || 0)} · Mitra ${fmtInt(e.externalAttendances || 0)}${e.logOnlyParticipants > 0 ? ' · +' + fmtInt(e.logOnlyParticipants) + ' log' : ''}`, '', empBd)}
+      ${tile(c.label || 'MANDATORY COMPLIANCE', c.target > 0 ? `${c.pct.toFixed(1)}%` : '—', c.subLabel || 'Overall completion rate', c.target > 0 ? `${fmtInt(c.done)}/${fmtInt(c.target)} JCS` : '—', `${fmtInt(c.externalSafetyDone || 0)}/${fmtInt(c.externalSafetyTotal || 0)} Safety`, c.addedInPeriod > 0 && sc.mode !== 'all' ? `+${fmtInt(c.addedInPeriod)} penyelesaian wajib periode ini` : '', c.asOfLabel, compBd)}
+      ${tile('ASSESSMENTS', esc(fmtInt(a.total)), 'Competency assessments', `${fmtInt(a.internalTotal || 0)} (${fmtInt(a.internalPass || 0)} lulus)`, `${fmtInt(a.externalTotal || 0)} (${fmtInt(a.externalPass || 0)} lulus)`, `${fmtInt(a.online)} Online · ${fmtInt(a.he)} HE / KIMPER`, assBadge, assBd)}
+      ${tile('ACTIVE INITIATIVES', `${fmtInt(i.count)} ${i.count === 1 ? 'program' : 'programs'}`, `${fmtInt(i.count)} programs in progress`, `${fmtInt(i.internalTotal || 0)} pst`, `${fmtInt(i.externalTotal || 0)} pst`, '', '', initBd)}
+    </div>`;
+
+    const insHtml = `<div class="pdf-insights-row">${buildReportInsights(model).map(it => `<div class="pdf-insight" style="--ins-accent:${it.accent}">
+      <span class="pdf-insight-k">${esc(it.kicker)}</span>
+      <span class="pdf-insight-v">${esc(it.val)}</span>
+      <span class="pdf-insight-s">${esc(it.sub)}</span>
+    </div>`).join('')}</div>`;
+
+    return scGridHtml + insHtml + buildPdfTrendCard(model);
+  }
+
+  function buildPdfYearlyMonthlyBody(model) {
+    const sc = model.scorecard;
+    if (!sc || sc.mode !== 'year' || !Array.isArray(sc.monthlyBreakdown) || !sc.monthlyBreakdown.length) return '';
+    const rowsHtml = sc.monthlyBreakdown.map(m => {
+      const g = m.all || {};
+      const compTxt = m.jcsPct != null && m.jcsTarget > 0
+        ? `${m.jcsPct.toFixed(1)}% (${fmtInt(m.jcsDone)}/${fmtInt(m.jcsTarget)})${m.jcsAdded > 0 ? ` +${fmtInt(m.jcsAdded)}` : ''}`
+        : '—';
+      const assTxt = g.assessTotal > 0
+        ? `${fmtInt(g.assessTotal)}${g.assessEval > 0 ? ` (${calcPct(g.assessPass, g.assessEval).toFixed(0)}%)` : ''}`
+        : '0';
+      return `<tr${m.isFuture ? ' style="opacity:.55"' : ''}>
+        <td style="font-weight:700">${esc(m.fullLabel)}</td>
+        <td class="num"><b>${fmtInt(g.sessions || 0)}</b> <span class="mute">(Kh.Int ${fmtInt(g.sessionsIntOnly || 0)} · Mtr ${fmtInt(g.sessionsExtOnly || 0)} · Camp ${fmtInt(g.sessionsMixed || 0)})</span></td>
+        <td class="num"><b>${fmtHrs(g.manHours || 0)}j</b> <span class="mute">(Int ${fmtHrs(g.intHours || 0)} · Mtr ${fmtHrs(g.extHours || 0)})</span></td>
+        <td class="num"><b>${fmtInt(g.unique || 0)}</b> <span class="mute">(Hadir ${fmtInt(g.attDone || 0)})</span></td>
+        <td class="num">${esc(compTxt)}</td>
+        <td class="num">${esc(assTxt)}</td>
+        <td class="num">${g.initiativesCount > 0 ? `${fmtInt(g.initiativesCount)} prog` : '—'}</td>
+      </tr>`;
+    }).join('');
+    return `<div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">Breakdown Kinerja Bulanan — Tahun ${esc(sc.period)} (Jan – Des)</div>
+          <div class="pdf-sec-banner-sub">Rincian sesi, jam belajar, peserta unik, progres kepatuhan JCS per akhir bulan, asesmen &amp; program aktif</div>
+        </div>
+        <span class="pdf-sec-banner-badge">Tahun ${esc(sc.period)}</span>
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead><tr>
+              <th>Bulan</th>
+              <th class="num">Training Sessions</th>
+              <th class="num">Learning Hours (Man-Hours)</th>
+              <th class="num">Employees Trained</th>
+              <th class="num">Mandatory Compliance (JCS Int)</th>
+              <th class="num">Assessments</th>
+              <th class="num">Program Aktif</th>
+            </tr></thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot><tr>
+              <td>Total / Akhir ${esc(sc.period)}</td>
+              <td class="num">${fmtInt(sc.sessions.delivered)} sesi (Kh.Int ${fmtInt(sc.sessions.internalOnlyDelivered || 0)} · Mtr ${fmtInt(sc.sessions.externalOnlyDelivered || 0)} · Camp ${fmtInt(sc.sessions.mixedDelivered || 0)})</td>
+              <td class="num">${fmtHrs(sc.learningHours.manHours || 0)}j (Ajar ${fmtHrs(sc.learningHours.teachingHours || 0)}j)</td>
+              <td class="num">${fmtInt(sc.employeesTrained.unique)} org unik (Hadir ${fmtInt(sc.employeesTrained.totalAttendances || 0)})</td>
+              <td class="num">${sc.mandatoryCompliance.target > 0 ? `${sc.mandatoryCompliance.pct.toFixed(1)}% (${fmtInt(sc.mandatoryCompliance.done)}/${fmtInt(sc.mandatoryCompliance.target)})` : '—'}</td>
+              <td class="num">${fmtInt(sc.assessments.total)} (${sc.assessments.evalTotal > 0 ? sc.assessments.passPct.toFixed(0) + '% lulus' : '—'})</td>
+              <td class="num">${fmtInt(sc.initiatives.count)} program</td>
+            </tr></tfoot>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  function buildPdfTrendCard(model) {
+    const trendTitle = model.mode === 'week'
+      ? 'Tren Harian Peserta Pelatihan (Senin – Minggu)'
+      : model.mode === 'month'
+        ? 'Tren Mingguan Peserta Pelatihan (Pekan 1 – 5)'
+        : 'Tren Bulanan Peserta Pelatihan (12 Bulan Terakhir)';
+    const sub = `Total: ${fmtInt(model.combinedParticipants.total)} peserta · Done ${fmtInt(model.combinedParticipants.done)} (${fmtPct(model.combinedParticipants.pct, model.combinedParticipants.total > 0)}) · Undone ${fmtInt(model.combinedParticipants.undone)}`;
+    return `<div class="pdf-card">
+      <div class="pdf-card-head">
+        <div>
+          <div class="pdf-card-title">${esc(trendTitle)}</div>
+          <div class="pdf-card-sub">${esc(sub)}</div>
+        </div>
+        <div class="pdf-legend">
+          <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Done</span>
+          <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Undone</span>
+        </div>
+      </div>
+      <div class="pdf-svg-wrap">${svgTrendStackedColumns(model.trendBuckets, model.mode, { idPrefix: 'pdfTrd', width: 820, height: 170, mt: 24, mb: 28 })}</div>
+    </div>`;
+  }
+
+  function buildPdfComplianceMainBody(model) {
+    const c = model.compliance;
+    const badgeTxt = `Kepatuhan ${fmtPct(c.pct, c.target > 0)} · Realisasi ${fmtPct(c.realPct, c.realTotal > 0)}`;
+
+    const donutHtml = svgDonutGroup([
+      { title: 'Kepatuhan Matriks', sub: c.asOfLabel, unit: 'target', total: c.target, done: c.done, undone: c.undone, color: CLR.done }
+    ], { pdf: true });
+
+    const deptChartHtml = svgHorizontalStackedBars(
+      c.deptRows.filter(d => d.target > 0).map(d => ({ label: d.name, total: d.target, done: d.done, undone: d.undone })),
+      { idPrefix: 'pdfCD', scale: 'percent', targetLine: 85, limit: 22, rowH: 18, width: 540, labelW: 136, valW: 112, fontSize: 9.8, valFontSize: 9.5, maxLabelChars: 21, noClick: true, ariaLabel: 'PDF Kepatuhan Dept', emptyText: 'Data kepatuhan departemen belum tersedia.' }
+    );
+
+    const deptRowsHtml = c.deptRows.length
+      ? c.deptRows.map((d, idx) => `<tr>
+          <td class="ctr mute">${idx + 1}</td>
+          <td style="font-weight:600">${esc(d.name)}</td>
+          <td class="num mute">${fmtInt(d.mp)}</td>
+          <td class="num">${fmtInt(d.target)}</td>
+          <td class="num done">${fmtInt(d.done)}</td>
+          <td class="num undone">${fmtInt(d.undone)}</td>
+          <td class="num">${pdfPctPill(d.pct, d.target > 0)}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="7" class="ctr mute">Belum ada data kepatuhan departemen.</td></tr>';
+
+    return `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">01A · Kepatuhan Pelatihan — Matriks Wajib JCS &amp; Departemen Internal</div>
+          <div class="pdf-sec-banner-sub">${esc(c.scopeLabel)} (${esc(c.asOfLabel)}) · ${fmtInt(c.mp)} personel internal · Periode ${esc(model.bounds.label)}</div>
+        </div>
+        <span class="pdf-sec-banner-badge">${esc(badgeTxt)}</span>
+      </div>
+      <div class="pdf-strip pdf-strip-5">
+        ${pdfStripCell('Target Wajib Matriks', fmtInt(c.target), `${fmtInt(c.mp)} personel · ${c.asOfLabel}`)}
+        ${pdfStripCell('Matriks Done', fmtInt(c.done), fmtPct(c.pct, c.target > 0) + ' tercapai', '#15803D')}
+        ${pdfStripCell('Matriks Undone', fmtInt(c.undone), fmtPct(c.target > 0 ? 100 - c.pct : 0, c.target > 0) + ' belum mengambil', '#C83232')}
+        ${pdfStripCell('Tambahan Periode', '+' + fmtInt(c.addedInPeriod), model.mode === 'all' ? 'Total bertanggal' : `${c.deltaPct >= 0 ? '+' : ''}${c.deltaPct.toFixed(1)}% di periode`, '#8A5F0F')}
+        ${pdfStripCell('Realisasi Periode', `${fmtInt(c.realDone)} / ${fmtInt(c.realUndone)}`, `${fmtPct(c.realPct, c.realTotal > 0)} dari ${fmtInt(c.realTotal)} peserta`)}
+      </div>
+      <div class="pdf-grid-12">
+        <div class="pdf-col-4">
+          <div class="pdf-card" style="height:100%">
+            <div class="pdf-card-head">
+              <div><div class="pdf-card-title">Proporsi Done vs Undone (%)</div><div class="pdf-card-sub">Kepatuhan Matriks Wajib</div></div>
+            </div>
+            ${donutHtml}
+          </div>
+        </div>
+        <div class="pdf-col-8">
+          <div class="pdf-card" style="height:100%">
+            <div class="pdf-card-head">
+              <div><div class="pdf-card-title">Kepatuhan per Departemen (%)</div><div class="pdf-card-sub">Garis putus emas = Target 85%</div></div>
+              <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Done</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Undone</span></div>
+            </div>
+            <div class="pdf-svg-wrap">${deptChartHtml}</div>
+          </div>
+        </div>
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div class="pdf-card-title">Tabel Lengkap Kepatuhan per Departemen (Matriks JCS Internal)</div>
+          <div class="pdf-card-sub">${fmtInt(c.deptRows.length)} departemen · ${c.asOfLabel}</div>
+        </div>
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead><tr><th class="ctr" style="width:24px">No</th><th>Departemen</th><th class="num">MP</th><th class="num">Target Wajib</th><th class="num">Done</th><th class="num">Undone</th><th class="num">% Done</th></tr></thead>
+            <tbody>${deptRowsHtml}</tbody>
+            ${c.deptRows.length ? `<tfoot><tr><td colspan="2">Total Seluruh Departemen</td><td class="num">${fmtInt(c.mp)}</td><td class="num">${fmtInt(c.target)}</td><td class="num done">${fmtInt(c.done)}</td><td class="num undone">${fmtInt(c.undone)}</td><td class="num">${fmtPct(c.pct, c.target > 0)}</td></tr></tfoot>` : ''}
+          </table>
+        </div>
+      </div>`;
+  }
+
+  function buildPdfComplianceSafetyIndBody(model) {
+    const c = model.compliance;
+    const scopes = c.programScopes || [];
+    const sm = scopes.find(s => s.key === 'safety_mandatory');
+    const jMods = sm && Array.isArray(sm.jcsModules) ? sm.jcsModules : [];
+    const jSum = (sm && sm.jcsSummary) || { target: c.target, done: c.done, undone: c.undone, pct: c.pct, mp: c.mp, asOfLabel: c.asOfLabel };
+    const extraSafety = sm && Array.isArray(sm.extraRealTopics) ? sm.extraRealTopics : [];
+
+    const modRowsHtml = jMods.length
+      ? jMods.map((m, idx) => `<tr>
+          <td class="ctr mute">${idx + 1}</td>
+          <td>${m.code && m.code !== '-' ? `<span class="pdf-chip" style="font-family:monospace">${esc(m.code)}</span>` : ''}<b>${esc(m.title)}</b></td>
+          <td class="num">${fmtInt(m.sessions || 0)}</td>
+          <td class="num">${fmtHrs(m.hours || 0)}j</td>
+          <td class="num">${m.mapped ? fmtInt(m.target) : '—'}</td>
+          <td class="num done">${m.mapped ? fmtInt(m.done) : '—'}</td>
+          <td class="num undone">${m.mapped ? fmtInt(m.undone) : '—'}</td>
+          <td class="num">${pdfPctPill(m.pct, m.mapped && m.target > 0)}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="8" class="ctr mute">Menunggu data 18 modul Safety Mandatory (JCS Internal).</td></tr>';
+
+    const totSesi = jMods.reduce((a, m) => a + (m.sessions || 0), 0);
+    const totHrs = jMods.reduce((a, m) => a + (m.hours || 0), 0);
+    const totTgt = jMods.reduce((a, m) => a + (m.target || 0), 0);
+    const totDn = jMods.reduce((a, m) => a + (m.done || 0), 0);
+    const totUn = jMods.reduce((a, m) => a + (m.undone || 0), 0);
+
+    const extraSafetyHtml = extraSafety.length
+      ? `<div style="margin-top:4px;font-size:9px;color:#57534E;line-height:1.3"><strong>Topik Safety Realisasi Lainnya:</strong> ${extraSafety.slice(0, 8).map(t => `<span class="pdf-chip">${esc(t.label)} (${fmtInt(t.count)})</span>`).join('')}${extraSafety.length > 8 ? ` <span class="gold">+${fmtInt(extraSafety.length - 8)} topik lainnya</span>` : ''}</div>`
+      : '';
+
+    const ind = scopes.find(s => s.key === 'induction');
+    const indTopics = ind && ind.topicDetail ? ind.topicDetail : [];
+    const indDepts = ind && ind.deptDetail ? ind.deptDetail.slice(0, 12) : [];
+    const indDeptChips = indDepts.length
+      ? `<div style="margin-top:4px;font-size:9px;color:#57534E;line-height:1.3"><strong>Departemen Peserta Induksi (${fmtInt(ind.deptDetail.length)} dept):</strong> ${indDepts.map(d => `<span class="pdf-chip">${esc(d.name)} (${fmtInt(d.done)}/${fmtInt(d.total)})</span>`).join('')}${ind.deptDetail.length > 12 ? ` <span class="gold">+${fmtInt(ind.deptDetail.length - 12)} dept</span>` : ''}</div>`
+      : '';
+
+    const indHtml = ind ? `<div class="pdf-card">
+      <div class="pdf-card-head">
+        <div class="pdf-card-title">Detail Induksi (Induction) — ${fmtInt(ind.total)} Peserta (${fmtInt(ind.uniquePeople || 0)} Org Unik · ${fmtHrs(ind.hours)}j)</div>
+        <div class="pdf-card-sub">Internal ${fmtInt(ind.internalCount || 0)} · Mitra ${fmtInt(ind.externalCount || 0)}</div>
+      </div>
+      <div class="pdf-tbl-wrap">
+        <table class="pdf-tbl">
+          <thead><tr><th>Topik Induksi</th><th class="num">Sesi</th><th class="num">Orang</th><th class="num">Peserta</th><th class="num">Done</th><th class="num">Und</th><th class="num">%</th><th class="num">Jam</th></tr></thead>
+          <tbody>${indTopics.length ? indTopics.slice(0, 12).map(tp => `<tr><td style="font-weight:600">${esc(tp.label)}</td><td class="num">${fmtInt(tp.sessions || 0)}</td><td class="num">${fmtInt(tp.people || 0)}</td><td class="num">${fmtInt(tp.total)}</td><td class="num done">${fmtInt(tp.done)}</td><td class="num undone">${fmtInt(tp.undone)}</td><td class="num">${pdfPctPill(tp.pct, tp.total > 0)}</td><td class="num">${fmtHrs(tp.hours)}j</td></tr>`).join('') : '<tr><td colspan="8" class="ctr mute">Belum ada sesi induksi di periode ini.</td></tr>'}</tbody>
+          ${indTopics.length ? `<tfoot><tr><td>Total Induksi</td><td class="num">${fmtInt(ind.sessionCount || 0)}</td><td class="num">${fmtInt(ind.uniquePeople || 0)}</td><td class="num">${fmtInt(ind.total)}</td><td class="num done">${fmtInt(ind.done)}</td><td class="num undone">${fmtInt(ind.undone)}</td><td class="num">${fmtPct(ind.pct, ind.total > 0)}</td><td class="num">${fmtHrs(ind.hours)}j</td></tr></tfoot>` : ''}
+        </table>
+      </div>
+      ${indDeptChips}
+    </div>` : '';
+
+    return `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">01B · 18 Modul Safety Mandatory (JCS Internal) &amp; Detail Induksi</div>
+          <div class="pdf-sec-banner-sub">${esc(jSum.asOfLabel || c.asOfLabel)} · Target wajib dihitung dari karyawan internal aktif pada Matriks JCS · Periode ${esc(model.bounds.label)}</div>
+        </div>
+        <span class="pdf-sec-banner-badge">Safety JCS ${totTgt > 0 ? fmtPct(calcPct(totDn, totTgt), true) : '—'} · Undone ${fmtInt(totUn)}</span>
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div class="pdf-card-title">Rincian 18 Modul Safety Mandatory (Matriks JCS Internal · ${esc(jSum.asOfLabel || c.asOfLabel)})</div>
+          <div class="pdf-card-sub">Karyawan Internal wajib belum mengambil (Undone) vs selesai (Done)</div>
+        </div>
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead><tr><th class="ctr" style="width:24px">No</th><th>Modul Safety Mandatory (JCS)</th><th class="num">Sesi</th><th class="num">Jam</th><th class="num">Target Wajib</th><th class="num">Done</th><th class="num">Undone</th><th class="num">% Done</th></tr></thead>
+            <tbody>${modRowsHtml}</tbody>
+            ${jMods.length && totTgt > 0 ? `<tfoot><tr><td colspan="2">Total 18 Modul Safety Mandatory</td><td class="num">${fmtInt(totSesi)}</td><td class="num">${fmtHrs(totHrs)}j</td><td class="num">${fmtInt(totTgt)}</td><td class="num done">${fmtInt(totDn)}</td><td class="num undone">${fmtInt(totUn)}</td><td class="num">${fmtPct(calcPct(totDn, totTgt), totTgt > 0)}</td></tr></tfoot>` : ''}
+          </table>
+        </div>
+        ${extraSafetyHtml}
+      </div>
+      ${indHtml}`;
+  }
+
+  function buildPdfComplianceTopicsPages(model) {
+    const c = model.compliance;
+    const allTopics = c.topicRows || [];
+    const CHUNK = 28;
+    const chunks = [];
+    if (!allTopics.length) {
+      chunks.push([]);
+    } else {
+      for (let i = 0; i < allTopics.length; i += CHUNK) {
+        chunks.push(allTopics.slice(i, i + CHUNK));
+      }
+    }
+    return chunks.map((rows, ci) => {
+      const startNo = ci * CHUNK + 1;
+      const isLast = ci === chunks.length - 1;
+      const partTag = chunks.length > 1 ? ` (Bagian ${ci + 1}/${chunks.length})` : '';
+      const topicRowsHtml = rows.length
+        ? rows.map((tp, idx) => `<tr>
+            <td class="ctr mute">${startNo + idx}</td>
+            <td style="font-weight:600">${esc(tp.label)}</td>
+            <td class="num">${fmtInt(tp.sessions || 0)}</td>
+            <td class="num">${fmtInt(tp.total)}</td>
+            <td class="num done">${fmtInt(tp.done)}</td>
+            <td class="num undone">${fmtInt(tp.undone)}</td>
+            <td class="num">${pdfPctPill(tp.pct, tp.total > 0)}</td>
+            <td class="num">${fmtHrs(tp.manHours)}j</td>
+            <td class="num">${pdfEvalBadge(tp.avgScore, tp.evalCount)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="9" class="ctr mute">Tidak ada realisasi pelatihan pada periode ini.</td></tr>';
+
+      return {
+        tag: `01C · Realisasi Topik Pelatihan${partTag}`,
+        widths: [840, 920, 1000],
+        bodyHtml: `
+          <div class="pdf-sec-banner">
+            <div>
+              <div class="pdf-sec-banner-title">01C · Realisasi Topik Pelatihan pada Periode${esc(partTag)}</div>
+              <div class="pdf-sec-banner-sub">Periode ${esc(model.bounds.label)} · ${fmtInt(allTopics.length)} topik · ${fmtInt(c.realSessions)} sesi · ${fmtHrs(c.realManHours)} jam peserta</div>
+            </div>
+            <span class="pdf-sec-banner-badge">Realisasi ${fmtPct(c.realPct, c.realTotal > 0)} · ${fmtInt(c.realTotal)} Peserta</span>
+          </div>
+          <div class="pdf-card">
+            <div class="pdf-card-head">
+              <div class="pdf-card-title">Daftar Lengkap Realisasi Topik Pelatihan (${fmtInt(startNo)}–${fmtInt(startNo + Math.max(0, rows.length - 1))} dari ${fmtInt(allTopics.length)} topik)</div>
+              <div class="pdf-card-sub">${fmtHrs(c.realManHours)} man-hours · ${c.realAvgScore != null ? 'Avg Eval ★' + c.realAvgScore.toFixed(2) : 'Belum ada eval'}</div>
+            </div>
+            <div class="pdf-tbl-wrap">
+              <table class="pdf-tbl">
+                <thead><tr><th class="ctr" style="width:24px">No</th><th>Topik Pelatihan</th><th class="num">Sesi</th><th class="num">Peserta</th><th class="num">Done</th><th class="num">Undone</th><th class="num">% Done</th><th class="num">Man-Hours</th><th class="num">Eval</th></tr></thead>
+                <tbody>${topicRowsHtml}</tbody>
+                ${isLast && allTopics.length ? `<tfoot><tr><td colspan="2">Total Seluruh Topik (${fmtInt(allTopics.length)})</td><td class="num">${fmtInt(c.realSessions)}</td><td class="num">${fmtInt(c.realTotal)}</td><td class="num done">${fmtInt(c.realDone)}</td><td class="num undone">${fmtInt(c.realUndone)}</td><td class="num">${fmtPct(c.realPct, c.realTotal > 0)}</td><td class="num">${fmtHrs(c.realManHours)}j</td><td class="num">${c.realAvgScore != null ? '★' + c.realAvgScore.toFixed(2) : '—'}</td></tr></tfoot>` : ''}
+              </table>
+            </div>
+          </div>`
+      };
+    });
+  }
+
+  function buildPdfComplianceScheduleProgramBody(model) {
+    const c = model.compliance;
+    const ext = c.externalSafetyMonthly;
+    const extTot = ext.totals;
+    const scopes = c.programScopes || [];
+    const nonHeRows = scopes.filter(s => s.groupTag === 'Non-HE');
+    const nonHeTot = nonHeRows.reduce((a, s) => { a.total += s.total; a.done += s.done; a.undone += s.undone; a.hours += s.hours; return a; }, { total: 0, done: 0, undone: 0, hours: 0 });
+    const scopeGrand = scopes.reduce((a, s) => { a.total += s.total; a.done += s.done; a.undone += s.undone; a.hours += s.hours; return a; }, { total: 0, done: 0, undone: 0, hours: 0 });
+
+    const extRowsHtml = ext.months.map(m => `<tr${m.isCurrentMonth ? ' style="background:#FBF6EA"' : ''}>
+      <td style="font-weight:600">${esc(m.label)}${m.isCurrentMonth ? ' <span class="gold">(Aktif)</span>' : ''}</td>
+      <td class="num">${fmtInt(m.total)}</td>
+      <td class="num ${m.done > 0 ? 'done' : 'mute'}">${fmtInt(m.done)}</td>
+      <td class="num ${m.undone > 0 ? 'undone' : 'mute'}">${fmtInt(m.undone)}</td>
+      <td class="num">${pdfPctPill(m.pct, m.total > 0)}</td>
+      <td class="num">${m.companyCount > 0 ? fmtInt(m.companyCount) : (m.total > 0 ? '—' : '0')}</td>
+    </tr>`).join('');
+
+    const scopeRowsHtml = scopes.map(s => `<tr>
+      <td><div style="font-weight:600">${esc(s.title)}</div><span class="pdf-chip">${esc(s.groupTag)}</span></td>
+      <td class="mute" style="font-size:9.2px">${esc(s.detail)}</td>
+      <td class="num">${fmtInt(s.total)}</td>
+      <td class="num ${s.done > 0 ? 'done' : 'mute'}">${fmtInt(s.done)}</td>
+      <td class="num ${s.undone > 0 ? 'undone' : 'mute'}">${fmtInt(s.undone)}</td>
+      <td class="num">${pdfPctPill(s.pct, s.total > 0)}</td>
+      <td class="num">${fmtHrs(s.hours)}j</td>
+    </tr>`).join('');
+
+    const schedList = c.schedItems || [];
+    const maxSchedRows = 16;
+    const schedHtml = c.hasSchedule || schedList.length > 0
+      ? `<div class="pdf-card">
+          <div class="pdf-card-head">
+            <div class="pdf-card-title">Realisasi vs Jadwal Pelatihan (Tab Schedule)</div>
+            <div class="pdf-card-sub">Terlaksana ${fmtInt(c.schedDone)} · Belum ${fmtInt(c.schedUndone)} · Total ${fmtInt(c.schedTotal)} (${fmtPct(c.schedPct, c.schedTotal > 0)})</div>
+          </div>
+          <div class="pdf-tbl-wrap">
+            <table class="pdf-tbl">
+              <thead><tr><th>Tanggal</th><th>Topik / Jadwal</th><th>Tipe</th><th>Trainer</th><th class="ctr">Status</th><th>Keterangan Pencocokan</th></tr></thead>
+              <tbody>${schedList.slice(0, maxSchedRows).map(it => `<tr>
+                <td style="white-space:nowrap">${esc(it.isoEnd && it.isoEnd !== it.iso ? `${it.iso} – ${it.isoEnd}` : (it.iso || '—'))}</td>
+                <td style="font-weight:600">${esc(it.topicLabel || '—')}</td>
+                <td class="mute">${esc(it.type || '—')}</td>
+                <td>${esc(it.trainer || '—')}</td>
+                <td class="ctr"><span class="pdf-pill ${it.isDone ? 'pdf-pill-ok' : 'pdf-pill-bad'}">${it.isDone ? 'Terlaksana' : 'Belum'}</span></td>
+                <td class="mute" style="font-size:9px">${esc(it.reason || '—')}</td>
+              </tr>`).join('')}${schedList.length > maxSchedRows ? `<tr><td colspan="6" class="mute" style="background:#FBF6EA;font-size:9px">Menampilkan ${maxSchedRows} dari ${fmtInt(schedList.length)} item jadwal pada periode ini (rincian penuh tersedia di Excel).</td></tr>` : ''}</tbody>
+              <tfoot><tr><td colspan="4">Total Jadwal Periode (${fmtInt(c.schedTotal)} Sesi)</td><td class="ctr">${fmtPct(c.schedPct, c.schedTotal > 0)}</td><td>Done ${fmtInt(c.schedDone)} · Undone ${fmtInt(c.schedUndone)}</td></tr></tfoot>
+            </table>
+          </div>
+        </div>`
+      : '';
+
+    return `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">01D · Kontraktor Eksternal, Cakupan Program &amp; Jadwal Pelatihan</div>
+          <div class="pdf-sec-banner-sub">Periode ${esc(model.bounds.label)} · Mitra ${fmtInt(extTot.companyCount)} PT · Jadwal ${fmtInt(c.schedDone)}/${fmtInt(c.schedTotal)} sesi</div>
+        </div>
+        <span class="pdf-sec-banner-badge">Eksternal ${fmtPct(extTot.pct, extTot.total > 0)} · Jadwal ${c.schedTotal > 0 ? fmtPct(c.schedPct, true) : '—'}</span>
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div class="pdf-card-title">Progress Safety Mandatory — Kontraktor Eksternal (${esc(ext.year)})</div>
+          <div class="pdf-card-sub">${fmtInt(extTot.companyCount)} perusahaan mitra · Total ${fmtInt(extTot.total)} target</div>
+        </div>
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead><tr><th>Bulan</th><th class="num">Total</th><th class="num">Done</th><th class="num">Undone</th><th class="num">% Done</th><th class="num">Mitra</th></tr></thead>
+            <tbody>${extRowsHtml}</tbody>
+            <tfoot><tr><td>Total Tahun ${esc(ext.year)}</td><td class="num">${fmtInt(extTot.total)}</td><td class="num done">${fmtInt(extTot.done)}</td><td class="num undone">${fmtInt(extTot.undone)}</td><td class="num">${fmtPct(extTot.pct, extTot.total > 0)}</td><td class="num">${extTot.companyCount > 0 ? fmtInt(extTot.companyCount) : '—'}</td></tr></tfoot>
+          </table>
+        </div>
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div class="pdf-card-title">Cakupan Program (Safety Mandatory, Induksi, HE &amp; Non-HE)</div>
+          <div class="pdf-card-sub">Subtotal Non-HE: ${fmtInt(nonHeTot.total)} peserta · Grand Total: ${fmtInt(scopeGrand.total)}</div>
+        </div>
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead><tr><th>Kategori Program</th><th>Cakupan Utama</th><th class="num">Total</th><th class="num">Done</th><th class="num">Undone</th><th class="num">%</th><th class="num">Jam</th></tr></thead>
+            <tbody>${scopeRowsHtml}</tbody>
+            <tfoot>
+              <tr><td colspan="2">Subtotal Non-HE (Processing, OPP, CDP &amp; Lainnya)</td><td class="num">${fmtInt(nonHeTot.total)}</td><td class="num done">${fmtInt(nonHeTot.done)}</td><td class="num undone">${fmtInt(nonHeTot.undone)}</td><td class="num">${fmtPct(calcPct(nonHeTot.done, nonHeTot.total), nonHeTot.total > 0)}</td><td class="num">${fmtHrs(nonHeTot.hours)}j</td></tr>
+              <tr><td colspan="2">Total Seluruh Program</td><td class="num">${fmtInt(scopeGrand.total)}</td><td class="num done">${fmtInt(scopeGrand.done)}</td><td class="num undone">${fmtInt(scopeGrand.undone)}</td><td class="num">${fmtPct(calcPct(scopeGrand.done, scopeGrand.total), scopeGrand.total > 0)}</td><td class="num">${fmtHrs(scopeGrand.hours)}j</td></tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+      ${schedHtml}`;
+  }
+
+  function buildPdfOperatorFleetBody(model) {
+    const o = model.operator;
+    const ul = o.unitListCombo || { hasData: false, familyRows: [], manufacturerCounts: [] };
+    const pdfRefMpDone = o.refMining.done + o.refProcessing.done;
+    const pdfRefMpUndone = o.refMining.undone + o.refProcessing.undone;
+    const pdfRefMpTotal = o.refMining.total + o.refProcessing.total;
+    const opDonutHtml = svgDonutGroup([
+      { title: 'Refresh Mining', total: o.refMining.total, done: o.refMining.done, undone: o.refMining.undone, color: CLR.done },
+      { title: 'Refresh Proc.', total: o.refProcessing.total, done: o.refProcessing.done, undone: o.refProcessing.undone, color: CLR.done },
+      { title: 'Refresh Total', sub: 'Mining + Proc.', total: pdfRefMpTotal, done: pdfRefMpDone, undone: pdfRefMpUndone, color: CLR.done }
+    ], { pdf: true });
+
+    const fleetAllChart = svgHorizontalStackedBars(
+      o.unitRows.slice(0, 10).map(u => ({ label: u.unit, total: u.total, done: u.done, undone: u.undone })),
+      { idPrefix: 'pdfFA', scale: 'count', limit: 10, rowH: 19, width: 430, labelW: 120, valW: 96, fontSize: 9.8, valFontSize: 9.5, maxLabelChars: 18, noClick: true, ariaLabel: 'PDF Top 10 Armada All', emptyText: 'Belum ada data armada.' }
+    );
+    const fleetMiningChart = svgHorizontalStackedBars(
+      o.miningUnitRows.slice(0, 10).map(u => ({ label: u.unit, total: u.total, done: u.done, undone: u.undone })),
+      { idPrefix: 'pdfFM', scale: 'count', limit: 10, rowH: 18, width: 430, labelW: 115, valW: 94, fontSize: 9.6, valFontSize: 9.3, maxLabelChars: 17, noClick: true, ariaLabel: 'PDF Armada Mining', emptyText: 'Belum ada data unit Mining.' }
+    );
+    const fleetProcChart = svgHorizontalStackedBars(
+      o.processingUnitRows.slice(0, 10).map(u => ({ label: u.unit, total: u.total, done: u.done, undone: u.undone })),
+      { idPrefix: 'pdfFP', scale: 'count', limit: 10, rowH: 18, width: 430, labelW: 115, valW: 94, fontSize: 9.6, valFontSize: 9.3, maxLabelChars: 17, noClick: true, ariaLabel: 'PDF Armada Processing', emptyText: 'Belum ada data unit Processing.' }
+    );
+    const ulMfgChart = typeof svgUnitListMfgBars === 'function'
+      ? svgUnitListMfgBars(ul.manufacturerCounts, ul.totalUnits, { idPrefix: 'pdfMfg', limit: 10, width: 430, labelW: 112, valW: 80, rowH: 19, padTop: 4, padBot: 4 })
+      : '<p class="mute" style="font-size:10px;text-align:center;padding:8px">Data manufaktur belum tersedia.</p>';
+
+    const renderAreaTbl = (rows, areaName) => {
+      const tot = rows.reduce((a, u) => {
+        a.total += u.total; a.done += u.done; a.undone += u.undone;
+        if (u.avgScore != null && u.scoreCount > 0) { a.scoreSum += u.avgScore * u.scoreCount; a.scoreCount += u.scoreCount; }
+        return a;
+      }, { total: 0, done: 0, undone: 0, scoreSum: 0, scoreCount: 0 });
+      const avgS = tot.scoreCount > 0 ? tot.scoreSum / tot.scoreCount : null;
+      return `<div class="pdf-tbl-wrap"><table class="pdf-tbl">
+        <thead><tr><th>Unit (${esc(areaName)})</th><th class="num">Tot</th><th class="num">Done</th><th class="num">Und</th><th class="num">% Done</th><th class="num">Nilai</th></tr></thead>
+        <tbody>${rows.length ? rows.map(u => `<tr>
+          <td style="font-weight:600">${esc(u.unit)}</td><td class="num">${fmtInt(u.total)}</td>
+          <td class="num done">${fmtInt(u.done)}</td><td class="num undone">${fmtInt(u.undone)}</td>
+          <td class="num">${pdfPctPill(u.pct, u.total > 0)}</td><td class="num">${pdfScoreTxt(u.avgScore)}</td>
+        </tr>`).join('') : `<tr><td colspan="6" class="ctr mute">Belum ada data unit ${esc(areaName)}.</td></tr>`}</tbody>
+        ${rows.length ? `<tfoot><tr><td>Total ${esc(areaName)}</td><td class="num">${fmtInt(tot.total)}</td><td class="num done">${fmtInt(tot.done)}</td><td class="num undone">${fmtInt(tot.undone)}</td><td class="num">${fmtPct(calcPct(tot.done, tot.total), tot.total > 0)}</td><td class="num">${pdfScoreTxt(avgS)}</td></tr></tfoot>` : ''}
+      </table></div>`;
+    };
+
+    return `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">02A · Operator &amp; Armada — Refresh Operator &amp; Sebaran Armada Mining / Processing</div>
+          <div class="pdf-sec-banner-sub">Mode: ${esc(o.heModeLabel)} · ${fmtInt(o.unitCount)} jenis unit HE${ul.hasData ? ` · ${fmtInt(ul.totalUnits)} unit fisik (${fmtInt(ul.opsUnitTotal)} HE Ops) dari unit_List` : ''}</div>
+        </div>
+        <span class="pdf-sec-banner-badge">Refresh ${fmtPct(o.refAll.pct, o.refAll.total > 0)} · KIMPER ${fmtPct(o.asHe.pct, o.asHe.total > 0)}</span>
+      </div>
+      <div class="pdf-strip pdf-strip-5">
+        ${pdfStripCell('Refresh Done / Undone', `${fmtInt(o.refAll.done)} / ${fmtInt(o.refAll.undone)}`, `${fmtPct(o.refAll.pct, o.refAll.total > 0)} dari ${fmtInt(o.refAll.total)} operator`, '#15803D')}
+        ${pdfStripCell('Refresh Periode Ini', fmtInt(o.refInPeriod.done) + ' selesai', `${fmtInt(o.refInPeriod.undone)} belum · Total ${fmtInt(o.refInPeriod.total)}`)}
+        ${pdfStripCell('Training HE', `${fmtInt(o.trHe.done)} / ${fmtInt(o.trHe.undone)}`, `${fmtPct(o.trHe.pct, o.trHe.total > 0)} · ${fmtHrs(o.trHe.hours)} jam`)}
+        ${pdfStripCell('Assessment HE / KIMPER', `${fmtInt(o.asHe.done)} / ${fmtInt(o.asHe.undone)}`, `${fmtPct(o.asHe.pct, o.asHe.total > 0)} kompeten (${fmtInt(o.asHe.total)} total)`)}
+        ${ul.hasData
+          ? pdfStripCell('Populasi Unit (unit_List)', `${fmtInt(ul.totalUnits)} Unit`, `${fmtInt(ul.opsUnitTotal)} HE Ops · Rasio ${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'} op/unit`, '#8A5F0F')
+          : pdfStripCell('Total Unit Armada', fmtInt(o.unitCount) + ' Unit', `Jam HE: ${fmtHrs(o.catTotals.hours)} jam`)}
+      </div>
+
+      <div class="pdf-grid-12">
+        <div class="pdf-col-5">
+          <div class="pdf-card" style="height:100%">
+            <div class="pdf-card-head"><div class="pdf-card-title">Status Done vs Undone Refresh Operator</div></div>
+            ${opDonutHtml}
+          </div>
+        </div>
+        <div class="pdf-col-7">
+          <div class="pdf-card" style="height:100%">
+            <div class="pdf-card-head"><div class="pdf-card-title">Ringkasan Kategori Operator &amp; Armada</div></div>
+            <div class="pdf-tbl-wrap">
+              <table class="pdf-tbl">
+                <thead><tr><th>Kategori</th><th class="num">Tot</th><th class="num">Done</th><th class="num">Und</th><th class="num">%</th><th class="num">Jam</th></tr></thead>
+                <tbody>${o.categoryRows.map(k => `<tr><td style="font-weight:600">${esc(k.label)}</td><td class="num">${fmtInt(k.total)}</td><td class="num done">${fmtInt(k.done)}</td><td class="num undone">${fmtInt(k.undone)}</td><td class="num">${pdfPctPill(k.pct, k.total > 0)}</td><td class="num">${fmtHrs(k.hours)}j</td></tr>`).join('')}</tbody>
+                <tfoot><tr><td>Total</td><td class="num">${fmtInt(o.catTotals.total)}</td><td class="num done">${fmtInt(o.catTotals.done)}</td><td class="num undone">${fmtInt(o.catTotals.undone)}</td><td class="num">${fmtPct(o.catTotals.pct, o.catTotals.total > 0)}</td><td class="num">${fmtHrs(o.catTotals.hours)}j</td></tr></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pdf-grid-2-eq">
+        <div class="pdf-card">
+          <div class="pdf-card-head">
+            <div><div class="pdf-card-title">Top 10 Unit Armada — Gabungan (All)</div><div class="pdf-card-sub">Operator Done vs Undone seluruh area</div></div>
+            <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Done</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Und</span></div>
+          </div>
+          <div class="pdf-svg-wrap">${fleetAllChart}</div>
+        </div>
+        <div class="pdf-card">
+          <div class="pdf-card-head">
+            <div><div class="pdf-card-title">Top 10 Manufaktur Armada (unit_List)</div><div class="pdf-card-sub">${ul.hasData ? `${fmtInt(ul.totalUnits)} unit · ${fmtInt(ul.manufacturerCount)} manufaktur` : 'Distribusi merek armada'}</div></div>
+          </div>
+          <div class="pdf-svg-wrap">${ulMfgChart}</div>
+        </div>
+      </div>
+
+      <div class="pdf-grid-2-eq">
+        <div class="pdf-card">
+          <div class="pdf-card-head"><div><div class="pdf-card-title">Armada Khusus Mining</div><div class="pdf-card-sub">${fmtPct(o.refMining.pct, o.refMining.total > 0)} (${fmtInt(o.refMining.done)}/${fmtInt(o.refMining.total)}) · ${fmtInt(o.miningUnitRows.length)} unit</div></div></div>
+          <div class="pdf-svg-wrap">${fleetMiningChart}</div>
+          ${renderAreaTbl(o.miningUnitRows, 'Mining')}
+        </div>
+        <div class="pdf-card">
+          <div class="pdf-card-head"><div><div class="pdf-card-title">Armada Khusus Processing</div><div class="pdf-card-sub">${fmtPct(o.refProcessing.pct, o.refProcessing.total > 0)} (${fmtInt(o.refProcessing.done)}/${fmtInt(o.refProcessing.total)}) · ${fmtInt(o.processingUnitRows.length)} unit</div></div></div>
+          <div class="pdf-svg-wrap">${fleetProcChart}</div>
+          ${renderAreaTbl(o.processingUnitRows, 'Proc.')}
+        </div>
+      </div>`;
+  }
+
+  function buildPdfOperatorDetailBody(model) {
+    const o = model.operator;
+    const ul = o.unitListCombo || { hasData: false, familyRows: [], manufacturerCounts: [] };
+    const pp = o.prePostAnalytics || { hasData: false };
+
+    const ulComboChart = typeof svgUnitListComboBars === 'function'
+      ? svgUnitListComboBars(ul, { idPrefix: 'pdfUl', width: 440, labelW: 132, valW: 118, rowH: 26, padTop: 4, padBot: 4 })
+      : '<p class="mute" style="font-size:10px;text-align:center;padding:8px">Data unit_List belum tersedia.</p>';
+    const maxUnits = 16;
+    const topUnits = o.unitRows.slice(0, maxUnits);
+    const uTot = o.unitRows.reduce((a, u) => { a.total += u.total; a.done += u.done; a.undone += u.undone; return a; }, { total: 0, done: 0, undone: 0 });
+    const heRows = o.heDetailRows || [];
+    const maxHe = 20;
+    const heTot = heRows.reduce((a, u) => {
+      a.total += u.total; a.done += u.done; a.undone += u.undone; a.hours += u.hours;
+      if (u.avgScore != null && u.scoreCount > 0) { a.scoreSum += u.avgScore * u.scoreCount; a.scoreCount += u.scoreCount; }
+      return a;
+    }, { total: 0, done: 0, undone: 0, hours: 0, scoreSum: 0, scoreCount: 0 });
+    const heAvg = heTot.scoreCount > 0 ? heTot.scoreSum / heTot.scoreCount : null;
+    const famRows = ul.familyRows || [];
+
+    const noPrePostNote = !pp.hasData
+      ? `<div class="pdf-card" style="padding:5px 9px"><div class="pdf-card-sub"><strong>Analisis Nilai Pre-Test &amp; Post-Test HE:</strong> Belum ada data nilai Pre-Test / Post-Test tercatat pada cakupan filter aktif.</div></div>`
+      : '';
+
+    return `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">02B · Operator &amp; Armada — Populasi unit_List, Status Unit &amp; Rincian Training HE</div>
+          <div class="pdf-sec-banner-sub">Mode: ${esc(o.heModeLabel)} · ${fmtInt(o.unitRows.length)} unit armada · ${fmtInt(heRows.length)} unit HE aktif</div>
+        </div>
+        <span class="pdf-sec-banner-badge">Training HE ${fmtPct(o.trHe.pct, o.trHe.total > 0)} · KIMPER ${fmtPct(o.asHe.pct, o.asHe.total > 0)}</span>
+      </div>
+      <div class="pdf-grid-2-eq">
+        <div class="pdf-card">
+          <div class="pdf-card-head">
+            <div><div class="pdf-card-title">Populasi Unit Fisik (unit_List) vs Refresh</div><div class="pdf-card-sub">${ul.hasData ? `${fmtInt(ul.opsUnitTotal)} HE Ops vs ${fmtInt(ul.opsRefreshDone)} Done · ${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'}` : 'Sheet unit_List'}</div></div>
+            <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#B8862D"></span>Unit</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Done</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Und</span></div>
+          </div>
+          <div class="pdf-svg-wrap">${ulComboChart}</div>
+        </div>
+        <div class="pdf-card">
+          <div class="pdf-card-head"><div class="pdf-card-title">Status Unit Armada (All)</div><div class="pdf-card-sub">${fmtInt(o.unitRows.length)} unit</div></div>
+          <div class="pdf-tbl-wrap">
+            <table class="pdf-tbl">
+              <thead><tr><th>Unit Armada</th><th>Area</th><th class="num">Tot</th><th class="num">D</th><th class="num">U</th><th class="num">%</th></tr></thead>
+              <tbody>${topUnits.length ? topUnits.map(u => `<tr><td style="font-weight:600">${esc(u.unit)}</td><td class="mute">${esc(u.area)}</td><td class="num">${fmtInt(u.total)}</td><td class="num done">${fmtInt(u.done)}</td><td class="num undone">${fmtInt(u.undone)}</td><td class="num">${pdfPctPill(u.pct, u.total > 0)}</td></tr>`).join('') + (o.unitRows.length > maxUnits ? `<tr><td colspan="6" class="mute" style="background:#FBF6EA;font-size:8.8px">Top ${maxUnits} dari ${fmtInt(o.unitRows.length)} unit (lengkap di Excel).</td></tr>` : '') : '<tr><td colspan="6" class="ctr mute">Belum ada data unit.</td></tr>'}</tbody>
+              ${o.unitRows.length ? `<tfoot><tr><td colspan="2">Total</td><td class="num">${fmtInt(uTot.total)}</td><td class="num done">${fmtInt(uTot.done)}</td><td class="num undone">${fmtInt(uTot.undone)}</td><td class="num">${fmtPct(calcPct(uTot.done, uTot.total), uTot.total > 0)}</td></tr></tfoot>` : ''}
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="pdf-card">
+        <div class="pdf-card-head"><div class="pdf-card-title">Matriks Armada Fisik (unit_List) × Operator &amp; HE</div><div class="pdf-card-sub">${ul.hasData ? `${fmtInt(ul.totalUnits)} unit fisik · ${fmtInt(ul.manufacturerCount)} manufaktur` : '—'}</div></div>
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead><tr><th>Rumpun HE</th><th class="num">Unit</th><th>Manufaktur</th><th class="num">Done</th><th class="num">Undone</th><th class="num">%</th><th class="num">HE</th><th class="num">KIMPER</th><th class="num">Op/Unit</th></tr></thead>
+            <tbody>${famRows.length ? famRows.map(f => {
+              const rTxt = f.ratioDonePerUnit != null ? `${f.ratioDonePerUnit.toFixed(2)}×` : (f.isOps ? '—' : 'Non-Op');
+              const rCls = f.ratioDonePerUnit == null ? 'mute' : f.ratioDonePerUnit >= 2 ? 'done' : f.ratioDonePerUnit >= 1 ? 'gold' : 'undone';
+              return `<tr><td style="font-weight:600">${esc(f.label)}</td><td class="num" style="font-weight:700">${fmtInt(f.unitCount)}</td><td class="mute" style="font-size:9px">${esc(f.topMfgText)}</td><td class="num done">${fmtInt(f.refreshDone)}</td><td class="num undone">${fmtInt(f.refreshUndone)}</td><td class="num">${pdfPctPill(f.refreshPct, f.refreshTotal > 0)}</td><td class="num">${fmtInt(f.trainTotal)}</td><td class="num">${f.assessTotal > 0 ? `${fmtInt(f.assessPass)}/${fmtInt(f.assessTotal)}` : '—'}</td><td class="num ${rCls}">${rTxt}</td></tr>`;
+            }).join('') : '<tr><td colspan="9" class="ctr mute">Data unit_List belum termuat.</td></tr>'}</tbody>
+            ${famRows.length ? `<tfoot><tr><td>Total Armada</td><td class="num">${fmtInt(ul.totalUnits)}</td><td>${fmtInt(ul.manufacturerCount)} Mfg</td><td class="num done">${fmtInt(ul.opsRefreshDone)}</td><td class="num undone">${fmtInt(ul.opsRefreshUndone)}</td><td class="num">${fmtPct(ul.opsRefreshPct, ul.opsRefreshTotal > 0)}</td><td class="num">${fmtInt(ul.opsTrainTotal)}</td><td class="num">${ul.opsAssessTotal > 0 ? `${fmtInt(ul.opsAssessPass)}/${fmtInt(ul.opsAssessTotal)}` : '—'}</td><td class="num">${ul.overallRatioDone != null ? ul.overallRatioDone.toFixed(2) + '×' : '—'}</td></tr></tfoot>` : ''}
+          </table>
+        </div>
+      </div>
+
+      <div class="pdf-card">
+        <div class="pdf-card-head"><div class="pdf-card-title">Rincian Training HE — Unit Alat Berat &amp; Pelatihan yang Diikuti</div><div class="pdf-card-sub">${fmtInt(heRows.length)} unit alat berat</div></div>
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead><tr><th>Unit HE</th><th>Area</th><th>Pelatihan / Kegiatan HE</th><th class="num">Tot</th><th class="num">Done</th><th class="num">Und</th><th class="num">%</th><th class="num">Jam</th><th class="num">Nilai</th></tr></thead>
+            <tbody>${heRows.length ? heRows.slice(0, maxHe).map(u => {
+              const badges = u.trainings.slice(0, 5).map(it => `<span class="pdf-chip"><b>${esc(it.label)}</b> (${fmtInt(it.done)}/${fmtInt(it.total)})</span>`).join('') + (u.trainings.length > 5 ? `<span class="gold" style="font-size:8.8px">+${fmtInt(u.trainings.length - 5)}</span>` : '');
+              return `<tr><td style="font-weight:600;white-space:nowrap">${esc(u.unit)}</td><td class="mute" style="white-space:nowrap">${esc(u.area)}</td><td>${badges}</td><td class="num">${fmtInt(u.total)}</td><td class="num done">${fmtInt(u.done)}</td><td class="num undone">${fmtInt(u.undone)}</td><td class="num">${pdfPctPill(u.pct, u.total > 0)}</td><td class="num">${fmtHrs(u.hours)}j</td><td class="num">${pdfScoreTxt(u.avgScore)}</td></tr>`;
+            }).join('') + (heRows.length > maxHe ? `<tr><td colspan="9" class="mute" style="background:#FBF6EA;font-size:8.8px">Menampilkan ${maxHe} dari ${fmtInt(heRows.length)} unit HE (lengkap di Excel).</td></tr>` : '') : '<tr><td colspan="9" class="ctr mute">Belum ada rincian training HE pada filter ini.</td></tr>'}</tbody>
+            ${heRows.length ? `<tfoot><tr><td colspan="3">Total HE (${fmtInt(heRows.length)} Unit)</td><td class="num">${fmtInt(heTot.total)}</td><td class="num done">${fmtInt(heTot.done)}</td><td class="num undone">${fmtInt(heTot.undone)}</td><td class="num">${fmtPct(calcPct(heTot.done, heTot.total), heTot.total > 0)}</td><td class="num">${fmtHrs(heTot.hours)}j</td><td class="num">${pdfScoreTxt(heAvg)}</td></tr></tfoot>` : ''}
+          </table>
+        </div>
+      </div>
+      ${noPrePostNote}`;
+  }
+
+  function buildPdfOperatorPrePostBody(model) {
+    const o = model.operator;
+    const pp = o.prePostAnalytics || { hasData: false, byUnit: [], byDepartment: [], byCrew: [], byCompany: [], byTrainer: [], byOperator: [] };
+    if (!pp.hasData) return '';
+    const ppDimMap = {
+      unit: { label: 'Unit Alat Berat', rows: pp.byUnit || [] },
+      department: { label: 'Departemen', rows: pp.byDepartment || [] },
+      crew: { label: pp.crewDimLabel || 'Crew / Posisi', rows: pp.byCrew || [] },
+      company: { label: 'Company / Mitra', rows: pp.byCompany || [] },
+      trainer: { label: 'Pelatih / Assessor', rows: pp.byTrainer || [] },
+      operator: { label: 'Operator / Peserta', rows: pp.byOperator || [] }
+    };
+    const activeDim = ppDimMap[RPT_STATE.heScoreDim] || ppDimMap.unit;
+    const ppRows = activeDim.rows;
+    const isOpDim = RPT_STATE.heScoreDim === 'operator';
+    const ppChartHtml = typeof svgHePrePostBars === 'function'
+      ? svgHePrePostBars(ppRows, { width: 820, labelW: 165, valW: 130, maxRows: 16, rowH: 23, padT: 10, padB: 18 })
+      : '';
+    const maxPpRows = 22;
+    const visiblePp = ppRows.slice(0, maxPpRows);
+
+    return `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">02C · Operator &amp; Armada — Analisis Nilai Pre-Test &amp; Post-Test HE (${esc(activeDim.label)})</div>
+          <div class="pdf-sec-banner-sub">${fmtInt(pp.scoredRows)} rekaman bernilai (${fmtInt(pp.uniqueScoredPeople)} peserta unik) · Skala 0–100 · Acuan kompetensi 80</div>
+        </div>
+        <span class="pdf-sec-banner-badge">Avg Pre ${pp.avgPre != null ? pp.avgPre.toFixed(1) : '—'} · Avg Post ${pp.avgPost != null ? pp.avgPost.toFixed(1) : '—'}</span>
+      </div>
+      <div class="pdf-strip pdf-strip-3">
+        ${pdfStripCell('Avg Pre-Test', pp.avgPre != null ? pp.avgPre.toFixed(1) : '—', `${fmtInt(pp.preCount)} data pre-test`, '#8A5F0F')}
+        ${pdfStripCell('Avg Post-Test', pp.avgPost != null ? pp.avgPost.toFixed(1) : '—', `${fmtInt(pp.pass80Count)}/${fmtInt(pp.postCount)} skor ≥ 80`, pp.avgPost != null && pp.avgPost >= 80 ? '#15803D' : '#2B190B')}
+        ${pdfStripCell('Peserta Bernilai', fmtInt(pp.uniqueScoredPeople), `${fmtInt(pp.scoredRows)} rekaman uji kompetensi`)}
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div><div class="pdf-card-title">Grafik Nilai Pre-Test vs Post-Test HE — ${esc(activeDim.label)}</div><div class="pdf-card-sub">Perbandingan rata-rata skor sebelum &amp; sesudah pelatihan</div></div>
+          <div class="pdf-legend">
+            <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#B8862D"></span>Pre-Test</span>
+            <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Post ≥80</span>
+            <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Post &lt;65</span>
+          </div>
+        </div>
+        <div class="pdf-svg-wrap">${ppChartHtml}</div>
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div class="pdf-card-title">Tabel Lengkap Nilai Pre-Test &amp; Post-Test HE (${esc(activeDim.label)})</div>
+          <div class="pdf-card-sub">${fmtInt(ppRows.length)} ${esc(activeDim.label.toLowerCase())}</div>
+        </div>
+        <div class="pdf-tbl-wrap">
+          <table class="pdf-tbl">
+            <thead>${isOpDim
+              ? '<tr><th>Operator</th><th>Dept</th><th>Unit</th><th class="num">Uji</th><th class="num">Pre-Test</th><th class="num">Post-Test</th></tr>'
+              : `<tr><th>${esc(activeDim.label)}</th><th class="num">Data</th><th class="num">Avg Pre</th><th class="num">Avg Post</th><th class="num">Min–Max</th><th class="num">Lulus ≥80</th></tr>`}</thead>
+            <tbody>${visiblePp.map(r => isOpDim
+              ? `<tr><td style="font-weight:600">${esc(r.label)}</td><td class="mute">${esc(r.department || '—')}</td><td class="gold">${esc(r.unitsText || '—')}</td><td class="num">${fmtInt(r.scoredRows)}</td><td class="num">${pdfScoreTxt(r.avgPre)}</td><td class="num">${pdfScoreTxt(r.avgPost)}</td></tr>`
+              : `<tr><td style="font-weight:600">${esc(r.label)}</td><td class="num">${fmtInt(r.scoredRows)}</td><td class="num">${pdfScoreTxt(r.avgPre)}</td><td class="num">${pdfScoreTxt(r.avgPost)}</td><td class="num mute">${r.minPost != null && r.maxPost != null ? `${r.minPost.toFixed(0)}–${r.maxPost.toFixed(0)}` : '—'}</td><td class="num">${r.postCount > 0 ? `${fmtInt(r.pass80Count)}/${fmtInt(r.postCount)}` : '—'}</td></tr>`
+            ).join('')}${ppRows.length > maxPpRows ? `<tr><td colspan="6" class="mute" style="background:#FBF6EA;font-size:9px">Menampilkan ${maxPpRows} dari ${fmtInt(ppRows.length)} baris teratas (lengkap di Excel).</td></tr>` : ''}</tbody>
+            <tfoot>${isOpDim
+              ? `<tr><td colspan="3">Total (${fmtInt(ppRows.length)} Peserta)</td><td class="num">${fmtInt(pp.scoredRows)}</td><td class="num">${pdfScoreTxt(pp.avgPre)}</td><td class="num">${pdfScoreTxt(pp.avgPost)}</td></tr>`
+              : `<tr><td>Total / Rata-rata</td><td class="num">${fmtInt(pp.scoredRows)}</td><td class="num">${pdfScoreTxt(pp.avgPre)}</td><td class="num">${pdfScoreTxt(pp.avgPost)}</td><td class="num">${pp.minPost != null && pp.maxPost != null ? `${pp.minPost.toFixed(0)}–${pp.maxPost.toFixed(0)}` : '—'}</td><td class="num">${pp.postCount > 0 ? `${fmtInt(pp.pass80Count)}/${fmtInt(pp.postCount)}` : '—'}</td></tr>`}</tfoot>
+          </table>
+        </div>
+      </div>`;
+  }
+
+  function buildPdfTrainerPages(model) {
+    const tr = model.trainer;
+    const vt = tr.viewTotals;
+    const otherAgg = tr.otherAggregate;
+    const otherRateAgg = tr.otherRatingAggregate;
+    const otherDetails = tr.otherDetailList || [];
+    const listed = tr.listedTrainers || [];
+    const listedCount = listed.length;
+    const otherCount = otherAgg ? otherAgg.count : 0;
+    const rSrc = tr.rosterMeta ? tr.rosterMeta.sourceLabel : 'Lnd_Trainer_List';
+    const isSinglePerson = Boolean(tr.personFilter && tr.personFilter !== 'all');
+    const htOpts = tr.heTypeOptions || [];
+    const filterTags = [
+      tr.activePersonName ? `Trainer: ${tr.activePersonName}` : '',
+      tr.activeHeTypeLabel ? `heRecord: ${tr.activeHeTypeLabel}` : ''
+    ].filter(Boolean).join(' · ');
+
+    const hoursSvg = svgTrainerHoursBars(tr.lndHoursList, otherAgg, {
+      idPrefix: 'pdfTH', rowH: 20, width: 430, labelW: 126, valW: 116, fontSize: 9.8, valFontSize: 9.5, noClick: true, allowNonRoster: isSinglePerson
+    });
+    const byPartLnd = listed.slice().sort((a, b) => b.total - a.total || b.done - a.done).slice(0, 10)
+      .map(t => ({ label: t.name, total: t.total, done: t.done, undone: t.undone }));
+    const partRows = otherAgg
+      ? byPartLnd.concat([{ label: otherAgg.shortName, total: otherAgg.total, done: otherAgg.done, undone: otherAgg.undone, isOtherAggregate: true }])
+      : byPartLnd;
+    const partSvg = svgHorizontalStackedBars(partRows, {
+      idPrefix: 'pdfTP', scale: 'count', limit: partRows.length || 11, rowH: 20, width: 430, labelW: 126, valW: 98, fontSize: 9.8, valFontSize: 9.5, maxLabelChars: 18, noClick: true, ariaLabel: 'PDF Peserta Trainer', emptyText: 'Belum ada peserta tercatat.'
+    });
+    const ratingSvg = svgTrainerRatingBars(tr.ratingList, tr.ratingOverallAvg, otherRateAgg, {
+      idPrefix: 'pdfTR', rowH: 19, width: 820, labelW: 185, valW: 135, fontSize: 9.8, valFontSize: 9.6, maxLabelChars: 28, limit: 22, noClick: true, allowNonRoster: isSinglePerson
+    });
+
+    const renderPdfTrainings = t => {
+      if (!t.trainings || !t.trainings.length) return '<span class="mute">—</span>';
+      const visible = t.trainings.slice(0, 5);
+      const chips = visible.map(item => {
+        const sc = item.avgScore != null ? ` ★${item.avgScore.toFixed(2)}` : '';
+        const meta = !item.evalOnly ? ` (${fmtInt(item.total)}${item.hours > 0 ? '·' + fmtHrs(item.hours) + 'j' : ''})` : ' (eval)';
+        return `<span class="pdf-chip"><b>${esc(item.label)}</b><span style="color:#6B7280">${esc(meta)}${esc(sc)}</span></span>`;
+      }).join('');
+      const more = t.trainings.length > 5 ? `<span class="gold" style="font-size:8.8px">+${fmtInt(t.trainings.length - 5)} lainnya</span>` : '';
+      return `<div>${chips}${more}</div>`;
+    };
+
+    const renderPdfHeTypeChips = t => {
+      if (!t.heTypes || !t.heTypes.length) return '';
+      return '<div style="margin-top:2px">' + t.heTypes.slice(0, 4).map(h => {
+        const tone = heTypeBadgeTone(h.label);
+        return `<span class="pdf-chip" style="background:${tone.bg};border-color:${tone.bd};color:${tone.fg};font-weight:700">${esc(h.label)} (${fmtInt(h.done)}/${fmtInt(h.total)})</span>`;
+      }).join('') + '</div>';
+    };
+
+    const otherHtml = otherAgg ? `<tr style="background:#F8FAFC">
+      <td class="ctr mute" style="font-weight:700">+</td>
+      <td>
+        <div style="font-weight:700;color:#334155">Trainer Lainnya (Non-L&amp;D)</div>
+        <div class="mute" style="font-size:8.8px">${fmtInt(otherAgg.count)} trainer luar ${esc(rSrc)} · ${esc(otherAgg.sourcesLabel)}</div>
+      </td>
+      <td>
+        <div style="font-weight:600;color:#334155;font-size:9.3px">Agregat ${fmtInt(otherAgg.count)} trainer non-L&amp;D (${fmtInt(otherAgg.uniqueTrainingCount)} topik)</div>
+        ${otherAgg.topTrainings && otherAgg.topTrainings.length ? `<div class="mute" style="font-size:8.8px">${otherAgg.topTrainings.map(it => `${esc(it.label)} (${fmtInt(it.total)})`).join(' · ')}</div>` : ''}
+      </td>
+      <td class="num">${fmtInt(otherAgg.sesi)}</td>
+      <td class="num" style="font-weight:600;color:#475569">${fmtHrs(otherAgg.jamMengajar)}j</td>
+      <td class="num">${fmtHrs(otherAgg.jamPeserta)}j</td>
+      <td class="num" style="font-weight:600">${fmtInt(otherAgg.total)}</td>
+      <td class="num done">${fmtInt(otherAgg.done)}</td>
+      <td class="num undone">${fmtInt(otherAgg.undone)}</td>
+      <td class="num">${pdfPctPill(otherAgg.pctDone, otherAgg.total > 0)}</td>
+      <td class="num">${pdfEvalBadge(otherAgg.avgRating, otherAgg.evalCount)}</td>
+    </tr>` : '';
+
+    const totBreakdown = otherCount > 0 ? `${fmtInt(vt.activeCount)} Trainer: ${fmtInt(listedCount)} L&D + ${fmtInt(otherCount)} Lainnya` : `${fmtInt(vt.activeCount)} Trainer`;
+    const heTypeSummaryBar = htOpts.length > 0
+      ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:4px 8px;border:1px solid #E6E0D3;border-radius:4px;background:#FCFBF8;font-size:9.2px">
+          <span style="font-weight:700;color:#2B190B">Jenis Training heRecord:</span>
+          ${htOpts.map(h => {
+            const tone = heTypeBadgeTone(h.label);
+            const active = tr.heTypeFilter === h.value;
+            return `<span style="display:inline-flex;align-items:center;gap:3px;padding:1.5px 6px;border-radius:3px;border:1px solid ${active ? '#2B190B' : tone.bd};background:${active ? '#2B190B' : tone.bg};color:${active ? '#FFFFFF' : tone.fg};font-weight:600">${esc(h.label)}: ${fmtInt(h.done)}/${fmtInt(h.total)} (${fmtHrs(h.hours)}j)</span>`;
+          }).join('')}
+        </div>`
+      : '';
+
+    const maxOtherPreview = 10;
+    const otherDetailCard = otherDetails.length > 0
+      ? `<div class="pdf-card">
+          <div class="pdf-card-head">
+            <div class="pdf-card-title">Rincian Top ${fmtInt(Math.min(maxOtherPreview, otherDetails.length))} Trainer Lainnya (Non-L&amp;D)</div>
+            <div class="pdf-card-sub">${fmtInt(otherDetails.length)} trainer luar ${esc(rSrc)} aktif pada periode</div>
+          </div>
+          <div class="pdf-tbl-wrap">
+            <table class="pdf-tbl">
+              <thead><tr><th class="ctr" style="width:24px">No</th><th>Nama Trainer &amp; Sumber</th><th>Topik / Pelatihan</th><th class="num">Sesi</th><th class="num">Jam</th><th class="num">Total</th><th class="num">Done</th><th class="num">%</th><th class="num">Eval</th></tr></thead>
+              <tbody>${otherDetails.slice(0, maxOtherPreview).map((t, idx) => `<tr>
+                <td class="ctr mute">${idx + 1}</td>
+                <td><div style="font-weight:600">${esc(t.name)}</div><div class="mute" style="font-size:8.6px">${esc(t.sourcesLabel || t.group || 'Non-L&D')}</div></td>
+                <td>${renderPdfTrainings(t)}</td>
+                <td class="num">${fmtInt(t.sesi || 0)}</td>
+                <td class="num gold">${fmtHrs(t.jamMengajar || 0)}j</td>
+                <td class="num">${fmtInt(t.total || 0)}</td>
+                <td class="num done">${fmtInt(t.done || 0)}</td>
+                <td class="num">${pdfPctPill(t.pctDone || 0, (t.total || 0) > 0)}</td>
+                <td class="num">${pdfEvalBadge(t.avgRating, t.evalCount)}</td>
+              </tr>`).join('')}${otherDetails.length > maxOtherPreview ? `<tr><td colspan="9" class="mute" style="background:#FBF6EA;font-size:9px">Menampilkan Top ${maxOtherPreview} dari ${fmtInt(otherDetails.length)} trainer Non-L&amp;D (daftar penuh tersedia di Excel).</td></tr>` : ''}</tbody>
+            </table>
+          </div>
+        </div>`
+      : '';
+
+    const pages = [];
+    pages.push({
+      tag: '03A · Aktivitas Trainer — Statistik & Grafik',
+      widths: [840, 920, 1000],
+      bodyHtml: `
+        <div class="pdf-sec-banner">
+          <div>
+            <div class="pdf-sec-banner-title">03A · Aktivitas Trainer — Statistik, Jam Mengajar &amp; Evaluasi</div>
+            <div class="pdf-sec-banner-sub">${filterTags ? `Filter aktif: ${esc(filterTags)} · ` : 'Gabungan Realisasi Training, Instruktur HE (heRecord) & Log Aktivitas · '}Periode ${esc(model.bounds.label)}</div>
+          </div>
+          <span class="pdf-sec-banner-badge">${fmtInt(vt.activeCount)} Trainer · ${fmtHrs(vt.jamMengajar)} Jam Ajar${tr.ratingOverallAvg != null ? ` · ★ ${tr.ratingOverallAvg.toFixed(2)}` : ''}${tr.activeHeTypeLabel ? ` · ${esc(tr.activeHeTypeLabel)}` : ''}</span>
+        </div>
+        <div class="pdf-strip pdf-strip-6">
+          ${pdfStripCell('Trainer Aktif', fmtInt(vt.activeCount), `${fmtInt(tr.allTotals.activeCount)} semua kelompok`)}
+          ${pdfStripCell('Total Sesi', fmtInt(vt.sesi), 'Sesi unik terlaksana')}
+          ${pdfStripCell('Jam Mengajar', fmtHrs(vt.jamMengajar) + ' jam', 'Total durasi sesi', '#8A5F0F')}
+          ${pdfStripCell('Jam Peserta', fmtHrs(vt.jamPeserta) + ' jam', 'Man-hours peserta Done')}
+          ${pdfStripCell('Peserta Done', fmtInt(vt.done), `${fmtPct(vt.pctDone, vt.total > 0)} dari ${fmtInt(vt.total)}`, '#15803D')}
+          ${pdfStripCell('Peserta Undone', fmtInt(vt.undone), `${fmtPct(vt.pctUndone, vt.total > 0)} belum selesai`, '#C83232')}
+        </div>
+        ${heTypeSummaryBar}
+        <div class="pdf-grid-2-eq">
+          <div class="pdf-card">
+            <div class="pdf-card-head">
+              <div><div class="pdf-card-title">Top 10 Trainer L&amp;D — Jam Mengajar</div><div class="pdf-card-sub">Roster L&amp;D + agregat Non-L&amp;D</div></div>
+              <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#B8862D"></span>L&amp;D</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#64748B"></span>Lainnya</span></div>
+            </div>
+            <div class="pdf-svg-wrap">${hoursSvg}</div>
+          </div>
+          <div class="pdf-card">
+            <div class="pdf-card-head">
+              <div><div class="pdf-card-title">Top 10 Trainer — Peserta Done vs Undone</div><div class="pdf-card-sub">Distribusi kelulusan peserta per trainer</div></div>
+              <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Done</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Und</span></div>
+            </div>
+            <div class="pdf-svg-wrap">${partSvg}</div>
+          </div>
+        </div>
+        <div class="pdf-card">
+          <div class="pdf-card-head">
+            <div><div class="pdf-card-title">Rating Evaluasi Trainer (Weighted Avg)</div><div class="pdf-card-sub">${tr.ratingOverallAvg != null ? `Overall ★ ${tr.ratingOverallAvg.toFixed(2)} (${fmtInt(tr.ratingRespTotal)} resp)` : 'Skala 1–5'}</div></div>
+            <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>≥4.5</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#B8862D"></span>4.0–4.49</span></div>
+          </div>
+          <div class="pdf-svg-wrap">${ratingSvg}</div>
+        </div>
+        ${otherDetailCard}`
+    });
+
+    const CHUNK = 18;
+    const trChunks = [];
+    if (!listed.length) {
+      trChunks.push([]);
+    } else {
+      for (let i = 0; i < listed.length; i += CHUNK) {
+        trChunks.push(listed.slice(i, i + CHUNK));
+      }
+    }
+
+    trChunks.forEach((chunkRows, ci) => {
+      const startNo = ci * CHUNK + 1;
+      const isLast = ci === trChunks.length - 1;
+      const partSuffix = trChunks.length > 1 ? ` (Bagian ${ci + 1}/${trChunks.length})` : '';
+      const listedHtml = chunkRows.map((t, idx) => `<tr>
+        <td class="ctr mute" style="font-weight:700">${startNo + idx}</td>
+        <td>
+          <div style="font-weight:700;color:#111827">${esc(t.name)}</div>
+          <div class="mute" style="font-size:8.8px">${esc(t.group)}${t.id ? ' · ' + esc(t.id) : ''}</div>
+          ${renderPdfHeTypeChips(t)}
+          ${t.heScoreCount > 0 ? `<span class="pdf-chip" style="background:#ECFDF5;border-color:#BBF7D0;color:#065F46">HE ${fmtScore(t.heAvgPre)}→${fmtScore(t.heAvgPost)}</span>` : ''}
+        </td>
+        <td>${renderPdfTrainings(t)}</td>
+        <td class="num">${fmtInt(t.sesi)}</td>
+        <td class="num gold">${fmtHrs(t.jamMengajar)}j</td>
+        <td class="num">${fmtHrs(t.jamPeserta)}j</td>
+        <td class="num" style="font-weight:600">${fmtInt(t.total)}</td>
+        <td class="num done">${fmtInt(t.done)}</td>
+        <td class="num undone">${fmtInt(t.undone)}</td>
+        <td class="num">${pdfPctPill(t.pctDone, t.total > 0)}</td>
+        <td class="num">${pdfEvalBadge(t.avgRating, t.evalCount)}</td>
+      </tr>`).join('');
+
+      const rowsHtml = isLast ? (listedHtml + otherHtml) : listedHtml;
+      const signHtml = isLast ? `
+        <div class="pdf-sign-row">
+          <div class="pdf-sign-box">
+            <span class="pdf-sign-role">Catatan Sumber Data &amp; Metodologi</span>
+            <div style="font-size:9px;color:#4B5563;line-height:1.3;margin-top:2px">Data ditarik live dari Google Sheets (Realisasi Training, Matriks JCS, Manpower Internal &amp; Mitra, HE Record, unit_List, Aktivitas Trainer &amp; Evaluasi). Sesi terduplikasi antar-sumber otomatis dide-duplikasi.</div>
+          </div>
+          <div class="pdf-sign-box">
+            <span class="pdf-sign-role">Disusun Oleh</span>
+            <div class="pdf-sign-line">Learning &amp; Development Team</div>
+          </div>
+          <div class="pdf-sign-box">
+            <span class="pdf-sign-role">Diperiksa Oleh</span>
+            <div class="pdf-sign-line">L&amp;D Leader / Superintendent</div>
+          </div>
+          <div class="pdf-sign-box">
+            <span class="pdf-sign-role">Diketahui Oleh</span>
+            <div class="pdf-sign-line">HR / Site Management</div>
+          </div>
+        </div>` : '';
+
+      pages.push({
+        tag: `03B · Rekap Aktivitas Trainer${partSuffix}`,
+        widths: [880, 960, 1060],
+        bodyHtml: `
+          <div class="pdf-sec-banner">
+            <div>
+              <div class="pdf-sec-banner-title">03B · Rekap Lengkap Aktivitas Trainer${esc(partSuffix)} (${esc(totBreakdown)})</div>
+              <div class="pdf-sec-banner-sub">Daftar detail L&amp;D + agregat Non-L&amp;D · Periode ${esc(model.bounds.label)}</div>
+            </div>
+            <span class="pdf-sec-banner-badge">${fmtInt(listedCount)} Trainer L&amp;D${otherCount > 0 ? ` + ${fmtInt(otherCount)} Non-L&amp;D` : ''}</span>
+          </div>
+          <div class="pdf-card">
+            <div class="pdf-card-head">
+              <div class="pdf-card-title">Rekap Aktivitas Trainer (${esc(totBreakdown)})</div>
+              <div class="pdf-card-sub">${fmtHrs(vt.jamMengajar)} jam ajar · ${fmtHrs(vt.jamPeserta)} man-hours</div>
+            </div>
+            <div class="pdf-tbl-wrap">
+              <table class="pdf-tbl">
+                <thead><tr><th class="ctr" style="width:24px">No</th><th>Nama Trainer &amp; Kelompok</th><th>Nama Pelatihan &amp; Evaluasi</th><th class="num">Sesi</th><th class="num">Jam Ajar</th><th class="num">Man-Hrs</th><th class="num">Total</th><th class="num">Done</th><th class="num">Und</th><th class="num">% Done</th><th class="num">Avg Eval</th></tr></thead>
+                <tbody>${rowsHtml || '<tr><td colspan="11" class="ctr mute">Tidak ada aktivitas trainer pada periode &amp; filter terpilih.</td></tr>'}</tbody>
+                ${isLast && (listedCount > 0 || otherCount > 0) ? `<tfoot><tr><td colspan="3">Total Aktivitas Trainer (${esc(totBreakdown)})</td><td class="num">${fmtInt(vt.sesi)}</td><td class="num gold">${fmtHrs(vt.jamMengajar)}j</td><td class="num">${fmtHrs(vt.jamPeserta)}j</td><td class="num">${fmtInt(vt.total)}</td><td class="num done">${fmtInt(vt.done)}</td><td class="num undone">${fmtInt(vt.undone)}</td><td class="num">${fmtPct(vt.pctDone, vt.total > 0)}</td><td class="num">${vt.avgRating != null ? '★ ' + vt.avgRating.toFixed(2) + (vt.evalCount ? ' (' + fmtInt(vt.evalCount) + ')' : '') : '—'}</td></tr></tfoot>` : ''}
+              </table>
+            </div>
+          </div>
+          ${signHtml}`
+      });
+    });
+
+    return pages;
+  }
+
+  function buildPdfDocumentPages(model) {
+    const pages = [];
+    const sec = model.sections || { compliance: true, operator: true, trainer: true, mekanikal: true };
+
+    pages.push({
+      isHero: true,
+      tag: 'Executive Summary & KPI Scorecard',
+      bodyHtml: buildPdfScorecardBody(model),
+      widths: [820, 900, 980]
+    });
+
+    if (model.mode === 'year' && model.scorecard && Array.isArray(model.scorecard.monthlyBreakdown) && model.scorecard.monthlyBreakdown.length) {
+      pages.push({
+        isHero: false,
+        tag: `Breakdown Bulanan (${model.period})`,
+        bodyHtml: buildPdfYearlyMonthlyBody(model),
+        widths: [860, 940, 1020]
+      });
+    }
+
+    if (sec.compliance) {
+      pages.push({
+        isHero: false,
+        tag: '01A · Kepatuhan JCS & Departemen',
+        bodyHtml: buildPdfComplianceMainBody(model),
+        widths: [840, 920, 1000]
+      });
+      pages.push({
+        isHero: false,
+        tag: '01B · 18 Modul Safety Mandatory & Induksi',
+        bodyHtml: buildPdfComplianceSafetyIndBody(model),
+        widths: [840, 920, 1000]
+      });
+      buildPdfComplianceTopicsPages(model).forEach(tp => {
+        pages.push({
+          isHero: false,
+          tag: tp.tag,
+          bodyHtml: tp.bodyHtml,
+          widths: tp.widths
+        });
+      });
+      pages.push({
+        isHero: false,
+        tag: '01D · Eksternal, Program & Jadwal',
+        bodyHtml: buildPdfComplianceScheduleProgramBody(model),
+        widths: [840, 920, 1000]
+      });
+    }
+
+    if (sec.operator) {
+      pages.push({
+        isHero: false,
+        tag: '02A · Operator & Armada (Refresh & Fleet)',
+        bodyHtml: buildPdfOperatorFleetBody(model),
+        widths: [860, 940, 1020]
+      });
+      pages.push({
+        isHero: false,
+        tag: '02B · Operator & Armada (unit_List & HE)',
+        bodyHtml: buildPdfOperatorDetailBody(model),
+        widths: [880, 960, 1040]
+      });
+      if (model.operator && model.operator.prePostAnalytics && model.operator.prePostAnalytics.hasData) {
+        pages.push({
+          isHero: false,
+          tag: '02C · Nilai Pre-Test & Post-Test HE',
+          bodyHtml: buildPdfOperatorPrePostBody(model),
+          widths: [860, 940, 1020]
+        });
+      }
+    }
+
+    if (sec.trainer) {
+      buildPdfTrainerPages(model).forEach(tp => {
+        pages.push({
+          isHero: false,
+          tag: tp.tag,
+          bodyHtml: tp.bodyHtml,
+          widths: tp.widths
+        });
+      });
+    }
+
+    if (sec.mekanikal && model.mekanikal) {
+      if (typeof window.__mekanikalPdfPages === 'function') {
+        window.__mekanikalPdfPages(model.mekanikal, model.bounds.label, { prefix: '04' }).forEach(mp => {
+          pages.push({
+            isHero: false,
+            tag: mp.tag,
+            bodyHtml: mp.bodyHtml,
+            widths: mp.widths || [880, 960, 1060]
+          });
+        });
+      } else if (typeof window.__mekanikalPdfBody === 'function') {
+        pages.push({
+          isHero: false,
+          tag: '04 · Mekanikal — Asesmen Kompetensi',
+          bodyHtml: window.__mekanikalPdfBody(model.mekanikal, model.bounds.label),
+          widths: [880, 960, 1060]
+        });
+      }
+    }
+
+    return wrapPdfSheets(pages, {
+      kicker: model.bounds.kicker,
+      title: model.bounds.title,
+      label: model.bounds.label,
+      metaLine: `Kepatuhan: ${model.compliance.scope === 'safety' ? 'Safety 18' : 'All Internal'} · HE: ${model.operator.heModeLabel}`,
+      generatedAt: model.generatedAt
+    });
+  }
+
+  function wrapPdfSheets(pages, hdrMeta) {
+    const total = pages.length;
+    const logoSrc = getReportLogoSrc();
+    const logoHtml = logoSrc
+      ? `<img src="${esc(logoSrc)}" alt="Merdeka Gold Resources" class="pdf-hdr-logo" /><span class="pdf-hdr-sep"></span>`
+      : '';
+    const genAt = (hdrMeta && hdrMeta.generatedAt) || new Date();
+    const genStr = genAt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+      + ', ' + genAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA';
+
+    return pages.map((p, idx) => {
+      const pageNum = idx + 1;
+      const hdrHtml = p.isHero
+        ? `<header class="pdf-hdr">
+            <div class="pdf-hdr-left">
+              ${logoHtml}
+              <div>
+                <div class="pdf-hdr-kicker">${esc(hdrMeta.kicker || 'LAPORAN KINERJA LEARNING & DEVELOPMENT')}</div>
+                <h1 class="pdf-hdr-title">${esc(hdrMeta.title)}</h1>
+                <div class="pdf-hdr-sub">Pani Gold Project · Merdeka Gold Resources · Learning &amp; Development</div>
+              </div>
+            </div>
+            <div class="pdf-hdr-right">
+              <div class="pdf-hdr-badges">
+                <span class="pdf-period-pill">${esc(hdrMeta.label)}</span>
+                <span class="pdf-page-pill">Halaman ${pageNum} / ${total}</span>
+              </div>
+              <div class="pdf-hdr-meta">Diperbarui: ${esc(genStr)}${hdrMeta.metaLine ? ' · ' + esc(hdrMeta.metaLine) : ''}</div>
+            </div>
+          </header>`
+        : `<header class="pdf-hdr pdf-hdr-compact">
+            <div class="pdf-hdr-left">
+              ${logoHtml}
+              <div>
+                <h1 class="pdf-hdr-title">${esc(hdrMeta.title)} — ${esc(p.tag)}</h1>
+                <div class="pdf-hdr-sub">Pani Gold Project · Merdeka Gold Resources</div>
+              </div>
+            </div>
+            <div class="pdf-hdr-right">
+              <div class="pdf-hdr-badges">
+                <span class="pdf-period-pill">${esc(hdrMeta.label)}</span>
+                <span class="pdf-page-pill">Halaman ${pageNum} / ${total}</span>
+              </div>
+            </div>
+          </header>`;
+
+      const ftrHtml = `<footer class="pdf-ftr">
+        <span>Sumber data live: Google Sheets · Diperbarui ${esc(genStr)}</span>
+        <span><strong>Merdeka Gold Resources</strong> · Learning &amp; Development · Pani Gold Project · <strong>Hal. ${pageNum}/${total}</strong></span>
+      </footer>`;
+
+      return {
+        pageNum,
+        totalPages: total,
+        tag: p.tag,
+        widths: p.widths,
+        html: `<section class="pdf-sheet" data-pdf-page="${pageNum}">
+          ${hdrHtml}
+          <div class="pdf-stage">
+            <div class="pdf-canvas">${p.bodyHtml}</div>
+          </div>
+          ${ftrHtml}
+        </section>`
+      };
+    });
+  }
+
+  function measurePdfTableOverflow(canvas) {
+    let overflowCount = 0;
+    let maxRatio = 1;
+    const wraps = canvas.querySelectorAll('.pdf-tbl-wrap');
+    for (let i = 0; i < wraps.length; i++) {
+      const wrap = wraps[i];
+      const tbl = wrap.querySelector('table');
+      if (!tbl) continue;
+      const cw = wrap.clientWidth;
+      const sw = tbl.scrollWidth;
+      if (cw > 0 && sw > cw + 1.5) {
+        overflowCount++;
+        const r = sw / cw;
+        if (r > maxRatio) maxRatio = r;
+      }
+    }
+    return { overflowCount, maxRatio };
+  }
+
+  function supportsPdfZoom() {
+    if (typeof navigator !== 'undefined' && /Firefox\//i.test(navigator.userAgent || '')) return false;
+    return typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+      ? CSS.supports('zoom', '0.5')
+      : true;
+  }
+
+  function isolatePreviewSvgIds(svgEl, prefix) {
+    const idNodes = svgEl.querySelectorAll('[id]');
+    if (!idNodes.length) return;
+    const idMap = new Map();
+    idNodes.forEach(node => {
+      const oldId = node.getAttribute('id');
+      if (!oldId) return;
+      const newId = prefix + oldId;
+      idMap.set(oldId, newId);
+      node.setAttribute('id', newId);
+    });
+    if (!idMap.size) return;
+    const urlAttrs = ['fill', 'stroke', 'clip-path', 'filter', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'style'];
+    const rewriteVal = val => val.replace(/url\(\s*#([^)'"\s]+)\s*\)/g, (m, refId) => (
+      idMap.has(refId) ? `url(#${idMap.get(refId)})` : m
+    ));
+    const allEls = svgEl.querySelectorAll('*');
+    for (let i = 0; i < allEls.length; i++) {
+      const el = allEls[i];
+      for (let j = 0; j < urlAttrs.length; j++) {
+        const attr = urlAttrs[j];
+        const v = el.getAttribute(attr);
+        if (v && v.indexOf('url(') !== -1) {
+          const next = rewriteVal(v);
+          if (next !== v) el.setAttribute(attr, next);
+        }
+      }
+      ['href', 'xlink:href'].forEach(attr => {
+        const v = el.getAttribute(attr);
+        if (v && v.charAt(0) === '#') {
+          const refId = v.slice(1);
+          if (idMap.has(refId)) el.setAttribute(attr, '#' + idMap.get(refId));
+        }
+      });
+    }
+  }
+
+  function fitPdfSheets(rootEl, pagesMeta) {
+    if (!rootEl) return;
+    const sheets = rootEl.querySelectorAll('.pdf-sheet');
+    sheets.forEach((sheet, idx) => {
+      // Isolasi ID SVG agar tidak bentrok dengan grafik tersembunyi di #panel-report / #panel-summary
+      sheet.querySelectorAll('svg').forEach((svgEl, sIdx) => {
+        if (!svgEl.dataset.pdfIdsIsolated) {
+          isolatePreviewSvgIds(svgEl, `pdf_${idx}_${sIdx}_`);
+          svgEl.dataset.pdfIdsIsolated = '1';
+        }
+      });
+      const hdr = sheet.querySelector('.pdf-hdr');
+      const ftr = sheet.querySelector('.pdf-ftr');
+      const stage = sheet.querySelector('.pdf-stage');
+      const canvas = sheet.querySelector('.pdf-canvas');
+      if (!stage || !canvas) return;
+
+      const sheetRect = sheet.getBoundingClientRect();
+      const sheetH = Math.max(sheet.clientHeight || 0, sheetRect.height || 0) || 1036;
+      const hdrH = hdr ? hdr.getBoundingClientRect().height : 36;
+      const ftrH = ftr ? ftr.getBoundingClientRect().height : 18;
+      const availH = Math.max(200, Math.floor(sheetH - hdrH - ftrH - 10));
+      stage.style.height = availH + 'px';
+      const stageRect = stage.getBoundingClientRect();
+      const availW = Math.max(300, Math.floor(stageRect.width || stage.clientWidth || sheet.clientWidth || 700));
+
+      const widths = (pagesMeta && pagesMeta[idx] && pagesMeta[idx].widths) || [840, 920, 1020];
+      let bestW = widths[0];
+      let bestScore = -1;
+      let bestOverflow = Infinity;
+      let bestMaxRatio = Infinity;
+
+      canvas.style.zoom = '';
+      canvas.style.transform = 'none';
+      canvas.style.transformOrigin = '';
+      for (let i = 0; i < widths.length; i++) {
+        const w = widths[i];
+        canvas.style.width = w + 'px';
+        const h = Math.max(1, canvas.scrollHeight);
+        const effW = Math.max(w, canvas.scrollWidth);
+        const s = Math.min(availW / effW, availH / h, 1);
+        const ov = measurePdfTableOverflow(canvas);
+        const isBetter = (ov.overflowCount === 0 && bestOverflow > 0)
+          || (ov.overflowCount === 0 && bestOverflow === 0 && s > bestScore)
+          || (ov.overflowCount > 0 && bestOverflow > 0 && (
+            ov.maxRatio < bestMaxRatio - 0.015
+            || (Math.abs(ov.maxRatio - bestMaxRatio) <= 0.015 && s > bestScore)
+          ));
+        if (isBetter) {
+          bestW = w;
+          bestScore = s;
+          bestOverflow = ov.overflowCount;
+          bestMaxRatio = ov.maxRatio;
+        }
+      }
+
+      canvas.style.width = bestW + 'px';
+      const finalH = Math.max(1, canvas.scrollHeight);
+      const finalW = Math.max(bestW, canvas.scrollWidth);
+      const scale = Math.max(0.35, Math.min(availW / finalW, availH / finalH, 1) * 0.965);
+
+      // Gunakan transform scale secara seragam di semua browser agar layout antara pratinjau & cetak 100% identik
+      canvas.style.zoom = '';
+      canvas.style.transformOrigin = 'top center';
+      canvas.style.transform = `scale(${scale.toFixed(4)})`;
+      sheet.setAttribute('data-pdf-scale', scale.toFixed(3));
+      sheet.setAttribute('data-pdf-width', String(bestW));
+    });
+  }
+
+  function preparePdfPagesIntoRoot(pages) {
+    const root = document.getElementById('rpt-pdf-print-root');
+    if (!root || !pages || !pages.length) return 0;
+    root.innerHTML = pages.map(p => p.html).join('');
+    root.classList.add('is-measuring');
+    fitPdfSheets(root, pages);
+    root.classList.remove('is-measuring');
+    return pages.length;
+  }
+
+  function preparePdfPrintRoot(model) {
+    return preparePdfPagesIntoRoot(buildPdfDocumentPages(model));
+  }
+
+  let pdfPrevTitle = null;
+  let pdfPreviewPagesMeta = null;
+  let activeCustomPdfMeta = null;
+  let pdfPreviewResizeTimer = null;
+
+  function renderPdfPreviewClones(pages) {
+    const stage = document.getElementById('rpt-pdf-preview-stage');
+    const printRoot = document.getElementById('rpt-pdf-print-root');
+    if (!stage || !printRoot || !pages || !pages.length) return;
+
+    printRoot.classList.add('is-measuring');
+    fitPdfSheets(printRoot, pages);
+
+    const scrollBox = document.getElementById('rpt-pdf-preview-scroll');
+    const maxPreviewW = Math.min(820, Math.max(320, (scrollBox ? scrollBox.clientWidth : window.innerWidth) - 44));
+
+    stage.innerHTML = '';
+    const builtSheets = Array.from(printRoot.querySelectorAll('.pdf-sheet'));
+    builtSheets.forEach((sheet, idx) => {
+      const sheetW = sheet.offsetWidth || 726;
+      const sheetH = sheet.offsetHeight || 1036;
+      const viewScale = Math.min(1, maxPreviewW / sheetW);
+      const frame = document.createElement('div');
+      frame.className = 'pdf-preview-frame';
+      frame.style.width = Math.round(sheetW * viewScale) + 'px';
+
+      const bar = document.createElement('div');
+      bar.className = 'pdf-preview-label';
+      bar.innerHTML = `<span>Halaman ${idx + 1} / ${builtSheets.length} — ${esc(pages[idx].tag)}</span><span style="opacity:.8;font-size:10px">A4 Portrait · Fit ${Math.round(Number(sheet.getAttribute('data-pdf-scale') || 0.78) * 100)}%</span>`;
+
+      const innerWrap = document.createElement('div');
+      innerWrap.style.width = Math.round(sheetW * viewScale) + 'px';
+      innerWrap.style.height = Math.round(sheetH * viewScale) + 'px';
+      innerWrap.style.overflow = 'hidden';
+      innerWrap.style.position = 'relative';
+
+      const clone = sheet.cloneNode(true);
+      clone.style.width = sheetW + 'px';
+      clone.style.height = sheetH + 'px';
+      // Isolasi ID SVG gradient secara tepat pada klon pratinjau agar tidak bentrok dengan #rpt-pdf-print-root
+      clone.querySelectorAll('svg').forEach((svgEl, sIdx) => {
+        isolatePreviewSvgIds(svgEl, `pv_${idx}_${sIdx}_`);
+      });
+      clone.style.transform = `scale(${viewScale.toFixed(4)})`;
+      clone.style.transformOrigin = 'top left';
+      clone.style.margin = '0';
+      innerWrap.appendChild(clone);
+
+      frame.appendChild(bar);
+      frame.appendChild(innerWrap);
+      stage.appendChild(frame);
+    });
+
+    printRoot.classList.remove('is-measuring');
+  }
+
+  function cleanupPdfPrintMode() {
+    if (document.body) document.body.classList.remove('rpt-pdf-active');
+    if (pdfPrevTitle !== null) {
+      document.title = pdfPrevTitle;
+      pdfPrevTitle = null;
+    }
+  }
+
+  window.__openCustomPdfPreview = function (opts) {
+    const modal = document.getElementById('rpt-pdf-preview-modal');
+    const stage = document.getElementById('rpt-pdf-preview-stage');
+    if (!modal || !stage || !opts || !Array.isArray(opts.pageSpecs) || !opts.pageSpecs.length) return;
+    const specs = opts.pageSpecs.map((sp, i) => ({
+      isHero: i === 0,
+      tag: sp.tag,
+      bodyHtml: sp.bodyHtml,
+      widths: sp.widths || [860, 940, 1020]
+    }));
+    const pages = wrapPdfSheets(specs, {
+      kicker: opts.kicker,
+      title: opts.title,
+      label: opts.label,
+      metaLine: opts.metaLine,
+      generatedAt: new Date()
+    });
+    activeCustomPdfMeta = {
+      pages,
+      fileTitle: opts.fileTitle || 'Laporan_LnD'
+    };
+    pdfPreviewPagesMeta = pages;
+
+    const printRoot = document.getElementById('rpt-pdf-print-root');
+    if (printRoot) printRoot.innerHTML = pages.map(p => p.html).join('');
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('rpt-pdf-prev-title', opts.modalTitle || 'Pratinjau Dokumen PDF (A4 Portrait · Auto-Fit)');
+    setTxt('rpt-pdf-prev-sub', `${opts.title} · ${opts.label} · A4 Portrait (auto-fit tanpa terpotong)`);
+    setTxt('rpt-pdf-prev-pages', `${pages.length} Halaman A4 Portrait`);
+
+    modal.classList.remove('hidden');
+    if (document.body) document.body.style.overflow = 'hidden';
+    renderPdfPreviewClones(pages);
+  };
+
+  window.openReportPdfPreview = function () {
+    const modal = document.getElementById('rpt-pdf-preview-modal');
+    const stage = document.getElementById('rpt-pdf-preview-stage');
+    if (!modal || !stage) return;
+    activeCustomPdfMeta = null;
+    renderReportDashboard(window.EXCEL_DATA || {});
+    const model = lastReportModel || buildReportModel(window.EXCEL_DATA || {});
+    const pages = buildPdfDocumentPages(model);
+    pdfPreviewPagesMeta = pages;
+
+    const printRoot = document.getElementById('rpt-pdf-print-root');
+    if (printRoot) {
+      printRoot.innerHTML = pages.map(p => p.html).join('');
+    }
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('rpt-pdf-prev-title', 'Pratinjau Dokumen PDF Laporan (A4 Portrait · Auto-Fit)');
+    setTxt('rpt-pdf-prev-sub', `${model.bounds.title} · ${model.bounds.label} · A4 Portrait (auto-fit tanpa terpotong)`);
+    setTxt('rpt-pdf-prev-pages', `${pages.length} Halaman A4 Portrait`);
+
+    modal.classList.remove('hidden');
+    if (document.body) document.body.style.overflow = 'hidden';
+
+    // Ukur & render setelah modal terbuka sehingga lebar kontainer scroll terhitung akurat
+    renderPdfPreviewClones(pages);
+  };
+
+  window.closeReportPdfPreview = function () {
+    const modal = document.getElementById('rpt-pdf-preview-modal');
+    if (modal) modal.classList.add('hidden');
+    pdfPreviewPagesMeta = null;
+    activeCustomPdfMeta = null;
+    if (pdfPreviewResizeTimer) { clearTimeout(pdfPreviewResizeTimer); pdfPreviewResizeTimer = null; }
+    const panel = document.getElementById('panel-report');
+    if (document.body && !(panel && panel.classList.contains('rpt-present'))) {
+      document.body.style.overflow = '';
+    }
+  };
+
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
+        const pdfModal = document.getElementById('rpt-pdf-preview-modal');
+        if (pdfModal && !pdfModal.classList.contains('hidden')) {
+          window.closeReportPdfPreview();
+          return;
+        }
+        const sessModal = document.getElementById('esc-sessions-modal');
+        if (sessModal && !sessModal.classList.contains('hidden')) {
+          window.closeExecSessionsModal();
+          return;
+        }
+        const otherModal = document.getElementById('rpt-other-trainers-modal');
+        if (otherModal && !otherModal.classList.contains('hidden')) {
+          window.closeReportOtherTrainersModal();
+          return;
+        }
         const panel = document.getElementById('panel-report');
         if (panel && panel.classList.contains('rpt-present')) {
           window.toggleReportPresentation(false);
@@ -3722,15 +9880,87 @@
     });
   }
 
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('resize', () => {
+      const pdfModal = document.getElementById('rpt-pdf-preview-modal');
+      if (!pdfModal || pdfModal.classList.contains('hidden') || !pdfPreviewPagesMeta) return;
+      if (pdfPreviewResizeTimer) clearTimeout(pdfPreviewResizeTimer);
+      pdfPreviewResizeTimer = setTimeout(() => {
+        if (!pdfModal.classList.contains('hidden') && pdfPreviewPagesMeta) {
+          renderPdfPreviewClones(pdfPreviewPagesMeta);
+        }
+      }, 150);
+    });
+    window.addEventListener('beforeprint', () => {
+      const panel = document.getElementById('panel-report');
+      const mekPanel = document.getElementById('panel-mekanikal');
+      const pdfModal = document.getElementById('rpt-pdf-preview-modal');
+      const modalOpen = Boolean(pdfModal && !pdfModal.classList.contains('hidden'));
+      if (modalOpen && activeCustomPdfMeta && activeCustomPdfMeta.pages && document.body && !document.body.classList.contains('rpt-pdf-active')) {
+        if (pdfPrevTitle === null) pdfPrevTitle = document.title;
+        document.title = activeCustomPdfMeta.fileTitle || 'Laporan_Mekanikal';
+        preparePdfPagesIntoRoot(activeCustomPdfMeta.pages);
+        document.body.classList.add('rpt-pdf-active');
+        return;
+      }
+      if (!modalOpen && mekPanel && !mekPanel.classList.contains('hidden') && typeof window.__mekanikalPdfPages === 'function' && (typeof window.__mekanikalCurrentModel === 'function' || typeof window.__mekanikalReportModel === 'function')) {
+        const m = typeof window.__mekanikalCurrentModel === 'function'
+          ? window.__mekanikalCurrentModel()
+          : window.__mekanikalReportModel(window.EXCEL_DATA || {}, {});
+        const mPages = wrapPdfSheets(window.__mekanikalPdfPages(m, m.periodLabel, { prefix: '', preserveSort: true }).map((sp, i) => ({
+          isHero: i === 0, tag: sp.tag, bodyHtml: sp.bodyHtml, widths: sp.widths
+        })), { kicker: 'LAPORAN ASESMEN KOMPETENSI MEKANIKAL', title: 'Laporan Asesmen Mekanikal — Pani Gold Project', label: m.periodLabel, generatedAt: new Date() });
+        if (pdfPrevTitle === null) pdfPrevTitle = document.title;
+        document.title = 'Asesmen_Mekanikal_Pani_Gold_Project';
+        preparePdfPagesIntoRoot(mPages);
+        if (document.body) document.body.classList.add('rpt-pdf-active');
+        return;
+      }
+      const reportActive = (panel && !panel.classList.contains('hidden')) || modalOpen;
+      if (reportActive && document.body && !document.body.classList.contains('rpt-pdf-active')) {
+        const model = lastReportModel || buildReportModel(window.EXCEL_DATA || {});
+        if (pdfPrevTitle === null) pdfPrevTitle = document.title;
+        document.title = `Laporan_LnD_${model.bounds.shortFile}`;
+        preparePdfPrintRoot(model);
+        document.body.classList.add('rpt-pdf-active');
+      }
+    });
+    window.addEventListener('afterprint', cleanupPdfPrintMode);
+    window.addEventListener('pagehide', cleanupPdfPrintMode);
+    if (typeof window.matchMedia === 'function') {
+      const printMql = window.matchMedia('print');
+      const onPrintChange = ev => { if (!ev.matches) cleanupPdfPrintMode(); };
+      if (typeof printMql.addEventListener === 'function') printMql.addEventListener('change', onPrintChange);
+      else if (typeof printMql.addListener === 'function') printMql.addListener(onPrintChange);
+    }
+  }
+
   window.exportReportPDF = function () {
-    const model = lastReportModel || buildReportModel(window.EXCEL_DATA || {});
-    renderReportDashboard(window.EXCEL_DATA || {});
-    const prevTitle = document.title;
-    document.title = `Laporan_LnD_${model.bounds.shortFile}`;
+    const pdfModal = document.getElementById('rpt-pdf-preview-modal');
+    const modalOpen = Boolean(pdfModal && !pdfModal.classList.contains('hidden'));
+    let pageCount = 0;
+    if (modalOpen && activeCustomPdfMeta && activeCustomPdfMeta.pages) {
+      pageCount = preparePdfPagesIntoRoot(activeCustomPdfMeta.pages);
+      if (pdfPrevTitle === null) pdfPrevTitle = document.title;
+      document.title = activeCustomPdfMeta.fileTitle || 'Asesmen_Mekanikal';
+    } else {
+      activeCustomPdfMeta = null;
+      renderReportDashboard(window.EXCEL_DATA || {});
+      const model = lastReportModel || buildReportModel(window.EXCEL_DATA || {});
+      pageCount = preparePdfPrintRoot(model);
+      if (pdfPrevTitle === null) pdfPrevTitle = document.title;
+      document.title = `Laporan_LnD_${model.bounds.shortFile}`;
+    }
+    if (document.body) document.body.classList.add('rpt-pdf-active');
     try {
       window.print();
-    } finally {
-      setTimeout(() => { document.title = prevTitle; }, 600);
+    } catch (err) {
+      cleanupPdfPrintMode();
+      notify('Gagal membuka dialog cetak PDF: ' + (err && err.message ? err.message : 'kesalahan browser'), 'warning');
+      return;
+    }
+    if (pageCount > 0) {
+      notify(`Dokumen PDF disiapkan (${pageCount} halaman A4 Portrait, auto-fit).`, 'success');
     }
   };
 

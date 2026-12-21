@@ -33,6 +33,7 @@ window.applyComplianceFiltersDebounced = () => debounceUi('compSearch', applyCom
 window.filterOperatorTableDebounced = () => debounceUi('opSearch', filterOperatorTable, 140);
 window.filterHeTrainingTableDebounced = () => debounceUi('heTrainSearch', () => window.filterHeTrainingTable && window.filterHeTrainingTable(), 140);
 window.filterHeAssessmentTableDebounced = () => debounceUi('heAssessSearch', () => window.filterHeAssessmentTable && window.filterHeAssessmentTable(), 140);
+window.setHeScoreSearchDebounced = val => debounceUi('heScoreSearch', () => window.setHeScoreSearch && window.setHeScoreSearch(val), 140);
 
     function formatCompliancePct(val) {
       return val == null || !Number.isFinite(val) ? '—' : `${val.toFixed(1)}%`;
@@ -70,10 +71,6 @@ window.filterHeAssessmentTableDebounced = () => debounceUi('heAssessSearch', () 
 
     function setComplianceChip(status) {
       currentChipStatus = status;
-      const statusSelect = document.getElementById('compliance-status-select');
-      if (statusSelect) {
-        statusSelect.value = status;
-      }
       updateChipStyles();
       applyComplianceFilters();
     }
@@ -101,13 +98,9 @@ window.filterHeAssessmentTableDebounced = () => debounceUi('heAssessSearch', () 
 
     function resetComplianceFilters() {
       const searchInput = document.getElementById('compliance-search-input');
-      const statusSelect = document.getElementById('compliance-status-select');
-      const categorySelect = document.getElementById('compliance-category-select');
       const topHeaderSelect = document.querySelector('select[aria-label="Departemen Operasional"]');
 
       if (searchInput) searchInput.value = '';
-      if (statusSelect) statusSelect.value = 'ALL';
-      if (categorySelect) categorySelect.value = 'ALL';
       if (topHeaderSelect) topHeaderSelect.value = 'ALL';
       document.getElementById('compliance-search-clear')?.classList.add('hidden');
 
@@ -118,13 +111,11 @@ window.filterHeAssessmentTableDebounced = () => debounceUi('heAssessSearch', () 
 
     function applyComplianceFilters() {
       const searchInput = document.getElementById('compliance-search-input');
-      const statusSelect = document.getElementById('compliance-status-select');
-      const categorySelect = document.getElementById('compliance-category-select');
       const clearBtn = document.getElementById('compliance-search-clear');
 
       const query = (searchInput?.value || '').toLowerCase().trim();
-      const selectedStatus = statusSelect?.value || currentChipStatus || 'ALL';
-      const selectedCategory = categorySelect?.value || 'ALL';
+      const selectedStatus = currentChipStatus || 'ALL';
+      const selectedCategory = 'ALL';
 
       if (clearBtn) {
         if (query.length > 0) {
@@ -132,12 +123,6 @@ window.filterHeAssessmentTableDebounced = () => debounceUi('heAssessSearch', () 
         } else {
           clearBtn.classList.add('hidden');
         }
-      }
-
-      // Synchronize chip style if user changed dropdown directly
-      if (selectedStatus !== currentChipStatus) {
-        currentChipStatus = selectedStatus;
-        updateChipStyles();
       }
 
       const rows = document.querySelectorAll('#compliance-table-body .compliance-row');
@@ -233,24 +218,7 @@ window.filterHeAssessmentTableDebounced = () => debounceUi('heAssessSearch', () 
       setFoot('foot-actual-rate', formatCompliancePct(footRates.actualPct));
     }
 
-    // Hook header department selector to trigger table filter
-    document.addEventListener('DOMContentLoaded', function() {
-      const headerDeptSelect = document.querySelector('select[aria-label="Departemen Operasional"]');
-      if (headerDeptSelect) {
-        headerDeptSelect.addEventListener('change', function(e) {
-          const val = e.target.value;
-          const catSelect = document.getElementById('compliance-category-select');
-          if (catSelect) {
-            if (val === 'MIN' || val === 'PRO') catSelect.value = 'operations';
-            else if (val === 'ENG') catSelect.value = 'engineering';
-            else if (val === 'SHE') catSelect.value = 'she';
-            else if (val === 'HCD') catSelect.value = 'support';
-            else catSelect.value = 'ALL';
-            applyComplianceFilters();
-          }
-        });
-      }
-    });
+    // Update summary footer helper
 
 function showToastNotification(message) {
     const container = document.getElementById('toast-container');
@@ -301,7 +269,9 @@ function showToastNotification(message) {
       10: { panel: document.getElementById('panel-data'),             btn: document.getElementById('tab-btn-10') },
       11: { panel: document.getElementById('panel-trainer-activity'), btn: document.getElementById('tab-btn-11') },
       12: { panel: document.getElementById('panel-employee-matrix'),  btn: document.getElementById('tab-btn-12') },
-      13: { panel: document.getElementById('panel-report'),           btn: document.getElementById('tab-btn-13') }
+      13: { panel: document.getElementById('panel-report'),           btn: document.getElementById('tab-btn-13') },
+      14: { panel: document.getElementById('panel-mitra'),            btn: document.getElementById('tab-btn-14') },
+      15: { panel: document.getElementById('panel-mekanikal'),        btn: document.getElementById('tab-btn-15') }
     };
     const targetId = tabMap[tabIndex] ? tabIndex : 9;
     const activeClasses = ['border-primary', 'text-on-surface', 'font-semibold'];
@@ -332,6 +302,12 @@ function showToastNotification(message) {
     }
     if (!hasLazy && targetId === 13 && typeof renderReportDashboard === 'function') {
       renderReportDashboard(window.EXCEL_DATA || {});
+    }
+    if (!hasLazy && targetId === 14 && typeof renderMitraDashboard === 'function') {
+      renderMitraDashboard(window.EXCEL_DATA || {});
+    }
+    if (!hasLazy && targetId === 15 && typeof renderMekanikalDashboard === 'function') {
+      renderMekanikalDashboard(window.EXCEL_DATA || {});
     }
 
     Object.entries(tabMap).forEach(([key, entry]) => {
@@ -859,16 +835,28 @@ const FORMULA_REGISTRY = {
         { label: 'Sumber Data', value: 'heRecord', note: 'Seluruh data Assessment & Interview dilebur' }
       ]
     },
+    'kpi-he-assess-scores': {
+      title: 'Nilai Pre-Test & Post-Test Assessment HE',
+      subtitle: 'Panel Operator • Dashboard Assessment HE',
+      desc: 'Rata-rata skor Pre-Test dan Post-Test dari kolom Nilai Pre-Test & Nilai Post-Test pada tab heRecord.',
+      formula: 'Avg Pre/Post = Total Nilai ÷ Jumlah Rekaman Bernilai',
+      sheet: 'heRecord (Kolom Nilai Pre-Test & Nilai Post-Test)',
+      getDetail: () => [
+        { label: 'Rata-rata Pre-Test', value: document.getElementById('heScoreKpiPre')?.textContent || '—', note: 'Skor awal sebelum pelatihan/uji' },
+        { label: 'Rata-rata Post-Test', value: document.getElementById('heScoreKpiPost')?.textContent || '—', note: 'Skor akhir pasca evaluasi' },
+        { label: 'Cakupan Data Nilai', value: document.getElementById('heScoreKpiCoverage')?.textContent || '0', note: 'Rekaman bernilai' }
+      ]
+    },
     'kpi-mp-total': {
       title: 'Total Tenaga Kerja Aktif (Manpower)',
       subtitle: 'Panel 4 • Demografi Manpower',
-      desc: 'Jumlah personel unik aktif dari sheet Manpower Internal dan Mitra/External. ID yang muncul pada kedua sheet dihitung satu kali; data tanpa ID memakai pasangan Nama+Perusahaan dan ditandai sebagai inferensi.',
-      formula: 'Total unik = personel berstatus Active/Aktif dengan ID valid atau pasangan Nama+Perusahaan untuk ID kosong; kecocokan lintas sheet dihitung sekali, Mitra diprioritaskan.',
+      desc: 'Jumlah personel unik aktif dari sheet Manpower Internal dan Mitra/External. Baris digabung hanya bila ID valid dan Nama sama; ID sama dengan nama berbeda tetap dihitung sebagai orang terpisah. Data tanpa ID memakai pasangan Nama+Perusahaan.',
+      formula: 'Total unik = personel berstatus Active/Aktif (kunci: ID+Nama untuk ID valid, Nama+Perusahaan untuk ID kosong/generik). Kategori entity mengikuti kolom Status ke-2/entity di sheet bila tersedia.',
       sheet: 'manpowerInternal + manpowerMitra',
       getDetail: () => [
-        { label: 'Total Manpower Terdata', value: (window.allManpowerList || []).length.toLocaleString('id-ID'), note: 'ID unik + identitas Nama/Perusahaan inferensi' },
+        { label: 'Total Manpower Terdata', value: (window.allManpowerList || []).length.toLocaleString('id-ID'), note: 'ID+Nama unik + identitas Nama/Perusahaan inferensi' },
         { label: 'Cakupan Departemen', value: `${new Set((window.allManpowerList || []).map(row => getManpowerDeptMeta(row.department).key)).size.toLocaleString('id-ID')} Departemen`, note: 'Dihitung dari personel konsolidasi' },
-        { label: 'Sumber Data', value: 'manpowerInternal + manpowerMitra', note: 'ID duplikat lintas sheet dihitung sekali' }
+        { label: 'Sumber Data', value: 'manpowerInternal + manpowerMitra', note: 'ID+Nama sama (dalam maupun lintas sheet) digabung; ID bentrok beda nama dipisah' }
       ]
     },
     'kpi-mp-entity': {
@@ -1104,8 +1092,8 @@ const FORMULA_REGISTRY = {
   const BASELINE = 48.0;   // ambang baseline kepatuhan (%) - SATU-SATUNYA tempat mengubahnya;
                            // semua teks, bar, dan garis grafik mengikuti nilai ini
   const SHEET_KEYS = ['trainingRealization', 'manpowerInternal', 'manpowerMitra', 'competencyList', 'heRecord',
-                      'jobStandards', 'jobCompetencyStandards', 'assessmentResults', 'simulatorResults', 'trainerActivity', 'trainingEvaluation', 'lndTrainerList', 'summary', 'schedule'];
-  const IDB_NAME = 'pani_dashboard', IDB_STORE = 'cache', CACHE_KEY = 'payloads_v8';
+                      'jobStandards', 'jobCompetencyStandards', 'assessmentResults', 'simulatorResults', 'trainerActivity', 'trainingEvaluation', 'lndTrainerList', 'unitList', 'mechanicalResult', 'summary', 'schedule'];
+  const IDB_NAME = 'pani_dashboard', IDB_STORE = 'cache', CACHE_KEY = 'payloads_v9';
 
   // Pemetaan Standar 16 Departemen Pani Gold Project (Sesuai Manpower Internal)
   const DEPT_DEFINITIONS = [
@@ -1390,8 +1378,14 @@ function heRenderMonthlyLineSvg(hostId, titleId, subId, yearSelId, rows, selecte
   });
   const currentYear = String(new Date().getFullYear());
   yearsSet.add(currentYear);
+  const globalYr = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+    ? String(window.GLOBAL_YEAR_FILTER)
+    : '';
+  if (globalYr) yearsSet.add(globalYr);
   const years = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
-  const activeYear = (selectedYear && years.includes(selectedYear)) ? selectedYear : currentYear;
+  const activeYear = (globalYr && years.includes(globalYr))
+    ? globalYr
+    : ((selectedYear && years.includes(selectedYear)) ? selectedYear : currentYear);
   if (yearSel) {
     yearSel.innerHTML = years.map(y => `<option value="${escHtml(y)}"${y === activeYear ? ' selected' : ''}>${escHtml(y)}</option>`).join('');
     yearSel.value = activeYear;
@@ -1457,9 +1451,9 @@ function heRenderMonthlyLineSvg(hostId, titleId, subId, yearSelId, rows, selecte
 }
 
 window.switchOperatorSubTab = function (tab) {
-  if (!['refresh', 'training', 'assessment'].includes(tab)) return;
+  if (!['refresh', 'training', 'assessment', 'fleet'].includes(tab)) return;
   activeOperatorSubTab = tab;
-  ['refresh', 'training', 'assessment'].forEach(key => {
+  ['refresh', 'training', 'assessment', 'fleet'].forEach(key => {
     const active = key === tab;
     const panel = document.getElementById('op-subpanel-' + key);
     if (panel) panel.classList.toggle('hidden', !active);
@@ -1588,14 +1582,20 @@ function heSyncMasterFilterControls() {
   const curMonth = String(now.getMonth() + 1);
   const todayIso = `${curYear}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  // Populate Tahun dari seluruh heRecordAllRows + tahun berjalan
+  // Populate Tahun dari seluruh heRecord mentah + tahun global + tahun berjalan
   const yearSet = new Set([curYear]);
-  (heRecordAllRows || []).forEach(r => {
+  const rawHeForYears = (window.EXCEL_DATA_RAW && Array.isArray(window.EXCEL_DATA_RAW.heRecord) && window.EXCEL_DATA_RAW.heRecord.length)
+    ? window.EXCEL_DATA_RAW.heRecord
+    : (heRecordAllRows || []);
+  rawHeForYears.forEach(r => {
     const b = heRowDateBounds(r);
     if (!b) return;
     yearSet.add(String(b.min.getFullYear()));
     yearSet.add(String(b.max.getFullYear()));
   });
+  if (typeof window.getAvailableYears === 'function') {
+    window.getAvailableYears().forEach(y => yearSet.add(String(y)));
+  }
   if (heMasterFilter.year !== 'ALL') yearSet.add(heMasterFilter.year);
   const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
 
@@ -1713,21 +1713,44 @@ function applyHeMasterFilterAndRender(syncTimelineYear) {
   // 3) DASHBOARD ASSESSMENT HE (termasuk data interview yang sudah dilebur ke heRecord)
   renderHeAssessmentDashboard(assessRows, split.sourceSheets.assessment, active ? filterLabel : '');
 
+  // 4) POPULASI ARMADA (unit_List) x KESIAPAN OPERATOR HE
+  renderHeUnitListDashboard(refreshRows, trainRows, assessRows, active ? filterLabel : '');
+
+  // 5) ANALISIS NILAI PRE-TEST & POST-TEST HE (Assessment, Training, Refresh)
+  renderHeScoreAnalyticsCard();
+
   // Sinkronkan add-on Jatuh Tempo Refresher Operator agar ikut menyesuaikan Master Filter
   try { window.dispatchEvent(new Event('he:filtered')); } catch (e) {}
 
   // Pastikan state sub-tab aktif sinkron
   switchOperatorSubTab(activeOperatorSubTab);
 }
+window.__syncHeMasterYearFromGlobal = function (nextYear) {
+  const y = (!nextYear || String(nextYear).toUpperCase() === 'ALL') ? 'ALL' : String(nextYear);
+  heMasterFilter.year = y;
+  if (y !== 'ALL' && (heMasterFilter.dateFrom || heMasterFilter.dateTo)) {
+    heMasterFilter.dateFrom = '';
+    heMasterFilter.dateTo = '';
+  }
+  const targetY = y === 'ALL' ? '' : y;
+  opTimelineYear = targetY;
+  heTrainTimelineYear = targetY;
+  heAssessTimelineYear = targetY;
+};
 window.getHeMasterFilteredRows = function () {
   return heRecordAllRows.length || heMasterFilterIsActive() ? heRecordFilteredRows : null;
 };
 window.onHeMasterYmdChange = function () {
+  const prevYear = heMasterFilter.year;
   heMasterFilter.year = document.getElementById('he-mf-year')?.value || 'ALL';
   heMasterFilter.month = document.getElementById('he-mf-month')?.value || 'ALL';
   heMasterFilter.day = document.getElementById('he-mf-day')?.value || 'ALL';
   heMasterFilter.dateFrom = '';
   heMasterFilter.dateTo = '';
+  if (heMasterFilter.year !== prevYear && typeof window.setGlobalYearFilter === 'function' && window.GLOBAL_YEAR_FILTER !== heMasterFilter.year) {
+    window.setGlobalYearFilter(heMasterFilter.year, { fromHeMaster: true });
+    return;
+  }
   applyHeMasterFilterAndRender(true);
 };
 window.onHeMasterRangeChange = function () {
@@ -1758,6 +1781,10 @@ window.applyHeMasterPreset = function (preset) {
   } else {
     heMasterFilter.year = 'ALL'; heMasterFilter.month = 'ALL'; heMasterFilter.day = 'ALL';
     heMasterFilter.dateFrom = ''; heMasterFilter.dateTo = '';
+  }
+  if (typeof window.setGlobalYearFilter === 'function' && window.GLOBAL_YEAR_FILTER !== heMasterFilter.year && preset !== 'today') {
+    window.setGlobalYearFilter(heMasterFilter.year, { fromHeMaster: true });
+    return;
   }
   applyHeMasterFilterAndRender(true);
 };
@@ -1944,12 +1971,18 @@ function renderHeTrainingDashboard(trainRows, sourceSheets, filterBadge) {
     to.count++; to.hours += hrs; typeMap.set(tt, to);
 
     const u = heCleanText(r.unitName) || 'Lainnya';
-    unitMap.set(u, (unitMap.get(u) || 0) + 1);
+    const uo = unitMap.get(u) || { count: 0, postSum: 0, postCnt: 0 };
+    uo.count++;
+    const scTr = heExtractPrePost(r);
+    if (scTr.post != null) { uo.postSum += scTr.post; uo.postCnt++; }
+    unitMap.set(u, uo);
 
     const tr = heCleanText(r.trainerName);
     if (tr) {
-      const tro = trainerMap.get(tr) || { count: 0, hours: 0 };
-      tro.count++; tro.hours += hrs; trainerMap.set(tr, tro);
+      const tro = trainerMap.get(tr) || { count: 0, hours: 0, postSum: 0, postCnt: 0 };
+      tro.count++; tro.hours += hrs;
+      if (scTr.post != null) { tro.postSum += scTr.post; tro.postCnt++; }
+      trainerMap.set(tr, tro);
     }
 
     const co = heCleanText(r.company) || heCleanText(r.departmentGroup) || 'Lainnya';
@@ -1957,7 +1990,7 @@ function renderHeTrainingDashboard(trainRows, sourceSheets, filterBadge) {
   });
 
   const sortedTypes = Array.from(typeMap.entries()).sort((a, b) => b[1].count - a[1].count);
-  const sortedUnits = Array.from(unitMap.entries()).sort((a, b) => b[1] - a[1]);
+  const sortedUnits = Array.from(unitMap.entries()).sort((a, b) => b[1].count - a[1].count);
   const sortedTrainers = Array.from(trainerMap.entries()).sort((a, b) => b[1].hours - a[1].hours || b[1].count - a[1].count);
   const sortedCompanies = Array.from(companyMap.entries()).sort((a, b) => b[1] - a[1]);
 
@@ -1983,18 +2016,22 @@ function renderHeTrainingDashboard(trainRows, sourceSheets, filterBadge) {
   setTxt('he-train-unit-total', `${sortedUnits.length} Unit`);
   heRenderHorizontalBars(
     'he-train-unit-bars',
-    sortedUnits.slice(0, 10).map(([label, value]) => ({ label, value })),
+    sortedUnits.slice(0, 10).map(([label, o]) => ({ label, value: o.count, avgPost: o.postCnt ? o.postSum / o.postCnt : null })),
     trainRows.length,
-    (_, i) => i === 0 ? 'bg-primary text-on-primary' : 'bg-surface-tint text-on-primary'
+    (_, i) => i === 0 ? 'bg-primary text-on-primary' : 'bg-surface-tint text-on-primary',
+    item => item.avgPost != null ? `Post ${item.avgPost.toFixed(1)}` : `${trainRows.length ? ((item.value / trainRows.length) * 100).toFixed(1) : '0.0'}%`
   );
 
   setTxt('he-train-trainer-total', `${sortedTrainers.length} Trainer`);
   heRenderHorizontalBars(
     'he-train-trainer-bars',
-    sortedTrainers.slice(0, 8).map(([label, o]) => ({ label, value: o.count, hours: o.hours })),
+    sortedTrainers.slice(0, 8).map(([label, o]) => ({ label, value: o.count, hours: o.hours, avgPost: o.postCnt ? o.postSum / o.postCnt : null })),
     trainRows.length,
     'bg-secondary text-on-secondary',
-    item => item.hours > 0 ? `${item.hours.toLocaleString('id-ID', { maximumFractionDigits: 1 })} jam` : `${item.value} sesi`
+    item => {
+      const base = item.hours > 0 ? `${item.hours.toLocaleString('id-ID', { maximumFractionDigits: 1 })} jam` : `${item.value} sesi`;
+      return item.avgPost != null ? `${base} • ${item.avgPost.toFixed(0)}` : base;
+    }
   );
 
   setTxt('he-train-company-total', `${sortedCompanies.length} Company`);
@@ -2061,16 +2098,18 @@ function renderHeTrainingTablePage() {
   const startIdx = window.__csvAll ? 0 : (heTrainPage - 1) * OP_PAGE_SIZE;
   const pageRows = heTrainFilteredData.slice(startIdx, window.__csvAll ? undefined : startIdx + OP_PAGE_SIZE);
   if (!pageRows.length) {
-    tbody.innerHTML = '<tr><td colspan="14" class="text-center py-6 text-on-surface-variant">Belum ada data Training HE yang sesuai filter.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="17" class="text-center py-6 text-on-surface-variant">Belum ada data Training HE yang sesuai filter.</td></tr>';
     return;
   }
   tbody.innerHTML = pageRows.map((r, idx) => {
     const hrs = parseHeHours(r.durationHours);
     const hrsTxt = hrs > 0 ? hrs.toLocaleString('id-ID', { maximumFractionDigits: 1 }) : (heCleanText(r.durationHours) || '—');
+    const person = heResolvePerson(r);
+    const sc = heExtractPrePost(r);
     return `<tr class="hover:bg-surface-container-low transition-colors">
       <td class="py-2 px-3 font-mono text-on-surface-variant">${startIdx + idx + 1}</td>
-      <td class="py-2 px-3 font-medium text-on-surface">${escHtml(heCleanText(r.employeeName) || '—')}</td>
-      <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(heCleanText(r.employeeId) || '—')}</td>
+      <td class="py-2 px-3 font-medium text-on-surface">${escHtml(person.name || '—')}</td>
+      <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(person.id || '—')}</td>
       <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(r.position) || '—')}</td>
       <td class="py-2 px-3 text-on-surface">${escHtml(heCleanText(r.company) || '—')}</td>
       <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(r.departmentGroup) || '—')}</td>
@@ -2079,6 +2118,9 @@ function renderHeTrainingTablePage() {
       <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(heFormatShortDate(r.startDate))}</td>
       <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(heFormatShortDate(r.endDate))}</td>
       <td class="py-2 px-3 font-mono text-right text-on-surface">${escHtml(hrsTxt)}</td>
+      <td class="py-2 px-3 font-mono text-right ${heScoreToneClass(sc.pre)}">${heFormatScoreVal(sc.pre)}</td>
+      <td class="py-2 px-3 font-mono text-right ${heScoreToneClass(sc.post)}">${heFormatScoreVal(sc.post)}</td>
+      <td class="py-2 px-3 font-mono text-right">${heDeltaBadgeHtml(sc.delta)}</td>
       <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(r.trainerName) || '—')}</td>
       <td class="py-2 px-3 max-w-[220px] truncate text-on-surface-variant" title="${escHtml(heCleanText(r.remarks))}">${escHtml(heCleanText(r.remarks) || '—')}</td>
       <td class="py-2 px-3 font-mono text-[11px] text-on-surface-variant">${escHtml(heCleanText(r.sourceSheet) || '—')}</td>
@@ -2124,18 +2166,25 @@ function renderHeAssessmentDashboard(assessRows, sourceSheets, filterBadge) {
     const sk = skRaw || '(Belum diisi)';
     kimperValMap.set(sk, (kimperValMap.get(sk) || 0) + 1);
 
+    const scAs = heExtractPrePost(r);
     const u = heCleanText(r.unitName) || 'Lainnya';
-    const uo = unitMap.get(u) || { total: 0, pass: 0, eval: 0 };
+    const uo = unitMap.get(u) || { total: 0, pass: 0, eval: 0, postSum: 0, postCnt: 0 };
     uo.total++;
     if (evalRes === 'pass') { uo.pass++; uo.eval++; }
     else if (evalRes === 'fail') { uo.eval++; }
+    if (scAs.post != null) { uo.postSum += scAs.post; uo.postCnt++; }
     unitMap.set(u, uo);
 
     const co = heCleanText(r.company) || heCleanText(r.departmentGroup) || 'Lainnya';
     companyMap.set(co, (companyMap.get(co) || 0) + 1);
 
     const tr = heCleanText(r.trainerName);
-    if (tr) trainerMap.set(tr, (trainerMap.get(tr) || 0) + 1);
+    if (tr) {
+      const tro = trainerMap.get(tr) || { count: 0, postSum: 0, postCnt: 0 };
+      tro.count++;
+      if (scAs.post != null) { tro.postSum += scAs.post; tro.postCnt++; }
+      trainerMap.set(tr, tro);
+    }
 
     const sh = heCleanText(r.sourceSheet) || 'Assessment HE';
     const sho = sheetGroupMap.get(sh) || { total: 0, pass: 0, eval: 0 };
@@ -2162,7 +2211,7 @@ function renderHeAssessmentDashboard(assessRows, sourceSheets, filterBadge) {
   const sortedKimper = Array.from(kimperValMap.entries()).sort((a, b) => b[1] - a[1]);
   const sortedUnits = Array.from(unitMap.entries()).sort((a, b) => b[1].total - a[1].total);
   const sortedCompanies = Array.from(companyMap.entries()).sort((a, b) => b[1] - a[1]);
-  const sortedTrainers = Array.from(trainerMap.entries()).sort((a, b) => b[1] - a[1]);
+  const sortedTrainers = Array.from(trainerMap.entries()).sort((a, b) => b[1].count - a[1].count);
 
   setTxt('he-assess-result-total', `${assessRows.length.toLocaleString('id-ID')} Rekaman`);
   heRenderHorizontalBars(
@@ -2188,10 +2237,10 @@ function renderHeAssessmentDashboard(assessRows, sourceSheets, filterBadge) {
   setTxt('he-assess-unit-total', `${sortedUnits.length} Unit`);
   heRenderHorizontalBars(
     'he-assess-unit-bars',
-    sortedUnits.slice(0, 10).map(([label, o]) => ({ label, value: o.total, pass: o.pass })),
+    sortedUnits.slice(0, 10).map(([label, o]) => ({ label, value: o.total, pass: o.pass, avgPost: o.postCnt ? o.postSum / o.postCnt : null })),
     assessRows.length,
     (_, i) => i === 0 ? 'bg-primary text-on-primary' : 'bg-secondary text-on-secondary',
-    item => `${item.pass} lulus`
+    item => item.avgPost != null ? `${item.pass} lulus • ${item.avgPost.toFixed(0)}` : `${item.pass} lulus`
   );
 
   setTxt('he-assess-company-total', `${sortedCompanies.length} Company`);
@@ -2203,10 +2252,10 @@ function renderHeAssessmentDashboard(assessRows, sourceSheets, filterBadge) {
   );
   heRenderHorizontalBars(
     'he-assess-trainer-bars',
-    sortedTrainers.slice(0, 5).map(([label, value]) => ({ label, value })),
+    sortedTrainers.slice(0, 5).map(([label, o]) => ({ label, value: o.count, avgPost: o.postCnt ? o.postSum / o.postCnt : null })),
     assessRows.length,
     'bg-secondary text-on-secondary',
-    item => `${item.value} uji`
+    item => item.avgPost != null ? `${item.value} uji • ${item.avgPost.toFixed(0)}` : `${item.value} uji`
   );
 
   heAssessTimelineYear = heRenderMonthlyLineSvg(
@@ -2300,13 +2349,15 @@ function renderHeAssessmentTablePage() {
   const startIdx = window.__csvAll ? 0 : (heAssessPage - 1) * OP_PAGE_SIZE;
   const pageRows = heAssessFilteredData.slice(startIdx, window.__csvAll ? undefined : startIdx + OP_PAGE_SIZE);
   if (!pageRows.length) {
-    tbody.innerHTML = '<tr><td colspan="13" class="text-center py-6 text-on-surface-variant">Belum ada data Assessment HE yang sesuai filter.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="16" class="text-center py-6 text-on-surface-variant">Belum ada data Assessment HE yang sesuai filter.</td></tr>';
     return;
   }
   tbody.innerHTML = pageRows.map((r, idx) => {
     const ak = heCleanText(r.assessmentKimper) || '—';
     const sk = heCleanText(r.statusKimper) || '—';
     const ev = heEvalPassStatus(r);
+    const person = heResolvePerson(r);
+    const sc = heExtractPrePost(r);
     const akBadge = ak === '—' ? '<span class="text-on-surface-variant">—</span>'
       : ev === 'pass' ? `<span class="px-2 py-0.5 rounded bg-surface-container-low text-on-tertiary-container border border-tertiary-fixed font-label-sm font-semibold">${escHtml(ak)}</span>`
       : ev === 'fail' ? `<span class="px-2 py-0.5 rounded bg-error-container text-on-error-container font-label-sm font-semibold">${escHtml(ak)}</span>`
@@ -2316,8 +2367,8 @@ function renderHeAssessmentTablePage() {
       : `<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-label-sm">${escHtml(sk)}</span>`;
     return `<tr class="hover:bg-surface-container-low transition-colors">
       <td class="py-2 px-3 font-mono text-on-surface-variant">${startIdx + idx + 1}</td>
-      <td class="py-2 px-3 font-medium text-on-surface">${escHtml(heCleanText(r.employeeName) || '—')}</td>
-      <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(heCleanText(r.employeeId) || '—')}</td>
+      <td class="py-2 px-3 font-medium text-on-surface">${escHtml(person.name || '—')}</td>
+      <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(person.id || '—')}</td>
       <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(r.position) || '—')}</td>
       <td class="py-2 px-3 text-on-surface">${escHtml(heCleanText(r.company) || '—')}</td>
       <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(r.departmentGroup) || '—')}</td>
@@ -2325,6 +2376,9 @@ function renderHeAssessmentTablePage() {
       <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(heFormatDateRange(r))}</td>
       <td class="py-2 px-3">${akBadge}</td>
       <td class="py-2 px-3">${skBadge}</td>
+      <td class="py-2 px-3 font-mono text-right ${heScoreToneClass(sc.pre)}">${heFormatScoreVal(sc.pre)}</td>
+      <td class="py-2 px-3 font-mono text-right ${heScoreToneClass(sc.post)}">${heFormatScoreVal(sc.post)}</td>
+      <td class="py-2 px-3 font-mono text-right">${heDeltaBadgeHtml(sc.delta)}</td>
       <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(r.trainerName) || '—')}</td>
       <td class="py-2 px-3 max-w-[220px] truncate text-on-surface-variant" title="${escHtml(heCleanText(r.remarks))}">${escHtml(heCleanText(r.remarks) || '—')}</td>
       <td class="py-2 px-3 font-mono text-[11px] text-on-surface-variant">${escHtml(heCleanText(r.sourceSheet) || '—')}</td>
@@ -2505,8 +2559,13 @@ function renderOperatorTimelineChart() {
   });
   const currentYear = String(new Date().getFullYear());
   yearsSet.add(currentYear);
+  const globalYr = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+    ? String(window.GLOBAL_YEAR_FILTER)
+    : '';
+  if (globalYr) yearsSet.add(globalYr);
   const years = Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
-  if (!opTimelineYear || !years.includes(opTimelineYear)) opTimelineYear = currentYear;
+  if (globalYr && years.includes(globalYr)) opTimelineYear = globalYr;
+  else if (!opTimelineYear || !years.includes(opTimelineYear)) opTimelineYear = currentYear;
   if (yearSel) {
     yearSel.innerHTML = years.map(y => `<option value="${escHtml(y)}"${y === opTimelineYear ? ' selected' : ''}>${escHtml(y)}</option>`).join('');
     yearSel.value = opTimelineYear;
@@ -2664,7 +2723,7 @@ function renderOperatorTablePage() {
   const pageRows = operatorFilteredData.slice(startIdx, window.__csvAll ? undefined : startIdx + OP_PAGE_SIZE);
 
   if (pageRows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="12" class="text-center py-6 text-on-surface-variant">Tidak ada data operator yang sesuai filter.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="14" class="text-center py-6 text-on-surface-variant">Tidak ada data operator yang sesuai filter.</td></tr>`;
     return;
   }
 
@@ -2676,12 +2735,14 @@ function renderOperatorTablePage() {
       : `<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-label-sm">Not yet</span>`;
     const hrs = parseHeHours(op.durationHours);
     const hrsTxt = hrs > 0 ? hrs.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jam' : '—';
+    const person = heResolvePerson(op);
+    const sc = heExtractPrePost(op);
 
     return `
       <tr class="hover:bg-surface-container-low transition-colors">
         <td class="py-2 px-3 font-mono text-on-surface-variant">${startIdx + idx + 1}</td>
-        <td class="py-2 px-3 font-medium text-on-surface">${escHtml(heCleanText(op.employeeName) || '—')}</td>
-        <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(heCleanText(op.employeeId) || '—')}</td>
+        <td class="py-2 px-3 font-medium text-on-surface">${escHtml(person.name || '—')}</td>
+        <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(person.id || '—')}</td>
         <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(op.position) || '—')}</td>
         <td class="py-2 px-3 text-on-surface">${escHtml(heCleanText(op.company) || '—')}</td>
         <td class="py-2 px-3 font-semibold text-secondary">${escHtml(heCleanText(op.unitName || op.unitModel) || '—')}</td>
@@ -2689,6 +2750,8 @@ function renderOperatorTablePage() {
         <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(heFormatDateRange(op))}</td>
         <td class="py-2 px-3 font-mono text-right text-on-surface">${escHtml(hrsTxt)}</td>
         <td class="py-2 px-3">${badge}</td>
+        <td class="py-2 px-3 font-mono text-right ${heScoreToneClass(sc.pre)}">${heFormatScoreVal(sc.pre)}</td>
+        <td class="py-2 px-3 font-mono text-right ${heScoreToneClass(sc.post)}">${heFormatScoreVal(sc.post)}</td>
         <td class="py-2 px-3 text-on-surface-variant">${escHtml(heCleanText(op.trainerName) || '—')}</td>
         <td class="py-2 px-3 max-w-[220px] truncate text-on-surface-variant" title="${escHtml(heCleanText(op.remarks))}">${escHtml(heCleanText(op.remarks) || '—')}</td>
       </tr>
@@ -2702,6 +2765,998 @@ function changeOpPage(delta) {
 }
 window.filterOperatorTable = filterOperatorTable;
 window.changeOpPage = changeOpPage;
+
+// =========================================================================
+// INTEGRASI SHEET unit_List (POPULASI ARMADA FISIK x HE OPERATION)
+// Dipakai bersama oleh Halaman HE Operation & Laporan Mingguan/Bulanan
+// =========================================================================
+const UNIT_FLEET_FAMILIES = [
+  { key: 'adt',       label: 'Articulated Dump Truck (ADT)', isOps: true,  order: 1 },
+  { key: 'excavator', label: 'Excavator & Rock Breaker',     isOps: true,  order: 2 },
+  { key: 'dt',        label: 'Dump Truck (DT / Hino)',       isOps: true,  order: 3 },
+  { key: 'support',   label: 'Support Truck & Lowboy',       isOps: true,  order: 4 },
+  { key: 'hd',        label: 'HD Truck Komatsu (HD785)',     isOps: true,  order: 5 },
+  { key: 'lifting',   label: 'Forklift, Crane & Manitou',    isOps: true,  order: 6 },
+  { key: 'compactor', label: 'Compactor',                    isOps: true,  order: 7 },
+  { key: 'dozer',     label: 'Dozer / Bulldozer',            isOps: true,  order: 8 },
+  { key: 'wl',        label: 'Wheel Loader',                 isOps: true,  order: 9 },
+  { key: 'drilling',  label: 'Drilling',                     isOps: true,  order: 10 },
+  { key: 'grader',    label: 'Grader',                       isOps: true,  order: 11 },
+  { key: 'auxiliary', label: 'Peralatan Pendukung (Non-Op)', isOps: false, order: 12 }
+];
+const UNIT_FLEET_FAM_MAP = new Map(UNIT_FLEET_FAMILIES.map(f => [f.key, f]));
+
+function classifyUnitFleetFamily(rawText) {
+  const s = String(rawText == null ? '' : rawText).replace(/\u00a0/g, ' ').trim();
+  if (!s || /^[-—–]+$/.test(s)) return null;
+  if (/lighting\s*plant|mega\s*tower|welding\s*machine|air\s*compressor|air\s*tank|bejana\s*tekan|crusher|\bgenset\b/i.test(s)) return 'auxiliary';
+  if (/\bdrill(?:ing)?\b|epiroc|sandvic?k|zega|d50kx|d490a|\bt50\b/i.test(s)) return 'drilling';
+  if (/\bexc(?:avator|a)?\b|rock\s*breaker|\bbreaker\b|\brb\b|pc\s*2000|pc\s*300|pc\s*200|ec\s*480|ex\s*1200|zx\s*470|zx\s*350|zx\s*210|zx\s*200|cat\s*3(?:20|30|45|90)|345gc|330gc|320gx|6015|h130gc|hb140|hx210|swe210|ze370|e6210/i.test(s)) return 'excavator';
+  if (/\bhd[\s-]*78[567]\b|\bhd\s*truck\b|komatsu\s*hd|hd\s*kom|(^|\b)785(\b|$)|\boht\b|cat[\s-]*773/i.test(s)) return 'hd';
+  if (/articulated|\badt\b|volvo\s*a?\s*(?:40|60)|bell\s*b?\s*(?:45|50|60)|\ba60[hj]\b|\ba40[gj]\b|\bb45e?\b|\bb50e?\b|\bb60e?\b|cat\s*745/i.test(s)) return 'adt';
+  if (/support\s*truck|lowboy|water\s*truck|\bwt\b|fuel\s*truck|service\s*truck|manhaul|\bmh\b|renault|fire\s*truck|crane\s*truck|hino\s*500|fm280|canter|mixer\s*truck|bagong|iveco\s*(?:trakker|682)|medium\s*st|\bmmu\b/i.test(s)) return 'support';
+  if (/dump\s*truck|\bdt\b|hino\s*700|hino700|hino\s*zy|howo|sany\s*380|faw|tonly|sach?man/i.test(s)) return 'dt';
+  if (/forklift|\bcrane\b|manitou|franna|bobcat|telehandler|dp30|fd30|src900|s570/i.test(s)) return 'lifting';
+  if (/wheel\s*loader|\bwl\b|cat\s*966|(^|\b)966h?(\b|$)|wa\s*500|wa\s*600|sy956|956\s*h/i.test(s)) return 'wl';
+  if (/bulldozer|\bdozer\b|\bd65\b|\bd85|\bd155|\bd375|\bd8t\b|zd260/i.test(s)) return 'dozer';
+  if (/\bgrader\b|14m3|gd755|755[\s-]*5r|stg230/i.test(s)) return 'grader';
+  if (/compactor|vibro|ssr\s*120|ssr\s*220/i.test(s)) return 'compactor';
+  return null;
+}
+
+function parseUnitListRows(data) {
+  const src = data || (typeof window !== 'undefined' && window.EXCEL_DATA) || {};
+  const raw = typeof getSheetData === 'function'
+    ? getSheetData(src, 'unitList', 'unit_List', 'unit_list')
+    : (Array.isArray(src.unitList) ? src.unitList : []);
+  const units = [];
+  raw.forEach((r, idx) => {
+    if (!r || typeof r !== 'object') return;
+    const cat = heCleanText(r.unitCategory || r['KATEGORI UNIT'] || r.kategoriUnit);
+    const hull = heCleanText(r.hullNo || r['NO. LAMBUNG'] || r.noLambung);
+    const desc = heCleanText(r.unitDescription || r['DESKRIPSI UNIT'] || r.deskripsiUnit);
+    const mfgRaw = String(r.manufacturer || r['MANUFAKTUR'] || r.manufaktur || '').replace(/\u00a0/g, ' ').trim();
+    const mfg = (!mfgRaw || /^[-—–]+$/.test(mfgRaw)) ? 'Lainnya / -' : mfgRaw;
+    if (!cat && !hull && !desc) return;
+    if (/total\s*keseluruhan/i.test(cat + ' ' + desc + ' ' + mfgRaw)) return;
+    const famKey = classifyUnitFleetFamily(cat + ' ' + desc) || 'auxiliary';
+    const fam = UNIT_FLEET_FAM_MAP.get(famKey) || UNIT_FLEET_FAMILIES[UNIT_FLEET_FAMILIES.length - 1];
+    units.push({
+      no: heCleanText(r.no || r.NO) || String(units.length + 1),
+      category: cat || 'Kategori Lainnya',
+      hullNo: hull || '—',
+      description: desc || cat || '—',
+      manufacturer: mfg,
+      familyKey: fam.key,
+      familyLabel: fam.label,
+      isOps: fam.isOps
+    });
+  });
+  return units;
+}
+
+function buildUnitListCombo(data, refreshRows, trainRows, assessRows) {
+  const units = parseUnitListRows(data);
+  const catMap = new Map();
+  const mfgMap = new Map();
+  const famMap = new Map();
+
+  UNIT_FLEET_FAMILIES.forEach(f => {
+    famMap.set(f.key, {
+      key: f.key,
+      label: f.label,
+      isOps: f.isOps,
+      order: f.order,
+      unitCount: 0,
+      categories: new Map(),
+      manufacturers: new Map(),
+      refreshTotal: 0,
+      refreshDone: 0,
+      refreshUndone: 0,
+      trainTotal: 0,
+      trainDone: 0,
+      assessTotal: 0,
+      assessPass: 0
+    });
+  });
+
+  let opsUnitTotal = 0;
+  let auxUnitTotal = 0;
+  units.forEach(u => {
+    catMap.set(u.category, (catMap.get(u.category) || 0) + 1);
+    if (u.manufacturer && u.manufacturer !== 'Lainnya / -') {
+      mfgMap.set(u.manufacturer, (mfgMap.get(u.manufacturer) || 0) + 1);
+    } else {
+      mfgMap.set('-', (mfgMap.get('-') || 0) + 1);
+    }
+    const fm = famMap.get(u.familyKey);
+    if (fm) {
+      fm.unitCount++;
+      fm.categories.set(u.category, (fm.categories.get(u.category) || 0) + 1);
+      if (u.manufacturer && u.manufacturer !== 'Lainnya / -') {
+        fm.manufacturers.set(u.manufacturer, (fm.manufacturers.get(u.manufacturer) || 0) + 1);
+      }
+    }
+    if (u.isOps) opsUnitTotal++;
+    else auxUnitTotal++;
+  });
+
+  const heUnitText = r => [r && r.unit, r && r.unitName, r && r.unitModel].filter(Boolean).join(' ');
+  const isRowRefreshDone = r => {
+    if (typeof r?.isDone === 'boolean') return r.isDone;
+    return isRefresherDone(r?.refresherStatus || r?.status);
+  };
+  const isRowAssessPass = r => {
+    if (typeof r?.isDone === 'boolean') return r.isDone;
+    return heEvalPassStatus(r) === 'pass';
+  };
+
+  let unmatchedRefresh = 0;
+  (refreshRows || []).forEach(r => {
+    const fk = classifyUnitFleetFamily(heUnitText(r));
+    if (!fk || !famMap.has(fk)) { unmatchedRefresh++; return; }
+    const fm = famMap.get(fk);
+    fm.refreshTotal++;
+    if (isRowRefreshDone(r)) fm.refreshDone++;
+    else fm.refreshUndone++;
+  });
+
+  (trainRows || []).forEach(r => {
+    const fk = classifyUnitFleetFamily(heUnitText(r));
+    if (!fk || !famMap.has(fk)) return;
+    const fm = famMap.get(fk);
+    fm.trainTotal++;
+    if (typeof r?.isDone === 'boolean' ? r.isDone : true) fm.trainDone++;
+  });
+
+  (assessRows || []).forEach(r => {
+    const fk = classifyUnitFleetFamily(heUnitText(r));
+    if (!fk || !famMap.has(fk)) return;
+    const fm = famMap.get(fk);
+    fm.assessTotal++;
+    if (isRowAssessPass(r)) fm.assessPass++;
+  });
+
+  const familyRows = Array.from(famMap.values())
+    .filter(f => f.unitCount > 0 || f.refreshTotal > 0 || f.trainTotal > 0 || f.assessTotal > 0)
+    .map(f => {
+      const topMfgs = Array.from(f.manufacturers.entries())
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'))
+        .slice(0, 3)
+        .map(([m, c]) => `${m} (${c})`);
+      return {
+        key: f.key,
+        label: f.label,
+        isOps: f.isOps,
+        order: f.order,
+        unitCount: f.unitCount,
+        topMfgText: topMfgs.join(', ') || '—',
+        refreshTotal: f.refreshTotal,
+        refreshDone: f.refreshDone,
+        refreshUndone: f.refreshUndone,
+        refreshPct: f.refreshTotal > 0 ? (f.refreshDone / f.refreshTotal) * 100 : 0,
+        trainTotal: f.trainTotal,
+        trainDone: f.trainDone,
+        assessTotal: f.assessTotal,
+        assessPass: f.assessPass,
+        ratioDonePerUnit: f.unitCount > 0 && f.isOps ? (f.refreshDone / f.unitCount) : null,
+        ratioTotalPerUnit: f.unitCount > 0 && f.isOps ? (f.refreshTotal / f.unitCount) : null
+      };
+    })
+    .sort((a, b) => (a.isOps === b.isOps ? (b.unitCount - a.unitCount || b.refreshTotal - a.refreshTotal || a.order - b.order) : (a.isOps ? -1 : 1)));
+
+  const opsFamilies = familyRows.filter(f => f.isOps);
+  const opsRefreshTotal = opsFamilies.reduce((s, f) => s + f.refreshTotal, 0);
+  const opsRefreshDone = opsFamilies.reduce((s, f) => s + f.refreshDone, 0);
+  const opsRefreshUndone = opsFamilies.reduce((s, f) => s + f.refreshUndone, 0);
+  const opsTrainTotal = familyRows.reduce((s, f) => s + f.trainTotal, 0);
+  const opsAssessTotal = familyRows.reduce((s, f) => s + f.assessTotal, 0);
+  const opsAssessPass = familyRows.reduce((s, f) => s + f.assessPass, 0);
+
+  const categoryCounts = Array.from(catMap.entries())
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+  const manufacturerCounts = Array.from(mfgMap.entries())
+    .filter(([label]) => label !== '-')
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'id'));
+
+  return {
+    hasData: units.length > 0,
+    totalUnits: units.length,
+    opsUnitTotal,
+    auxUnitTotal,
+    categoryCount: categoryCounts.length,
+    manufacturerCount: manufacturerCounts.length,
+    opsRefreshTotal,
+    opsRefreshDone,
+    opsRefreshUndone,
+    opsRefreshPct: opsRefreshTotal > 0 ? (opsRefreshDone / opsRefreshTotal) * 100 : 0,
+    opsTrainTotal,
+    opsAssessTotal,
+    opsAssessPass,
+    overallRatioDone: opsUnitTotal > 0 ? (opsRefreshDone / opsUnitTotal) : null,
+    unmatchedRefresh,
+    topCategory: categoryCounts[0] || null,
+    topManufacturer: manufacturerCounts[0] || null,
+    units,
+    familyRows,
+    opsFamilies,
+    categoryCounts,
+    manufacturerCounts
+  };
+}
+
+function svgUnitListComboBars(combo, opts) {
+  const o = opts || {};
+  const list = (combo && combo.opsFamilies ? combo.opsFamilies : []).filter(f => f.unitCount > 0 || f.refreshTotal > 0);
+  if (!list.length) {
+    return '<p class="py-8 text-center text-xs text-[#6B7280]">Data unit_List belum termuat atau belum ada armada HE tercatat.</p>';
+  }
+  const maxVal = Math.max(...list.map(f => Math.max(f.unitCount, f.refreshTotal)), 1);
+  const rowH = o.rowH || 38, padTop = o.padTop != null ? o.padTop : 10, padBot = o.padBot != null ? o.padBot : 10, labelW = o.labelW || 178, valW = o.valW || 156, W = o.width || 720;
+  const barH = rowH <= 32 ? 9.5 : 11;
+  const barGap = rowH <= 32 ? 3 : 3;
+  const barTopOff = (rowH - (barH * 2 + barGap)) / 2;
+  const barBotOff = barTopOff + barH + barGap;
+  const barMaxW = W - labelW - valW - 14;
+  const H = padTop + list.length * rowH + padBot;
+  const fontFam = 'IBM Plex Sans, system-ui, sans-serif';
+  const gid = 'ulCmb' + Math.abs(String(o.idPrefix || 'op').split('').reduce((a, ch) => ((a << 5) - a + ch.charCodeAt(0)) | 0, 0));
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Perbandingan Unit Fisik vs Operator Refresh" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="${gid}U" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#D6A43C"/><stop offset="100%" stop-color="#B8862D"/></linearGradient>
+      <linearGradient id="${gid}D" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#22A06B"/><stop offset="100%" stop-color="#15803D"/></linearGradient>
+      <linearGradient id="${gid}P" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#E5A5A5"/><stop offset="100%" stop-color="#C83232"/></linearGradient>
+    </defs>`;
+
+  [0.25, 0.5, 0.75, 1].forEach(frac => {
+    const gx = (labelW + barMaxW * frac).toFixed(1);
+    svg += `<line x1="${gx}" x2="${gx}" y1="${padTop - 2}" y2="${H - padBot}" stroke="#ECE8E0" stroke-width="1"/>`;
+  });
+
+  list.forEach((f, i) => {
+    const y = padTop + i * rowH;
+    const unitW = f.unitCount > 0 ? Math.max(3, (f.unitCount / maxVal) * barMaxW) : 0;
+    const opTotW = f.refreshTotal > 0 ? (f.refreshTotal / maxVal) * barMaxW : 0;
+    const doneW = f.refreshDone > 0 ? Math.max(3, (f.refreshDone / Math.max(f.refreshTotal, 1)) * opTotW) : 0;
+    const undW = f.refreshUndone > 0 ? Math.max(3, opTotW - doneW) : 0;
+    const ratio = f.ratioDonePerUnit;
+    const ratioTxt = ratio != null ? `${ratio.toFixed(1)}× op/unit` : '—';
+    const ratioClr = ratio == null ? '#6B7280' : ratio >= 2 ? '#15803D' : ratio >= 1 ? '#B8862D' : '#C83232';
+    const shortLbl = f.label.length > 26 ? f.label.slice(0, 25) + '…' : f.label;
+    const tip = `${f.label}: ${f.unitCount} unit fisik (${f.topMfgText}) · Operator Refresh: ${f.refreshDone} Done, ${f.refreshUndone} Undone (Total ${f.refreshTotal}, ${f.refreshPct.toFixed(1)}%) · Training HE: ${f.trainTotal} · KIMPER Pass: ${f.assessPass}/${f.assessTotal} · Rasio Op Done/Unit: ${ratioTxt}`;
+
+    svg += `<g><title>${escHtml(tip)}</title>`;
+    svg += `<text x="${labelW - 10}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="11.5" font-weight="600" fill="#1F2937">${escHtml(shortLbl)}</text>`;
+    // Track + Bar atas: Unit Fisik (unit_List)
+    svg += `<rect x="${labelW}" y="${(y + barTopOff).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="${barH}" rx="2.5" fill="#F1EFEA"/>`;
+    if (unitW > 0) {
+      svg += `<rect x="${labelW}" y="${(y + barTopOff).toFixed(1)}" width="${unitW.toFixed(1)}" height="${barH}" rx="2.5" fill="url(#${gid}U)"/>`;
+    }
+    // Track + Bar bawah: Operator Refresh (Done + Undone)
+    svg += `<rect x="${labelW}" y="${(y + barBotOff).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="${barH}" rx="2.5" fill="#F1EFEA"/>`;
+    if (doneW > 0) {
+      svg += `<rect x="${labelW}" y="${(y + barBotOff).toFixed(1)}" width="${doneW.toFixed(1)}" height="${barH}" rx="2.5" fill="url(#${gid}D)"/>`;
+    }
+    if (undW > 0) {
+      svg += `<rect x="${(labelW + doneW).toFixed(1)}" y="${(y + barBotOff).toFixed(1)}" width="${undW.toFixed(1)}" height="${barH}" rx="2" fill="url(#${gid}P)"/>`;
+    }
+    // Label nilai sisi kanan (2 baris ringkas)
+    svg += `<text x="${W - 4}" y="${(y + barTopOff + barH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#2B190B">${f.unitCount.toLocaleString('id-ID')} unit · <tspan fill="#15803D">${f.refreshDone.toLocaleString('id-ID')}</tspan>/<tspan fill="#4B5563">${f.refreshTotal.toLocaleString('id-ID')} op</tspan></text>`;
+    svg += `<text x="${W - 4}" y="${(y + barBotOff + barH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="10" font-weight="700" fill="${ratioClr}">${escHtml(ratioTxt)}</text>`;
+    svg += '</g>';
+  });
+  svg += '</svg>';
+  return svg;
+}
+
+function svgUnitListMfgBars(items, totalUnits, opts) {
+  const o = opts || {};
+  const list = (items || []).slice(0, o.limit || 10);
+  if (!list.length) {
+    return '<p class="py-8 text-center text-xs text-[#6B7280]">Belum ada data manufaktur dari sheet unit_List.</p>';
+  }
+  const maxVal = Math.max(...list.map(x => x.count), 1);
+  const rowH = o.rowH || 26, padTop = o.padTop != null ? o.padTop : 6, padBot = o.padBot != null ? o.padBot : 6, labelW = o.labelW || 128, valW = o.valW || 86, W = o.width || 440;
+  const mfgBarH = Math.min(14, Math.max(10, rowH - 10));
+  const mfgBarOff = (rowH - mfgBarH) / 2;
+  const barMaxW = W - labelW - valW - 12;
+  const H = padTop + list.length * rowH + padBot;
+  const fontFam = 'IBM Plex Sans, system-ui, sans-serif';
+  const gid = 'ulMfg' + Math.abs(String(o.idPrefix || 'mfg').split('').reduce((a, ch) => ((a << 5) - a + ch.charCodeAt(0)) | 0, 0));
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Top Manufaktur Armada unit_List" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="${gid}B" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#4A2C11"/><stop offset="100%" stop-color="#2B190B"/></linearGradient>
+    </defs>`;
+  list.forEach((it, i) => {
+    const y = padTop + i * rowH;
+    const bw = Math.max(4, (it.count / maxVal) * barMaxW);
+    const pct = totalUnits > 0 ? ((it.count / totalUnits) * 100).toFixed(1) : '0.0';
+    const shortLbl = it.label.length > 17 ? it.label.slice(0, 16) + '…' : it.label;
+    svg += `<g><title>${escHtml(it.label)}: ${it.count.toLocaleString('id-ID')} unit (${pct}%)</title>`;
+    svg += `<text x="${labelW - 8}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="11" font-weight="500" fill="#1F2937">${escHtml(shortLbl)}</text>`;
+    svg += `<rect x="${labelW}" y="${(y + mfgBarOff).toFixed(1)}" width="${barMaxW.toFixed(1)}" height="${mfgBarH}" rx="2.5" fill="#F1EFEA"/>`;
+    svg += `<rect x="${labelW}" y="${(y + mfgBarOff).toFixed(1)}" width="${bw.toFixed(1)}" height="${mfgBarH}" rx="2.5" fill="url(#${gid}B)"/>`;
+    svg += `<text x="${W - 4}" y="${(y + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="10.5" font-weight="600" fill="#1F2937">${it.count.toLocaleString('id-ID')} <tspan font-weight="400" fill="#6B7280">(${pct}%)</tspan></text>`;
+    svg += '</g>';
+  });
+  svg += '</svg>';
+  return svg;
+}
+
+window.UNIT_FLEET_FAMILIES = UNIT_FLEET_FAMILIES;
+window.classifyUnitFleetFamily = classifyUnitFleetFamily;
+window.parseUnitListRows = parseUnitListRows;
+window.buildUnitListCombo = buildUnitListCombo;
+window.svgUnitListComboBars = svgUnitListComboBars;
+window.svgUnitListMfgBars = svgUnitListMfgBars;
+
+let fleetDirAllUnits = [];
+let fleetDirFiltered = [];
+let fleetDirPage = 1;
+const FLEET_DIR_PAGE_SIZE = 20;
+
+function renderFleetDirectoryPage() {
+  const tbody = document.getElementById('op-fleet-dir-tbody');
+  const countEl = document.getElementById('op-fleet-dir-count');
+  const pageInfo = document.getElementById('op-fleet-dir-page-info');
+  const prevBtn = document.getElementById('op-fleet-dir-prev-btn');
+  const nextBtn = document.getElementById('op-fleet-dir-next-btn');
+  if (!tbody) return;
+
+  const total = fleetDirFiltered.length;
+  const totalPages = Math.max(1, Math.ceil(total / FLEET_DIR_PAGE_SIZE));
+  if (fleetDirPage > totalPages) fleetDirPage = totalPages;
+  if (fleetDirPage < 1) fleetDirPage = 1;
+  const start = (fleetDirPage - 1) * FLEET_DIR_PAGE_SIZE;
+  const slice = fleetDirFiltered.slice(start, start + FLEET_DIR_PAGE_SIZE);
+
+  if (countEl) countEl.textContent = `Menampilkan ${total.toLocaleString('id-ID')} dari ${fleetDirAllUnits.length.toLocaleString('id-ID')} unit`;
+  if (pageInfo) pageInfo.textContent = `Halaman ${fleetDirPage} dari ${totalPages}`;
+  if (prevBtn) prevBtn.disabled = fleetDirPage <= 1;
+  if (nextBtn) nextBtn.disabled = fleetDirPage >= totalPages;
+
+  tbody.innerHTML = slice.length
+    ? slice.map(u => `<tr class="hover:bg-surface-container-low/60 transition-colors">
+        <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(u.no)}</td>
+        <td class="py-2 px-3 font-mono font-semibold text-primary">${escHtml(u.hullNo)}</td>
+        <td class="py-2 px-3 font-medium text-on-surface">${escHtml(u.category)}</td>
+        <td class="py-2 px-3 text-on-surface">${escHtml(u.description)}</td>
+        <td class="py-2 px-3 text-on-surface-variant">${escHtml(u.manufacturer)}</td>
+        <td class="py-2 px-3"><span class="inline-flex px-2 py-0.5 rounded text-[11px] font-medium ${u.isOps ? 'bg-secondary-fixed text-on-secondary-fixed' : 'bg-surface-container text-on-surface-variant'}">${escHtml(u.familyLabel)}</span></td>
+      </tr>`).join('')
+    : `<tr><td colspan="6" class="py-6 text-center text-on-surface-variant">${fleetDirAllUnits.length ? 'Tidak ada unit yang cocok dengan filter pencarian.' : 'Data sheet unit_List belum termuat.'}</td></tr>`;
+}
+
+function filterFleetDirectory() {
+  const q = (document.getElementById('op-fleet-search')?.value || '').toLowerCase().trim();
+  const fam = document.getElementById('op-fleet-fam-filter')?.value || 'ALL';
+  const cat = document.getElementById('op-fleet-cat-filter')?.value || 'ALL';
+  const mfg = document.getElementById('op-fleet-mfg-filter')?.value || 'ALL';
+
+  fleetDirFiltered = fleetDirAllUnits.filter(u => {
+    if (fam !== 'ALL' && u.familyLabel !== fam) return false;
+    if (cat !== 'ALL' && u.category !== cat) return false;
+    if (mfg !== 'ALL' && u.manufacturer !== mfg) return false;
+    if (!q) return true;
+    return (u.hullNo + ' ' + u.category + ' ' + u.description + ' ' + u.manufacturer + ' ' + u.familyLabel).toLowerCase().includes(q);
+  });
+  fleetDirPage = 1;
+  renderFleetDirectoryPage();
+}
+window.filterFleetDirectory = filterFleetDirectory;
+window.filterFleetDirectoryDebounced = () => debounceUi('fleetDirSearch', filterFleetDirectory, 140);
+window.changeFleetDirPage = delta => {
+  fleetDirPage += Number(delta || 0);
+  renderFleetDirectoryPage();
+};
+
+function renderHeUnitListDashboard(refreshRows, trainRows, assessRows, filterBadge) {
+  const combo = buildUnitListCombo(window.EXCEL_DATA || {}, refreshRows, trainRows, assessRows);
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+
+  setTxt('op-subtab-count-fleet', combo.totalUnits.toLocaleString('id-ID'));
+
+  // A. Kartu ringkas di Sub-tab 1 (Dashboard Refresh)
+  const refBadge = document.getElementById('op-refresh-unitlist-badge');
+  if (refBadge) {
+    refBadge.textContent = combo.hasData
+      ? `${combo.totalUnits.toLocaleString('id-ID')} Unit Fisik (${combo.opsUnitTotal} HE Ops) • Rasio ${combo.overallRatioDone != null ? combo.overallRatioDone.toFixed(2) + '×' : '—'}`
+      : 'Menunggu data sheet unit_List...';
+  }
+  const refChart = document.getElementById('op-refresh-unitlist-chart');
+  if (refChart) refChart.innerHTML = svgUnitListComboBars(combo, { idPrefix: 'opRef', width: 860, labelW: 196, valW: 162 });
+
+  // B. Sub-tab 4 (Populasi Armada unit_List)
+  setTxt(
+    'op-fleet-source-badge',
+    combo.hasData
+      ? `Sumber: Google Sheets unit_List (${combo.totalUnits.toLocaleString('id-ID')} unit fisik · ${combo.categoryCount} kategori · ${combo.manufacturerCount} manufaktur) × heRecord${filterBadge ? ' (' + filterBadge + ')' : ''}`
+      : 'Sheet unit_List belum termuat. Pastikan tab unit_List tersedia di spreadsheet.'
+  );
+  setTxt('opFleetKpiTotal', combo.totalUnits.toLocaleString('id-ID'));
+  setTxt('opFleetKpiTotalSub', `${combo.opsUnitTotal.toLocaleString('id-ID')} HE Operasional • ${combo.auxUnitTotal.toLocaleString('id-ID')} Pendukung`);
+  setTxt('opFleetKpiCatMfg', `${combo.categoryCount} / ${combo.manufacturerCount}`);
+  setTxt('opFleetKpiCatMfgSub', `${combo.categoryCount} Kategori Unit • ${combo.manufacturerCount} Manufaktur`);
+  setTxt('opFleetKpiRatio', combo.overallRatioDone != null ? `${combo.overallRatioDone.toFixed(2)}×` : '—');
+  setTxt('opFleetKpiRatioSub', `${combo.opsRefreshDone.toLocaleString('id-ID')} Op Done ÷ ${combo.opsUnitTotal.toLocaleString('id-ID')} Unit HE Ops`);
+  setTxt('opFleetKpiTop', combo.topCategory ? `${combo.topCategory.label} (${combo.topCategory.count})` : '—');
+  setTxt('opFleetKpiTopSub', combo.topManufacturer ? `Top Manufaktur: ${combo.topManufacturer.label} (${combo.topManufacturer.count} unit)` : 'Top Manufaktur: —');
+
+  setTxt(
+    'op-fleet-combo-sub',
+    combo.hasData
+      ? `${combo.opsUnitTotal.toLocaleString('id-ID')} unit HE operasional vs ${combo.opsRefreshDone.toLocaleString('id-ID')} operator Done & ${combo.opsRefreshUndone.toLocaleString('id-ID')} Undone (${combo.auxUnitTotal.toLocaleString('id-ID')} unit pendukung seperti Lighting Plant/Welding dipisahkan di tabel bawah).`
+      : 'Menunggu data sheet unit_List.'
+  );
+  const comboEl = document.getElementById('op-fleet-combo-chart');
+  if (comboEl) comboEl.innerHTML = svgUnitListComboBars(combo, { idPrefix: 'opFleet', width: 900, labelW: 200, valW: 165 });
+
+  setTxt('op-fleet-cat-total', `${combo.totalUnits.toLocaleString('id-ID')} Unit`);
+  heRenderHorizontalBars(
+    'op-fleet-cat-chart',
+    combo.categoryCounts.slice(0, 15).map(c => ({ label: c.label, value: c.count })),
+    combo.totalUnits,
+    'bg-primary text-on-primary',
+    (item, tot) => `${tot ? ((item.value / tot) * 100).toFixed(1) : '0.0'}%`
+  );
+
+  setTxt('op-fleet-mfg-total', `${combo.manufacturerCount} Merek`);
+  heRenderHorizontalBars(
+    'op-fleet-mfg-chart',
+    combo.manufacturerCounts.slice(0, 12).map(m => ({ label: m.label, value: m.count })),
+    combo.totalUnits,
+    'bg-secondary text-on-secondary',
+    (item, tot) => `${tot ? ((item.value / tot) * 100).toFixed(1) : '0.0'}%`
+  );
+
+  setTxt('op-fleet-matrix-count', `${combo.familyRows.length} rumpun • ${combo.totalUnits.toLocaleString('id-ID')} unit`);
+  const mBody = document.getElementById('op-fleet-matrix-tbody');
+  const mFoot = document.getElementById('op-fleet-matrix-tfoot');
+  if (mBody) {
+    mBody.innerHTML = combo.familyRows.length
+      ? combo.familyRows.map(f => {
+          const rTxt = f.ratioDonePerUnit != null ? `${f.ratioDonePerUnit.toFixed(2)}×` : (f.isOps ? '—' : 'Non-Op');
+          const rCls = f.ratioDonePerUnit == null ? 'text-on-surface-variant'
+            : f.ratioDonePerUnit >= 2 ? 'text-success font-bold'
+            : f.ratioDonePerUnit >= 1 ? 'text-warning font-bold'
+            : 'text-error font-bold';
+          const pctTxt = f.refreshTotal > 0 ? f.refreshPct.toFixed(1) + '%' : '—';
+          return `<tr class="hover:bg-surface-container-low/60 transition-colors${!f.isOps ? ' bg-surface-container-low/40' : ''}">
+            <td class="py-2 px-3 font-semibold text-on-surface">${escHtml(f.label)}</td>
+            <td class="py-2 px-3 text-right font-mono font-bold text-primary tabular-nums">${f.unitCount.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 text-xs text-on-surface-variant">${escHtml(f.topMfgText)}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${f.refreshTotal.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 text-right font-mono font-semibold text-success tabular-nums">${f.refreshDone.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 text-right font-mono font-semibold text-error tabular-nums">${f.refreshUndone.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${pctTxt}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${f.trainTotal.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${f.assessTotal > 0 ? `${f.assessPass.toLocaleString('id-ID')}/${f.assessTotal.toLocaleString('id-ID')}` : '—'}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums ${rCls}">${rTxt}</td>
+          </tr>`;
+        }).join('')
+      : '<tr><td colspan="10" class="py-6 text-center text-on-surface-variant">Belum ada data armada untuk ditampilkan.</td></tr>';
+  }
+  if (mFoot) {
+    mFoot.innerHTML = combo.familyRows.length ? `<tr>
+      <td class="py-2.5 px-3">Total Keseluruhan (${combo.opsUnitTotal.toLocaleString('id-ID')} HE Ops + ${combo.auxUnitTotal.toLocaleString('id-ID')} Pendukung)</td>
+      <td class="py-2.5 px-3 text-right font-mono tabular-nums">${combo.totalUnits.toLocaleString('id-ID')}</td>
+      <td class="py-2.5 px-3 text-xs">${combo.manufacturerCount} Manufaktur</td>
+      <td class="py-2.5 px-3 text-right font-mono tabular-nums">${combo.opsRefreshTotal.toLocaleString('id-ID')}</td>
+      <td class="py-2.5 px-3 text-right font-mono text-success tabular-nums">${combo.opsRefreshDone.toLocaleString('id-ID')}</td>
+      <td class="py-2.5 px-3 text-right font-mono text-error tabular-nums">${combo.opsRefreshUndone.toLocaleString('id-ID')}</td>
+      <td class="py-2.5 px-3 text-right font-mono tabular-nums">${combo.opsRefreshTotal > 0 ? combo.opsRefreshPct.toFixed(1) + '%' : '—'}</td>
+      <td class="py-2.5 px-3 text-right font-mono tabular-nums">${combo.opsTrainTotal.toLocaleString('id-ID')}</td>
+      <td class="py-2.5 px-3 text-right font-mono tabular-nums">${combo.opsAssessTotal > 0 ? `${combo.opsAssessPass.toLocaleString('id-ID')}/${combo.opsAssessTotal.toLocaleString('id-ID')}` : '—'}</td>
+      <td class="py-2.5 px-3 text-right font-mono tabular-nums">${combo.overallRatioDone != null ? combo.overallRatioDone.toFixed(2) + '×' : '—'}</td>
+    </tr>` : '';
+  }
+
+  // Direktori 336 unit
+  fleetDirAllUnits = combo.units;
+  hePopulateSelect('op-fleet-fam-filter', combo.units.map(u => u.familyLabel), 'Semua Rumpun');
+  hePopulateSelect('op-fleet-cat-filter', combo.units.map(u => u.category), 'Semua Kategori');
+  hePopulateSelect('op-fleet-mfg-filter', combo.units.map(u => u.manufacturer), 'Semua Manufaktur');
+  filterFleetDirectory();
+}
+window.renderHeUnitListDashboard = renderHeUnitListDashboard;
+
+// =========================================================================
+// ENGINE NILAI PRE-TEST & POST-TEST HE (heRecord)
+// Dipakai bersama oleh HE Operation (Peserta/Unit/Dept/Crew/Company/Pelatih),
+// Aktivitas Instruktur HE, dan Laporan Mingguan & Bulanan
+// =========================================================================
+function parseHeTestScore(raw) {
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw >= 0 && raw <= 100 ? raw : null;
+  const s = String(raw).replace(/\u00a0/g, ' ').trim();
+  if (!s || /^(-|—|–|n\/a|na|none|null|tba|tbd|#(n\/a|ref!|value!|div\/0!|name\?|num!|null!|error!))$/i.test(s)) return null;
+  const clean = s.replace('%', '').replace(',', '.').trim();
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) return null;
+  const n = parseFloat(clean);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+}
+
+function heResolvePerson(row) {
+  const r = row || {};
+  let id = heCleanText(r.employeeId != null ? r.employeeId : r.empId);
+  let name = heCleanText(r.employeeName != null ? r.employeeName : r.empName);
+  // Deteksi baris tertukar antara kolom ID & NAME (mis. pada sheet asal Training Record HE)
+  const idLooksLikeName = id && !/\d/.test(id) && /^[A-Za-zÀ-ÿ.'\-\s]{3,}$/.test(id) && /\s/.test(id);
+  const nameLooksLikeId = name && !/\s/.test(name) && /\d/.test(name) && /^[A-Za-z0-9._-]{3,}$/.test(name);
+  if (idLooksLikeName && nameLooksLikeId) {
+    const tmp = id; id = name; name = tmp;
+  }
+  const key = id ? ('id:' + id.toUpperCase()) : (name ? ('nm:' + name.toLowerCase().replace(/\s+/g, ' ')) : '');
+  return { id, name: name || id || '—', key };
+}
+
+function heExtractPrePost(row) {
+  const r = row || {};
+  const pre = parseHeTestScore(
+    r.preTestScore != null ? r.preTestScore
+      : (r['Nilai Pre-Test'] != null ? r['Nilai Pre-Test']
+        : (r.preTest != null ? r.preTest : r.nilaiPreTest))
+  );
+  const post = parseHeTestScore(
+    r.postTestScore != null ? r.postTestScore
+      : (r['Nilai Post-Test'] != null ? r['Nilai Post-Test']
+        : (r.postTest != null ? r.postTest : r.nilaiPostTest))
+  );
+  const delta = (pre != null && post != null) ? (post - pre) : null;
+  return { pre, post, delta, hasAny: pre != null || post != null, hasBoth: pre != null && post != null };
+}
+
+function heScoreToneClass(score) {
+  if (score == null || !Number.isFinite(score)) return 'text-on-surface-variant';
+  if (score >= 80) return 'text-[#15803D] font-semibold';
+  if (score >= 65) return 'text-[#B45309] font-semibold';
+  return 'text-[#C83232] font-semibold';
+}
+
+function heFormatScoreVal(score) {
+  if (score == null || !Number.isFinite(score)) return '—';
+  return Number.isInteger(score) ? String(score) : Number(score).toFixed(1);
+}
+
+function heDeltaBadgeHtml(delta) {
+  if (delta == null || !Number.isFinite(delta)) return '<span class="text-on-surface-variant">—</span>';
+  const sign = delta > 0 ? '+' : '';
+  const txt = sign + (Number.isInteger(delta) ? String(delta) : delta.toFixed(1));
+  if (delta > 0) return `<span class="inline-block px-1.5 py-0.5 rounded bg-[#EBF7EE] text-[#15803D] font-mono text-[11px] font-semibold">${escHtml(txt)}</span>`;
+  if (delta < 0) return `<span class="inline-block px-1.5 py-0.5 rounded bg-[#FCEAEA] text-[#C83232] font-mono text-[11px] font-semibold">${escHtml(txt)}</span>`;
+  return `<span class="inline-block px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-mono text-[11px]">0</span>`;
+}
+
+function buildHePrePostAnalytics(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  let preSum = 0, preCnt = 0, postSum = 0, postCnt = 0, deltaSum = 0, deltaCnt = 0;
+  let minPre = null, maxPre = null, minPost = null, maxPost = null;
+  let scoredRows = 0, pass80Count = 0;
+  let hasCrewCol = false;
+  const uniquePeople = new Set();
+
+  list.forEach(r => {
+    if (r && (crewLetter(r.crew) || heCleanText(r.crew))) hasCrewCol = true;
+  });
+
+  const makeAcc = (key, label, subLabel) => ({
+    key,
+    label,
+    subLabel: subLabel || '',
+    empId: '',
+    position: '',
+    department: '',
+    company: '',
+    unitsSet: new Set(),
+    trainersSet: new Set(),
+    totalRows: 0,
+    scoredRows: 0,
+    preSum: 0,
+    preCount: 0,
+    postSum: 0,
+    postCount: 0,
+    deltaSum: 0,
+    deltaCount: 0,
+    minPost: null,
+    maxPost: null,
+    pass80Count: 0
+  });
+
+  const unitMap = new Map();
+  const deptMap = new Map();
+  const crewMap = new Map();
+  const companyMap = new Map();
+  const trainerMap = new Map();
+  const operatorMap = new Map();
+
+  const pushBucket = (map, key, label, subLabel, sc, extra) => {
+    let b = map.get(key);
+    if (!b) {
+      b = makeAcc(key, label, subLabel);
+      map.set(key, b);
+    }
+    b.totalRows++;
+    if (extra) {
+      if (extra.empId && !b.empId) b.empId = extra.empId;
+      if (extra.position && !b.position) b.position = extra.position;
+      if (extra.department && !b.department) b.department = extra.department;
+      if (extra.company && !b.company) b.company = extra.company;
+      if (extra.unit) b.unitsSet.add(extra.unit);
+      if (extra.trainer) b.trainersSet.add(extra.trainer);
+    }
+    if (!sc.hasAny) return;
+    b.scoredRows++;
+    if (sc.pre != null) { b.preSum += sc.pre; b.preCount++; }
+    if (sc.post != null) {
+      b.postSum += sc.post; b.postCount++;
+      if (b.minPost == null || sc.post < b.minPost) b.minPost = sc.post;
+      if (b.maxPost == null || sc.post > b.maxPost) b.maxPost = sc.post;
+      if (sc.post >= 80) b.pass80Count++;
+    }
+    if (sc.delta != null) { b.deltaSum += sc.delta; b.deltaCount++; }
+  };
+
+  list.forEach(r => {
+    if (!r || typeof r !== 'object') return;
+    const sc = heExtractPrePost(r);
+    const person = heResolvePerson(r);
+    const unit = heCleanText(r.unitName || r.unit || r.unitModel) || 'Unit Lainnya';
+    const dept = heCleanText(r.departmentGroup || r.areaLabel || r.department || r.section) || 'Departemen Lainnya';
+    const cl = crewLetter(r.crew);
+    const crewRaw = cl ? ('Crew ' + cl) : heCleanText(r.crew);
+    const pos = heCleanText(r.position);
+    const crewLabel = hasCrewCol
+      ? (crewRaw || pos || 'Tanpa Crew')
+      : (pos || 'Posisi Lainnya');
+    const company = heCleanText(r.company) || 'Tanpa Company';
+    const trainer = heCleanText(r.trainerName || r.trainer || r.instructorName) || 'Belum ada nama pelatih';
+
+    if (sc.hasAny) {
+      scoredRows++;
+      if (person.key) uniquePeople.add(person.key);
+      if (sc.pre != null) {
+        preSum += sc.pre; preCnt++;
+        if (minPre == null || sc.pre < minPre) minPre = sc.pre;
+        if (maxPre == null || sc.pre > maxPre) maxPre = sc.pre;
+      }
+      if (sc.post != null) {
+        postSum += sc.post; postCnt++;
+        if (minPost == null || sc.post < minPost) minPost = sc.post;
+        if (maxPost == null || sc.post > maxPost) maxPost = sc.post;
+        if (sc.post >= 80) pass80Count++;
+      }
+      if (sc.delta != null) { deltaSum += sc.delta; deltaCnt++; }
+    }
+
+    const extra = {
+      empId: person.id,
+      position: pos,
+      department: dept !== 'Departemen Lainnya' ? dept : '',
+      company: company !== 'Tanpa Company' ? company : '',
+      unit: unit !== 'Unit Lainnya' ? unit : '',
+      trainer: trainer !== 'Belum ada nama pelatih' ? trainer : ''
+    };
+    pushBucket(unitMap, unit.toLowerCase(), unit, '', sc, extra);
+    pushBucket(deptMap, dept.toLowerCase(), dept, '', sc, extra);
+    pushBucket(crewMap, crewLabel.toLowerCase(), crewLabel, '', sc, extra);
+    pushBucket(companyMap, company.toLowerCase(), company, '', sc, extra);
+    pushBucket(trainerMap, trainer.toLowerCase(), trainer, '', sc, extra);
+    if (person.key) {
+      pushBucket(operatorMap, person.key, person.name, person.id, sc, extra);
+    }
+  });
+
+  const finalize = map => Array.from(map.values())
+    .filter(b => b.scoredRows > 0)
+    .map(b => {
+      const avgPre = b.preCount > 0 ? b.preSum / b.preCount : null;
+      const avgPost = b.postCount > 0 ? b.postSum / b.postCount : null;
+      const avgDelta = b.deltaCount > 0 ? b.deltaSum / b.deltaCount : (avgPre != null && avgPost != null ? avgPost - avgPre : null);
+      const unitsArr = Array.from(b.unitsSet);
+      const trainersArr = Array.from(b.trainersSet);
+      return {
+        key: b.key,
+        label: b.label,
+        subLabel: b.subLabel,
+        empId: b.empId,
+        position: b.position,
+        department: b.department,
+        company: b.company,
+        unitsText: unitsArr.slice(0, 3).join(', ') + (unitsArr.length > 3 ? ` (+${unitsArr.length - 3})` : ''),
+        trainersText: trainersArr.slice(0, 2).join(', ') + (trainersArr.length > 2 ? ` (+${trainersArr.length - 2})` : ''),
+        totalRows: b.totalRows,
+        scoredRows: b.scoredRows,
+        preCount: b.preCount,
+        postCount: b.postCount,
+        pairedCount: b.deltaCount,
+        avgPre,
+        avgPost,
+        avgDelta,
+        minPost: b.minPost,
+        maxPost: b.maxPost,
+        pass80Count: b.pass80Count,
+        pass80Pct: b.postCount > 0 ? (b.pass80Count / b.postCount) * 100 : null
+      };
+    })
+    .sort((a, b) => (b.avgPost ?? -1) - (a.avgPost ?? -1) || b.scoredRows - a.scoredRows || a.label.localeCompare(b.label, 'id'));
+
+  const avgPre = preCnt > 0 ? preSum / preCnt : null;
+  const avgPost = postCnt > 0 ? postSum / postCnt : null;
+  const avgDelta = deltaCnt > 0 ? deltaSum / deltaCnt : (avgPre != null && avgPost != null ? avgPost - avgPre : null);
+
+  return {
+    hasData: scoredRows > 0,
+    totalRows: list.length,
+    scoredRows,
+    preCount: preCnt,
+    postCount: postCnt,
+    pairedCount: deltaCnt,
+    avgPre,
+    avgPost,
+    avgDelta,
+    minPre,
+    maxPre,
+    minPost,
+    maxPost,
+    pass80Count,
+    pass80Pct: postCnt > 0 ? (pass80Count / postCnt) * 100 : null,
+    uniqueScoredPeople: uniquePeople.size,
+    hasCrewCol,
+    crewDimLabel: hasCrewCol ? 'Shift Crew' : 'Crew / Posisi',
+    byUnit: finalize(unitMap),
+    byDepartment: finalize(deptMap),
+    byCrew: finalize(crewMap),
+    byCompany: finalize(companyMap),
+    byTrainer: finalize(trainerMap),
+    byOperator: finalize(operatorMap)
+  };
+}
+
+function svgHePrePostBars(items, opts) {
+  const list = Array.isArray(items) ? items.slice(0, (opts && opts.maxRows) || 12) : [];
+  if (!list.length) {
+    return '<div class="py-7 text-center text-xs text-on-surface-variant">Belum ada data nilai Pre-Test / Post-Test pada cakupan ini.</div>';
+  }
+  const W = (opts && opts.width) || 760;
+  const labelW = (opts && opts.labelW) || 190;
+  const valW = (opts && opts.valW) || 170;
+  const barW = Math.max(120, W - labelW - valW - 14);
+  const rowH = (opts && opts.rowH) || 34;
+  const padT = (opts && opts.padT != null) ? opts.padT : 16;
+  const padB = (opts && opts.padB != null) ? opts.padB : 22;
+  const preH = rowH <= 28 ? 7 : 8;
+  const postH = rowH <= 28 ? 9.5 : 11;
+  const preOff = Math.max(2.5, (rowH - preH - postH - 3) / 2);
+  const postOff = preOff + preH + 3;
+  const H = padT + list.length * rowH + padB;
+  const fontFam = 'IBM Plex Sans, system-ui, sans-serif';
+  const xAt = v => labelW + (Math.max(0, Math.min(100, Number(v || 0))) / 100) * barW;
+
+  const grid = [0, 25, 50, 75, 80, 100].map(v => {
+    const x = xAt(v).toFixed(1);
+    const isPassLine = v === 80;
+    return `<line x1="${x}" y1="${padT - 4}" x2="${x}" y2="${H - padB}" stroke="${isPassLine ? '#15803D' : '#E6E2DA'}" stroke-width="${isPassLine ? 1.1 : 1}" ${isPassLine ? 'stroke-dasharray="3,2"' : ''}/>`
+      + (v !== 75 ? `<text x="${x}" y="${H - 6}" text-anchor="middle" font-family="${fontFam}" font-size="9.5" fill="${isPassLine ? '#15803D' : '#6B7280'}" font-weight="${isPassLine ? '600' : '400'}">${v}</text>` : '');
+  }).join('');
+
+  const rowsSvg = list.map((item, idx) => {
+    const y0 = padT + idx * rowH;
+    const preY = y0 + preOff;
+    const postY = y0 + postOff;
+    const shortLbl = item.label.length > 26 ? item.label.slice(0, 24).trimEnd() + '…' : item.label;
+    const preW = item.avgPre != null ? Math.max(2, (item.avgPre / 100) * barW) : 0;
+    const postW = item.avgPost != null ? Math.max(2, (item.avgPost / 100) * barW) : 0;
+    const postClr = item.avgPost == null ? '#CBD5E1' : (item.avgPost >= 80 ? '#15803D' : (item.avgPost >= 65 ? '#B8862D' : '#C83232'));
+    const preTxt = item.avgPre != null ? item.avgPre.toFixed(1) : '—';
+    const postTxt = item.avgPost != null ? item.avgPost.toFixed(1) : '—';
+    const tip = `${item.label} • Pre-Test: ${preTxt} • Post-Test: ${postTxt} (${item.scoredRows} data nilai)`;
+
+    return `<g>
+      <title>${escHtml(tip)}</title>
+      <text x="${labelW - 8}" y="${(y0 + rowH / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${fontFam}" font-size="11" font-weight="500" fill="#2B190B">${escHtml(shortLbl)}</text>
+      <rect x="${labelW}" y="${preY.toFixed(1)}" width="${barW}" height="${preH}" rx="2" fill="#F3EFE8"/>
+      ${preW > 0 ? `<rect x="${labelW}" y="${preY.toFixed(1)}" width="${preW.toFixed(1)}" height="${preH}" rx="2" fill="#B8862D" opacity="0.72"/>` : ''}
+      <rect x="${labelW}" y="${postY.toFixed(1)}" width="${barW}" height="${postH}" rx="2.5" fill="#F3EFE8"/>
+      ${postW > 0 ? `<rect x="${labelW}" y="${postY.toFixed(1)}" width="${postW.toFixed(1)}" height="${postH}" rx="2.5" fill="${postClr}"/>` : ''}
+      <text x="${(labelW + barW + 8).toFixed(1)}" y="${(preY + preH / 2 + 1).toFixed(1)}" dominant-baseline="central" font-family="${fontFam}" font-size="10" fill="#6B7280">Pre <tspan font-weight="600" fill="#8A6421">${escHtml(preTxt)}</tspan></text>
+      <text x="${(labelW + barW + 8).toFixed(1)}" y="${(postY + postH / 2 + 1).toFixed(1)}" dominant-baseline="central" font-family="${fontFam}" font-size="10.5" fill="#2B190B">Post <tspan font-weight="700" fill="${postClr}">${escHtml(postTxt)}</tspan></text>
+    </g>`;
+  }).join('');
+
+  return `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Grafik Perbandingan Nilai Pre-Test dan Post-Test HE" xmlns="http://www.w3.org/2000/svg">${grid}${rowsSvg}</svg>`;
+}
+
+window.parseHeTestScore = parseHeTestScore;
+window.heResolvePerson = heResolvePerson;
+window.heExtractPrePost = heExtractPrePost;
+window.heScoreToneClass = heScoreToneClass;
+window.heFormatScoreVal = heFormatScoreVal;
+window.heDeltaBadgeHtml = heDeltaBadgeHtml;
+window.buildHePrePostAnalytics = buildHePrePostAnalytics;
+window.svgHePrePostBars = svgHePrePostBars;
+
+// State & Renderer untuk Kartu Analisis Nilai Pre-Test & Post-Test di Halaman HE Operation
+const heScoreUiState = { scope: 'auto', dim: 'unit', search: '' };
+
+function heGetScoreScopeRows(scope) {
+  const assessHas = (heAssessAllData || []).some(r => heExtractPrePost(r).hasAny);
+  if (scope === 'assessment') return { rows: heAssessAllData || [], resolvedScope: 'assessment', label: 'Khusus Assessment HE' };
+  if (scope === 'training') return { rows: heTrainAllData || [], resolvedScope: 'training', label: 'Khusus Training HE' };
+  if (scope === 'refresh') return { rows: operatorTableData || [], resolvedScope: 'refresh', label: 'Khusus Refresh Operator' };
+  if (scope === 'all') return { rows: heRecordFilteredRows || [], resolvedScope: 'all', label: 'Semua Rekaman HE (heRecord)' };
+  // Mode auto: prioritaskan Assessment HE jika sudah ada nilai; jika belum, tampilkan semua heRecord bernilai agar langsung informatif
+  if (assessHas) return { rows: heAssessAllData || [], resolvedScope: 'assessment', label: 'Assessment HE (Auto)' };
+  return { rows: heRecordFilteredRows || [], resolvedScope: 'all', label: 'Semua heRecord Bernilai (Auto)' };
+}
+
+function renderHeScoreAnalyticsCard() {
+  const card = document.getElementById('he-assess-score-card');
+  if (!card) return;
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+
+  const scopeSel = document.getElementById('he-assess-score-scope');
+  if (scopeSel && scopeSel.value !== heScoreUiState.scope) scopeSel.value = heScoreUiState.scope;
+
+  const assessCnt = (heAssessAllData || []).filter(r => heExtractPrePost(r).hasAny).length;
+  const trainCnt = (heTrainAllData || []).filter(r => heExtractPrePost(r).hasAny).length;
+  const refreshCnt = (operatorTableData || []).filter(r => heExtractPrePost(r).hasAny).length;
+  const scoped = heGetScoreScopeRows(heScoreUiState.scope);
+  const analytics = buildHePrePostAnalytics(scoped.rows);
+
+  const scopeNote = heScoreUiState.scope === 'auto' && assessCnt === 0 && (trainCnt + refreshCnt) > 0
+    ? `Assessment HE belum memiliki nilai (${assessCnt} data); otomatis menampilkan seluruh baris bernilai di heRecord (Training HE: ${trainCnt.toLocaleString('id-ID')}${refreshCnt ? ', Refresh: ' + refreshCnt.toLocaleString('id-ID') : ''}).`
+    : `Cakupan aktif: ${scoped.label} • Assessment: ${assessCnt.toLocaleString('id-ID')} • Training HE: ${trainCnt.toLocaleString('id-ID')} • Refresh: ${refreshCnt.toLocaleString('id-ID')} rekaman bernilai.`;
+  setTxt('he-assess-score-scope-note', scopeNote);
+
+  setTxt('heScoreKpiPre', analytics.avgPre != null ? analytics.avgPre.toFixed(1) : '—');
+  setTxt('heScoreKpiPreSub', analytics.preCount ? `${analytics.preCount.toLocaleString('id-ID')} nilai • Min ${heFormatScoreVal(analytics.minPre)} / Max ${heFormatScoreVal(analytics.maxPre)}` : 'Belum ada data Nilai Pre-Test');
+  setTxt('heScoreKpiPost', analytics.avgPost != null ? analytics.avgPost.toFixed(1) : '—');
+  setTxt('heScoreKpiPostSub', analytics.postCount ? `${analytics.postCount.toLocaleString('id-ID')} nilai • ${analytics.pass80Count.toLocaleString('id-ID')} (≥80)` : 'Belum ada data Nilai Post-Test');
+  setTxt('heScoreKpiCoverage', analytics.scoredRows.toLocaleString('id-ID'));
+  setTxt('heScoreKpiCoverageSub', `${analytics.uniqueScoredPeople.toLocaleString('id-ID')} peserta unik dari ${analytics.totalRows.toLocaleString('id-ID')} baris`);
+
+  // Update label tab Crew dinamis (Shift Crew vs Crew / Posisi) & highlight tab aktif
+  const crewBtn = document.querySelector('[data-he-score-dim="crew"]');
+  if (crewBtn) crewBtn.textContent = analytics.hasCrewCol ? 'Per Crew' : 'Per Crew / Posisi';
+
+  document.querySelectorAll('[data-he-score-dim]').forEach(btn => {
+    const active = btn.getAttribute('data-he-score-dim') === heScoreUiState.dim;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.className = 'px-2.5 py-1.5 rounded-md font-label-sm text-label-sm cursor-pointer transition-colors ' + (active
+      ? 'font-semibold bg-primary text-on-primary shadow-xs'
+      : 'font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container');
+  });
+
+  const dimMeta = {
+    unit:       { title: 'Unit Alat Berat', list: analytics.byUnit },
+    department: { title: 'Departemen', list: analytics.byDepartment },
+    crew:       { title: analytics.crewDimLabel, list: analytics.byCrew },
+    company:    { title: 'Company / Mitra', list: analytics.byCompany },
+    trainer:    { title: 'Pelatih / Instruktur / Assessor', list: analytics.byTrainer },
+    operator:   { title: 'Operator / Peserta', list: analytics.byOperator }
+  }[heScoreUiState.dim] || { title: 'Unit Alat Berat', list: analytics.byUnit };
+
+  const q = (heScoreUiState.search || '').toLowerCase().trim();
+  const rows = q
+    ? dimMeta.list.filter(item => `${item.label} ${item.empId || ''} ${item.position || ''} ${item.department || ''} ${item.company || ''} ${item.unitsText || ''} ${item.trainersText || ''}`.toLowerCase().includes(q))
+    : dimMeta.list;
+
+  setTxt('he-assess-score-chart-sub', `Rata-rata Nilai Pre-Test vs Post-Test berdasarkan ${dimMeta.title} (${rows.length.toLocaleString('id-ID')} grup bernilai)`);
+  const chartEl = document.getElementById('he-assess-score-chart');
+  if (chartEl) {
+    chartEl.innerHTML = svgHePrePostBars(rows, { width: 820, labelW: 196, valW: 130, maxRows: 14 });
+  }
+
+  setTxt('he-assess-score-table-count', `${rows.length.toLocaleString('id-ID')} ${dimMeta.title}`);
+  const theadEl = document.getElementById('he-assess-score-thead');
+  const tbodyEl = document.getElementById('he-assess-score-tbody');
+  const tfootEl = document.getElementById('he-assess-score-tfoot');
+  const isOp = heScoreUiState.dim === 'operator';
+  if (theadEl) {
+    theadEl.innerHTML = isOp
+      ? `<tr>
+          <th class="py-2 px-3">No</th>
+          <th class="py-2 px-3">Nama Operator / Peserta</th>
+          <th class="py-2 px-3">ID</th>
+          <th class="py-2 px-3">Crew / Posisi</th>
+          <th class="py-2 px-3">Departemen</th>
+          <th class="py-2 px-3">Unit</th>
+          <th class="py-2 px-3">Pelatih</th>
+          <th class="py-2 px-3 text-right">Uji</th>
+          <th class="py-2 px-3 text-right">Avg Pre</th>
+          <th class="py-2 px-3 text-right">Avg Post</th>
+        </tr>`
+      : `<tr>
+          <th class="py-2 px-3">No</th>
+          <th class="py-2 px-3">${escHtml(dimMeta.title)}</th>
+          <th class="py-2 px-3 text-right">Data Nilai</th>
+          <th class="py-2 px-3 text-right">Total Baris</th>
+          <th class="py-2 px-3 text-right">Avg Pre-Test</th>
+          <th class="py-2 px-3 text-right">Avg Post-Test</th>
+          <th class="py-2 px-3 text-right">Min–Max Post</th>
+          <th class="py-2 px-3 text-right">≥ 80</th>
+        </tr>`;
+  }
+  if (tbodyEl) {
+    if (!rows.length) {
+      tbodyEl.innerHTML = `<tr><td colspan="${isOp ? 10 : 8}" class="py-6 text-center text-on-surface-variant">Belum ada data Nilai Pre-Test / Post-Test untuk ${escHtml(dimMeta.title)}${q ? ' yang cocok dengan pencarian' : ''}.</td></tr>`;
+    } else if (isOp) {
+      tbodyEl.innerHTML = rows.map((r, i) => `<tr class="hover:bg-surface-container-low transition-colors">
+        <td class="py-2 px-3 font-mono text-on-surface-variant">${i + 1}</td>
+        <td class="py-2 px-3 font-medium text-on-surface">${escHtml(r.label)}</td>
+        <td class="py-2 px-3 font-mono text-on-surface-variant">${escHtml(r.empId || '—')}</td>
+        <td class="py-2 px-3 text-on-surface-variant">${escHtml(r.position || '—')}</td>
+        <td class="py-2 px-3 text-on-surface-variant">${escHtml(r.department || '—')}</td>
+        <td class="py-2 px-3 font-semibold text-secondary">${escHtml(r.unitsText || '—')}</td>
+        <td class="py-2 px-3 text-on-surface-variant">${escHtml(r.trainersText || '—')}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums">${r.scoredRows.toLocaleString('id-ID')}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(r.avgPre)}">${r.avgPre != null ? r.avgPre.toFixed(1) : '—'}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(r.avgPost)}">${r.avgPost != null ? r.avgPost.toFixed(1) : '—'}</td>
+      </tr>`).join('');
+    } else {
+      tbodyEl.innerHTML = rows.map((r, i) => `<tr class="hover:bg-surface-container-low transition-colors">
+        <td class="py-2 px-3 font-mono text-on-surface-variant">${i + 1}</td>
+        <td class="py-2 px-3 font-medium text-on-surface">${escHtml(r.label)}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums font-semibold text-on-surface">${r.scoredRows.toLocaleString('id-ID')}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums text-on-surface-variant">${r.totalRows.toLocaleString('id-ID')}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(r.avgPre)}">${r.avgPre != null ? r.avgPre.toFixed(1) : '—'}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(r.avgPost)}">${r.avgPost != null ? r.avgPost.toFixed(1) : '—'}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums text-on-surface-variant">${r.minPost != null && r.maxPost != null ? `${heFormatScoreVal(r.minPost)}–${heFormatScoreVal(r.maxPost)}` : '—'}</td>
+        <td class="py-2 px-3 font-mono text-right tabular-nums text-on-surface">${r.postCount > 0 ? `${r.pass80Count}/${r.postCount}` : '—'}</td>
+      </tr>`).join('');
+    }
+  }
+  if (tfootEl) {
+    if (!rows.length) {
+      tfootEl.innerHTML = '';
+    } else {
+      let fPreS = 0, fPreC = 0, fPostS = 0, fPostC = 0, fSc = 0, fTot = 0, fPass = 0;
+      rows.forEach(r => {
+        fSc += r.scoredRows; fTot += r.totalRows; fPass += r.pass80Count;
+        if (r.avgPre != null && r.preCount) { fPreS += r.avgPre * r.preCount; fPreC += r.preCount; }
+        if (r.avgPost != null && r.postCount) { fPostS += r.avgPost * r.postCount; fPostC += r.postCount; }
+      });
+      const totPre = fPreC ? fPreS / fPreC : null;
+      const totPost = fPostC ? fPostS / fPostC : null;
+      tfootEl.innerHTML = isOp
+        ? `<tr class="bg-surface-container-high font-semibold text-on-surface">
+            <td class="py-2 px-3" colspan="7">Total / Rata-rata Tertimbang (${rows.length.toLocaleString('id-ID')} Peserta)</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums">${fSc.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(totPre)}">${totPre != null ? totPre.toFixed(1) : '—'}</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(totPost)}">${totPost != null ? totPost.toFixed(1) : '—'}</td>
+          </tr>`
+        : `<tr class="bg-surface-container-high font-semibold text-on-surface">
+            <td class="py-2 px-3" colspan="2">Total / Rata-rata Tertimbang (${rows.length.toLocaleString('id-ID')} ${escHtml(dimMeta.title)})</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums">${fSc.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums">${fTot.toLocaleString('id-ID')}</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(totPre)}">${totPre != null ? totPre.toFixed(1) : '—'}</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums ${heScoreToneClass(totPost)}">${totPost != null ? totPost.toFixed(1) : '—'}</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums text-on-surface-variant">${analytics.minPost != null && analytics.maxPost != null ? `${heFormatScoreVal(analytics.minPost)}–${heFormatScoreVal(analytics.maxPost)}` : '—'}</td>
+            <td class="py-2 px-3 font-mono text-right tabular-nums">${fPostC > 0 ? `${fPass}/${fPostC}` : '—'}</td>
+          </tr>`;
+    }
+  }
+}
+
+window.setHeScoreScope = scope => {
+  if (!['auto', 'assessment', 'training', 'refresh', 'all'].includes(scope)) return;
+  heScoreUiState.scope = scope;
+  renderHeScoreAnalyticsCard();
+};
+window.setHeScoreDim = dim => {
+  if (!['unit', 'department', 'crew', 'company', 'trainer', 'operator'].includes(dim)) return;
+  heScoreUiState.dim = dim;
+  renderHeScoreAnalyticsCard();
+};
+window.setHeScoreSearch = val => {
+  heScoreUiState.search = String(val || '');
+  renderHeScoreAnalyticsCard();
+};
+window.renderHeScoreAnalyticsCard = renderHeScoreAnalyticsCard;
 
 
 
@@ -2721,24 +3776,48 @@ window.manpowerRosterPageSize = 15;
 window.manpowerRosterSearchQuery = '';
 window.manpowerRosterDeptFilter = '';
 
+// Daftar tunggal ID generik/placeholder (sinkron dengan GENERIC_IDS_ di google-apps-script.js)
+const GENERIC_MANPOWER_IDS = ['-', '0', 'N/A', 'NA', 'N/P', 'NP', 'NONE', 'NULL', 'TBA', 'TBD'];
+const GENERIC_MANPOWER_ID_SET = new Set(GENERIC_MANPOWER_IDS);
+
+function isGenericManpowerId(rawId) {
+  const id = String(rawId == null ? '' : rawId).trim().toUpperCase();
+  return !id || GENERIC_MANPOWER_ID_SET.has(id);
+}
+
+function normalizeManpowerEntityValue(raw, fallback) {
+  const s = String(raw == null ? '' : raw).replace(/[\u00A0\u200B\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return fallback || '';
+  const low = s.toLowerCase();
+  if (low === 'labour supply' || low === 'labor supply') return 'Labour Supply';
+  if (low === 'contractor' || low === 'kontraktor') return 'Contractor';
+  if (low === 'pani') return 'PANI';
+  if (low === 'organik mdka' || low === 'organik') return 'Organik MDKA';
+  return s;
+}
+
 function normalizeManpowerIdentityValue(value) {
   return String(value == null ? '' : value).trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 function getManpowerSourceIdentity(row) {
   const id = String(row.employeeId || row.id || '').trim().toUpperCase();
-  const genericIds = ['-', '0', 'N/A', 'TBA', 'NONE'];
-  if (id && !genericIds.includes(id)) return { key: `id:${id}`, type: 'id' };
-
   const name = normalizeManpowerIdentityValue(row.employeeName || row.name);
+  if (id && !GENERIC_MANPOWER_ID_SET.has(id)) {
+    // ID valid digabung hanya bila nama sama (menghindari penggabungan orang berbeda dengan ID bersama).
+    const key = name ? `id-name:${id}|${name}` : `id:${id}`;
+    return { key, type: 'id', id, name };
+  }
+
   const company = normalizeManpowerIdentityValue(row.company);
-  const placeholders = ['', '-', '0', 'n/a', 'tba', 'none'];
+  const placeholders = ['', '-', '0', 'n/a', 'na', 'n/p', 'np', 'tba', 'tbd', 'none', 'null'];
   if (placeholders.includes(name) || placeholders.includes(company)) return null;
-  return { key: `name-company:${name}|${company}`, type: 'name-company' };
+  return { key: `name-company:${name}|${company}`, type: 'name-company', id: '', name };
 }
 
 function normalizeManpowerSourceRows(rows, entity, source) {
   const grouped = new Map();
+  const idNamesMap = new Map();
   const valueKey = normalizeManpowerIdentityValue;
   let unverifiedStatusCount = 0;
   let missingIdCount = 0;
@@ -2755,12 +3834,14 @@ function normalizeManpowerSourceRows(rows, entity, source) {
       return;
     }
 
-    const record = { ...m, entity, manpowerSource: source };
+    const resolvedEntity = normalizeManpowerEntityValue(m.entity, entity);
+    const record = { ...m, entity: resolvedEntity, manpowerSource: source };
     const id = String(record.employeeId || record.id || '').trim().toUpperCase();
-    const isGeneric = !id || ['-', '0', 'N/A', 'TBA', 'NONE'].includes(id);
+    const isGeneric = isGenericManpowerId(id);
+    const identity = getManpowerSourceIdentity(record);
+
     if (isGeneric) {
       missingIdCount++;
-      const identity = getManpowerSourceIdentity(record);
       if (!identity) {
         unresolvedIdentityCount++;
         return;
@@ -2768,15 +3849,15 @@ function normalizeManpowerSourceRows(rows, entity, source) {
       record.manpowerIdentityType = 'name-company';
       if (!grouped.has(identity.key)) grouped.set(identity.key, { record, departments: new Set(), positions: new Set(), companies: new Set() });
     } else {
-      const identityKey = `id:${id}`;
-      if (!grouped.has(identityKey)) grouped.set(identityKey, { record, departments: new Set(), positions: new Set(), companies: new Set() });
+      if (!idNamesMap.has(id)) idNamesMap.set(id, new Set());
+      idNamesMap.get(id).add(identity.name || '(tanpa nama)');
+      if (!grouped.has(identity.key)) grouped.set(identity.key, { record, departments: new Set(), positions: new Set(), companies: new Set() });
       else {
         duplicateIdRowCount++;
-        duplicateIdGroups.add(identityKey);
+        duplicateIdGroups.add(identity.key);
       }
     }
 
-    const identity = getManpowerSourceIdentity(record);
     const group = grouped.get(identity.key);
     const department = String(m.department || '').trim();
     const position = String(m.position || '').trim();
@@ -2793,9 +3874,20 @@ function normalizeManpowerSourceRows(rows, entity, source) {
     }
   });
 
+  const collisionIds = new Set();
+  idNamesMap.forEach((names, id) => {
+    if (names.size > 1) collisionIds.add(id);
+  });
+
   let departmentConflictCount = 0;
   let positionConflictCount = 0;
+  let idCollisionRowCount = 0;
   const uniqueRows = Array.from(grouped.values()).map(group => {
+    const recId = String(group.record.employeeId || group.record.id || '').trim().toUpperCase();
+    if (recId && collisionIds.has(recId)) {
+      group.record.idCollision = true;
+      idCollisionRowCount++;
+    }
     if (group.departments.size > 1) {
       group.record.department = 'Perlu Verifikasi';
       group.record.departmentConflict = true;
@@ -2828,6 +3920,8 @@ function normalizeManpowerSourceRows(rows, entity, source) {
     unresolvedIdentityCount,
     duplicateIdRowCount,
     duplicateIdGroupCount: duplicateIdGroups.size,
+    idCollisionGroupCount: collisionIds.size,
+    idCollisionRowCount,
     sourceCompanyMismatchCount
   };
 }
@@ -2859,7 +3953,7 @@ function consolidateManpowerSources(internalRows, mitraRows) {
     Object.keys(row).forEach(key => {
       if (row[key] != null && row[key] !== '') merged[key] = row[key];
     });
-    merged.entity = 'Labour Supply';
+    merged.entity = normalizeManpowerEntityValue(row.entity || existing.entity, 'Labour Supply');
     merged.manpowerSource = 'mitra';
     merged.sourceOverlap = true;
     byIdentity.set(identity.key, merged);
@@ -2875,12 +3969,16 @@ function consolidateManpowerSources(internalRows, mitraRows) {
 
 window.isLabourSupplyMitra = function(m) {
   if (!m) return false;
+  // Prioritaskan nilai entity eksplisit (mis. kolom K: PANI / Labour Supply / Contractor).
+  const ent = (m.entity || '').toString().toLowerCase().trim();
+  if (ent.includes('labour') || ent.includes('labor') || ent.includes('supply') || ent.includes('mitra') || ent.includes('sangati') || ent.includes('contractor') || ent.includes('kontraktor')) return true;
+  if (ent.includes('organik') || ent.includes('mdka') || ent.includes('internal') || ent === 'pani') return false;
+
   const source = (m.manpowerSource || '').toString().toLowerCase();
   if (source === 'mitra') return true;
   if (source === 'internal') return false;
 
   const comp = (m.company || '').toString().toLowerCase();
-  const ent = (m.entity || '').toString().toLowerCase();
   const id = (m.employeeId || m.id || '').toString().toUpperCase();
 
   if (comp.includes('sangati') || comp.includes('elabram') || comp.includes('labour') || comp.includes('supply') || comp.includes('mitra')) return true;
@@ -2889,10 +3987,18 @@ window.isLabourSupplyMitra = function(m) {
   if (id.startsWith('SANGATI') || id.startsWith('ELABRAM') || id.startsWith('EL-CV') || id.startsWith('LS-')) return true;
   if (id.startsWith('GSM') || id.startsWith('PETS') || id.startsWith('MDKA') || id.startsWith('PBT')) return false;
 
-  if (ent.includes('labour') || ent.includes('supply') || ent.includes('mitra') || ent.includes('sangati')) return true;
-  if (ent.includes('organik') || ent.includes('mdka') || ent.includes('internal')) return false;
   return false;
 };
+
+function getManpowerYearFilteredList(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
+  if (yr === 'ALL') return arr;
+  if (typeof window.filterRowsByYear === 'function') {
+    return window.filterRowsByYear('manpower', arr, yr);
+  }
+  return arr;
+}
 
 function renderManpowerDemographicsDashboard(manpower, internalManpower, mitraManpower) {
   if (Array.isArray(manpower)) window.allManpowerList = manpower;
@@ -2905,13 +4011,13 @@ function renderManpowerDemographicsDashboard(manpower, internalManpower, mitraMa
     window.mitraManpowerList = (window.allManpowerList || []).filter(m => window.isLabourSupplyMitra(m));
   }
 
-  // Update badge count pada tombol sub-tab
+  // Update badge count pada tombol sub-tab (mengikuti Filter Tahun Masuk jika aktif)
   const bInt = document.getElementById('mp-tab-badge-internal');
   const bMit = document.getElementById('mp-tab-badge-mitra');
   const bAll = document.getElementById('mp-tab-badge-all');
-  if (bInt) bInt.textContent = (window.internalManpowerList.length).toLocaleString('id-ID');
-  if (bMit) bMit.textContent = (window.mitraManpowerList.length).toLocaleString('id-ID');
-  if (bAll) bAll.textContent = (window.allManpowerList.length).toLocaleString('id-ID');
+  if (bInt) bInt.textContent = getManpowerYearFilteredList(window.internalManpowerList).length.toLocaleString('id-ID');
+  if (bMit) bMit.textContent = getManpowerYearFilteredList(window.mitraManpowerList).length.toLocaleString('id-ID');
+  if (bAll) bAll.textContent = getManpowerYearFilteredList(window.allManpowerList).length.toLocaleString('id-ID');
 
   // Render sub-tab aktif (default ke 'internal')
   switchManpowerSubTab(window.activeManpowerSubTab || 'internal');
@@ -2966,14 +4072,16 @@ function getManpowerDeptMeta(rawDepartment) {
 }
 
 function renderManpowerSubTabData(subTabKey) {
-  let targetList = [];
+  let rawTargetList = [];
   if (subTabKey === 'internal') {
-    targetList = window.internalManpowerList || [];
+    rawTargetList = window.internalManpowerList || [];
   } else if (subTabKey === 'mitra') {
-    targetList = window.mitraManpowerList || [];
+    rawTargetList = window.mitraManpowerList || [];
   } else {
-    targetList = window.allManpowerList || [];
+    rawTargetList = window.allManpowerList || [];
   }
+  const activeMpYear = window.GLOBAL_YEAR_FILTER || 'ALL';
+  const targetList = getManpowerYearFilteredList(rawTargetList);
 
   const totalMp = targetList.length;
   let lsCount = 0, mdkaCount = 0;
@@ -3049,15 +4157,18 @@ function renderManpowerSubTabData(subTabKey) {
   if (duplicateIdRowCount) sourceQualityNotes.push(`${duplicateIdRowCount.toLocaleString('id-ID')} baris berulang dari ${duplicateIdGroupCount.toLocaleString('id-ID')} ID digabungkan`);
   if (sourceCompanyMismatchCount) sourceQualityNotes.push(`${sourceCompanyMismatchCount.toLocaleString('id-ID')} data Internal memakai nama perusahaan vendor; kategori tetap mengikuti sheet`);
   const sourceQualityNote = sourceQualityNotes.length ? ` • ${sourceQualityNotes.join(', ')} perlu verifikasi` : '';
+  const mpYearPrefix = activeMpYear !== 'ALL'
+    ? `Tahun Masuk ${activeMpYear} (${totalMp.toLocaleString('id-ID')} dari ${rawTargetList.length.toLocaleString('id-ID')}) • `
+    : '';
   if (elBanner) {
     if (subTabKey === 'internal') {
-      elBanner.textContent = `${totalMp.toLocaleString('id-ID')} Internal • Sheet Manpower Internal • ${deptCountNum} Departemen${sourceQualityNote}`;
+      elBanner.textContent = `${mpYearPrefix}${totalMp.toLocaleString('id-ID')} Internal • Sheet Manpower Internal • ${deptCountNum} Departemen${sourceQualityNote}`;
     } else if (subTabKey === 'mitra') {
-      elBanner.textContent = `${totalMp.toLocaleString('id-ID')} Mitra • Sheet Mitra / External • ${deptCountNum} Departemen${sourceQualityNote}`;
+      elBanner.textContent = `${mpYearPrefix}${totalMp.toLocaleString('id-ID')} Mitra • Sheet Mitra / External • ${deptCountNum} Departemen${sourceQualityNote}`;
     } else {
       const overlap = window.manpowerSourceOverlapCount || 0;
       const nameCompanyOverlap = window.manpowerSourceNameOverlapCount || 0;
-      elBanner.textContent = `${totalMp.toLocaleString('id-ID')} Total unik • ${overlap.toLocaleString('id-ID')} ID dan ${nameCompanyOverlap.toLocaleString('id-ID')} pasangan Nama+Perusahaan cocok lintas sheet (dihitung sekali; Mitra diprioritaskan)${sourceQualityNote}`;
+      elBanner.textContent = `${mpYearPrefix}${totalMp.toLocaleString('id-ID')} Total unik • ${overlap.toLocaleString('id-ID')} ID dan ${nameCompanyOverlap.toLocaleString('id-ID')} pasangan Nama+Perusahaan cocok lintas sheet (dihitung sekali; Mitra diprioritaskan)${sourceQualityNote}`;
     }
   }
 
@@ -3326,6 +4437,7 @@ function renderManpowerRosterTable() {
   } else {
     sourceList = window.allManpowerList || [];
   }
+  sourceList = getManpowerYearFilteredList(sourceList);
 
   const query = (window.manpowerRosterSearchQuery || '').toLowerCase().trim();
   const rawDeptFilter = String(window.manpowerRosterDeptFilter || '').trim();
@@ -3379,9 +4491,10 @@ function renderManpowerRosterTable() {
         const lvl = m.level || 'Non-Staff';
         const comp = m.company || (m.entity ? m.entity : '-');
         const isLs = window.isLabourSupplyMitra ? window.isLabourSupplyMitra(m) : ((m.entity || '').toString().toLowerCase().includes('labour'));
+        const entLabel = String(m.entity || '').trim() || (isLs ? 'Mitra' : 'Internal');
         const entBadge = isLs
-          ? '<span class="inline-flex items-center px-2 py-0.5 rounded text-[12px] font-medium bg-secondary-fixed text-on-secondary-fixed">Mitra</span>'
-          : '<span class="inline-flex items-center px-2 py-0.5 rounded text-[12px] font-medium bg-tertiary-fixed text-on-tertiary-fixed font-semibold">Internal</span>';
+          ? `<span class="inline-flex items-center px-2 py-0.5 rounded text-[12px] font-medium bg-secondary-fixed text-on-secondary-fixed">${escHtml(entLabel)}</span>`
+          : `<span class="inline-flex items-center px-2 py-0.5 rounded text-[12px] font-medium bg-tertiary-fixed text-on-tertiary-fixed font-semibold">${escHtml(entLabel)}</span>`;
         const st = (m.status || 'Active').toString();
         const isActive = !/tidak|non|inact|keluar|resign/.test(st.toLowerCase());
         const statusBadge = isActive
@@ -3394,6 +4507,7 @@ function renderManpowerRosterTable() {
             <td class="py-2.5 px-3 font-mono font-medium text-primary">
               <div>${escHtml(empId)}</div>
               ${m.manpowerIdentityType === 'name-company' ? '<span class="text-[12px] font-sans font-normal text-error">ID kosong · identitas inferensi</span>' : ''}
+              ${m.idCollision ? '<span class="text-[12px] font-sans font-normal text-warning">ID dipakai beberapa orang</span>' : ''}
             </td>
             <td class="py-2.5 px-3 font-medium text-on-surface">${escHtml(empName)}</td>
             <td class="py-2.5 px-3 text-on-surface-variant">${escHtml(pos)}</td>
@@ -3797,6 +4911,10 @@ function renderExecutiveSummary(data) {
     const element = document.getElementById(id);
     if (element) element.textContent = value;
   };
+  const activeSummaryYear = window.GLOBAL_YEAR_FILTER || 'ALL';
+  setText('summary-year-scope-note', activeSummaryYear !== 'ALL'
+    ? `Menampilkan data Tahun ${activeSummaryYear} di seluruh sheet (Realisasi, HE, Aktivitas Trainer, Asesmen, Simulator, & Schedule)`
+    : 'Menampilkan seluruh periode lintas semua sheet');
   const manpowerRows = Array.isArray(source.manpower) ? source.manpower : [];
   const activeManpower = manpowerRows.filter(row => ['active', 'aktif'].includes(String(row.status || '').trim().toLowerCase()));
   const sourceCounts = { internal: 0, mitra: 0 };
@@ -3996,6 +5114,9 @@ function renderExecutiveSummary(data) {
   }
 
   renderSummaryScheduleTimeline(scheduleRows);
+  if (typeof window.renderSummaryExecutiveScorecard === 'function') {
+    try { window.renderSummaryExecutiveScorecard(source); } catch (e) { console.error('Executive Scorecard gagal dirender:', e); }
+  }
 }
 
 function renderSummaryScheduleTimeline(scheduleRows) {
@@ -4522,8 +5643,15 @@ function renderCompletionTrend(tab) {
   }
   const first = new Date(src.events[0]);
   const now = new Date();
-  const lastMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  let cursor = new Date(first.getFullYear(), first.getMonth(), 1);
+  const activeYearNum = (window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+    ? parseInt(window.GLOBAL_YEAR_FILTER, 10)
+    : null;
+  const lastMonth = (activeYearNum && Number.isFinite(activeYearNum))
+    ? (activeYearNum === now.getFullYear() ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(activeYearNum, 11, 1))
+    : new Date(now.getFullYear(), now.getMonth(), 1);
+  let cursor = (activeYearNum && Number.isFinite(activeYearNum))
+    ? new Date(activeYearNum, 0, 1)
+    : new Date(first.getFullYear(), first.getMonth(), 1);
   const points = [];
   let k = 0;
   while (cursor <= lastMonth) {
@@ -4663,8 +5791,9 @@ function syncComplianceAnalyticsToTrainingMatrix(tab, rows, totals) {
     if (element) element.textContent = value;
   };
   const waSuffix = getComplianceScopeSuffix();
+  const yearSuffix = (window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL') ? ` • Tahun ${window.GLOBAL_YEAR_FILTER}` : '';
   const tabLabel = isSafety ? 'Safety Mandatory' : 'All Internal Matrix';
-  setText('compliance-banner-desc', `${tabLabel}${waSuffix} • ${rateText} selesai • ${formatCount(done)} / ${formatCount(target)} peserta`);
+  setText('compliance-banner-desc', `${tabLabel}${waSuffix}${yearSuffix} • ${rateText} selesai • ${formatCount(done)} / ${formatCount(target)} peserta`);
   setText('donut-safety-title', `Status ${tabLabel}`);
   setText('compliance-mandatory-sub', `${formatCount(target)} target peserta${waSuffix}`);
   setText('donut-safety-rate', rateText);
@@ -5801,6 +6930,7 @@ function heThBuild(heRows) {
       seen.add(dedupe);
     }
 
+    const sc = typeof heExtractPrePost === 'function' ? heExtractPrePost(r) : { pre: null, post: null, delta: null };
     if (!hasHours) stats.noHours++;
     if (!date) stats.noDate++;
     stats.counted++;
@@ -5815,6 +6945,9 @@ function heThBuild(heRows) {
       trainingLabel: activityLabel,
       hours,
       hasHours,
+      preTestScore: sc.pre,
+      postTestScore: sc.post,
+      scoreDelta: sc.delta,
       isRefresh: !!cls.isRefresh,
       isTraining: !!cls.isTraining,
       isAssessment: !!cls.isAssessment
@@ -5828,7 +6961,7 @@ function heThAggregate(rows, data) {
   const roster = getLndTrainerRoster(data);
   const trainers = new Map();
   roster.list.forEach((t, order) => {
-    trainers.set(t.nameKey, { key: t.nameKey, name: t.name, id: t.id, group: t.group, order, isOther: false, peserta: 0, jamPeserta: 0, sessions: new Map(), trainings: new Map() });
+    trainers.set(t.nameKey, { key: t.nameKey, name: t.name, id: t.id, group: t.group, order, isOther: false, peserta: 0, jamPeserta: 0, preSum: 0, preCnt: 0, postSum: 0, postCnt: 0, deltaSum: 0, deltaCnt: 0, sessions: new Map(), trainings: new Map() });
   });
   let missingTrainerRows = 0;
   let otherTrainerCount = 0;
@@ -5856,6 +6989,12 @@ function heThAggregate(rows, data) {
         isOther: true,
         peserta: 0,
         jamPeserta: 0,
+        preSum: 0,
+        preCnt: 0,
+        postSum: 0,
+        postCnt: 0,
+        deltaSum: 0,
+        deltaCnt: 0,
         sessions: new Map(),
         trainings: new Map()
       };
@@ -5863,16 +7002,22 @@ function heThAggregate(rows, data) {
     }
     t.peserta++;
     t.jamPeserta += r.hours;
+    if (r.preTestScore != null) { t.preSum += r.preTestScore; t.preCnt++; }
+    if (r.postTestScore != null) { t.postSum += r.postTestScore; t.postCnt++; }
+    if (r.scoreDelta != null) { t.deltaSum += r.scoreDelta; t.deltaCnt++; }
     const sessionKey = (r.iso || 'nodate') + '|' + r.trainingKey;
     const prevSessHrs = t.sessions.has(sessionKey) ? t.sessions.get(sessionKey) : 0;
     t.sessions.set(sessionKey, Math.max(prevSessHrs, r.hours));
 
     if (!t.trainings.has(r.trainingKey)) {
-      t.trainings.set(r.trainingKey, { label: r.trainingLabel, isUntitled: false, hours: r.hours, maxHours: r.hours, peserta: 0, jamPeserta: 0, sessions: new Set() });
+      t.trainings.set(r.trainingKey, { label: r.trainingLabel, isUntitled: false, hours: r.hours, maxHours: r.hours, peserta: 0, jamPeserta: 0, preSum: 0, preCnt: 0, postSum: 0, postCnt: 0, deltaSum: 0, deltaCnt: 0, sessions: new Set() });
     }
     const tr = t.trainings.get(r.trainingKey);
     tr.peserta++;
     tr.jamPeserta += r.hours;
+    if (r.preTestScore != null) { tr.preSum += r.preTestScore; tr.preCnt++; }
+    if (r.postTestScore != null) { tr.postSum += r.postTestScore; tr.postCnt++; }
+    if (r.scoreDelta != null) { tr.deltaSum += r.scoreDelta; tr.deltaCnt++; }
     if (r.hours > tr.maxHours) tr.maxHours = r.hours;
     tr.hours = tr.peserta ? (tr.jamPeserta / tr.peserta) : tr.maxHours;
     tr.sessions.add(sessionKey);
@@ -5887,10 +7032,35 @@ function heThAggregate(rows, data) {
   const list = Array.from(trainers.values()).map(t => {
     let jamMengajar = 0;
     t.sessions.forEach(h => { jamMengajar += h; });
-    return { ...t, sesi: t.sessions.size, jamMengajar };
+    const avgPre = t.preCnt > 0 ? t.preSum / t.preCnt : null;
+    const avgPost = t.postCnt > 0 ? t.postSum / t.postCnt : null;
+    const avgDelta = t.deltaCnt > 0 ? t.deltaSum / t.deltaCnt : (avgPre != null && avgPost != null ? avgPost - avgPre : null);
+    return { ...t, sesi: t.sessions.size, jamMengajar, avgPre, avgPost, avgDelta };
   }).sort((a, b) => groupRank(a.group) - groupRank(b.group) || b.jamPeserta - a.jamPeserta || b.peserta - a.peserta || a.order - b.order);
 
   return { list, missingTrainerRows, otherTrainerCount, roster };
+}
+
+function heThDetailMarkup(t) {
+  const items = Array.from(t.trainings.values()).sort((a, b) =>
+    b.jamPeserta - a.jamPeserta || b.peserta - a.peserta || a.label.localeCompare(b.label, 'id')
+  );
+  return `<div class="rounded-md border border-surface-container bg-surface-container-lowest overflow-hidden"><table class="w-full text-left font-body-sm text-body-sm"><thead class="bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm uppercase border-b border-surface-container"><tr><th class="py-2 px-3">Kegiatan / Unit HE</th><th class="py-2 px-3 text-right w-16">Sesi</th><th class="py-2 px-3 text-right w-20">Peserta</th><th class="py-2 px-3 text-right w-24">Jam/Peserta</th><th class="py-2 px-3 text-right w-24">Jam Peserta</th><th class="py-2 px-3 text-right w-20">Avg Pre</th><th class="py-2 px-3 text-right w-20">Avg Post</th></tr></thead><tbody class="divide-y divide-surface-container/70">`
+    + items.map(x => {
+      const avgPre = x.preCnt > 0 ? x.preSum / x.preCnt : null;
+      const avgPost = x.postCnt > 0 ? x.postSum / x.postCnt : null;
+      const sesiCell = x.sessions.size ? thFmt(x.sessions.size) : '—';
+      return `<tr class="hover:bg-surface-container-low/50">
+        <td class="py-2 px-3">${escHtml(x.label)}</td>
+        <td class="py-2 px-3 text-right font-mono tabular-nums">${sesiCell}</td>
+        <td class="py-2 px-3 text-right font-mono tabular-nums">${thFmt(x.peserta)}</td>
+        <td class="py-2 px-3 text-right font-mono tabular-nums">${x.hours ? thFmt(x.hours) : '—'}</td>
+        <td class="py-2 px-3 text-right font-mono tabular-nums ${x.jamPeserta ? 'font-semibold text-on-surface' : 'text-on-surface-variant'}">${thFmt(x.jamPeserta)}</td>
+        <td class="py-2 px-3 text-right font-mono tabular-nums ${heScoreToneClass(avgPre)}">${avgPre != null ? avgPre.toFixed(1) : '—'}</td>
+        <td class="py-2 px-3 text-right font-mono tabular-nums ${heScoreToneClass(avgPost)}">${avgPost != null ? avgPost.toFixed(1) : '—'}</td>
+      </tr>`;
+    }).join('')
+    + '</tbody></table></div>';
 }
 
 function syncHeTrainerHoursToggleAllBtn() {
@@ -5955,7 +7125,14 @@ function renderHeTrainerHoursSection(data) {
   const namedRows = filtered.filter(r => r.trainerKey && r.trainerKey !== '__missing__');
 
   let totalPeserta = 0, totalJamPeserta = 0, totalSesi = 0, totalJamMengajar = 0;
-  list.forEach(t => { totalPeserta += t.peserta; totalJamPeserta += t.jamPeserta; totalSesi += t.sesi; totalJamMengajar += t.jamMengajar; });
+  let totalPreSum = 0, totalPreCnt = 0, totalPostSum = 0, totalPostCnt = 0;
+  list.forEach(t => {
+    totalPeserta += t.peserta; totalJamPeserta += t.jamPeserta; totalSesi += t.sesi; totalJamMengajar += t.jamMengajar;
+    totalPreSum += (t.preSum || 0); totalPreCnt += (t.preCnt || 0);
+    totalPostSum += (t.postSum || 0); totalPostCnt += (t.postCnt || 0);
+  });
+  const totAvgPre = totalPreCnt > 0 ? totalPreSum / totalPreCnt : null;
+  const totAvgPost = totalPostCnt > 0 ? totalPostSum / totalPostCnt : null;
 
   const kpi = document.getElementById('he-trainer-hours-kpi');
   if (kpi) {
@@ -5970,24 +7147,27 @@ function renderHeTrainerHoursSection(data) {
   if (body) {
     let lastGroup = '';
     body.innerHTML = list.map((t, i) => {
-      const header = t.group !== lastGroup ? `<tr class="bg-surface-container-low/90"><td colspan="5" class="py-2 px-3 font-label-sm text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">${escHtml(t.group)}</td></tr>` : '';
+      const header = t.group !== lastGroup ? `<tr class="bg-surface-container-low/90"><td colspan="7" class="py-2 px-3 font-label-sm text-label-sm font-semibold uppercase tracking-wide text-on-surface-variant">${escHtml(t.group)}</td></tr>` : '';
       lastGroup = t.group;
       const activityCount = t.trainings.size;
+      const postTitle = t.postCnt ? `${t.postCnt} nilai Post-Test` : 'Belum ada nilai Post-Test';
       return header + `<tr class="hover:bg-surface-container-low/60 transition-colors">
         <td class="py-2.5 px-3"><button type="button" class="flex items-center gap-2 text-left font-medium text-on-surface hover:text-primary transition-colors cursor-pointer" aria-expanded="false" data-he-th-toggle="${i}" onclick="toggleHeTrainerHoursDetail(${i})"><span aria-hidden="true" class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-container text-xs font-mono text-on-surface-variant" data-he-th-chevron>+</span><span title="${escHtml(t.id)}">${escHtml(t.name)}</span><span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] font-normal text-on-surface-variant">${thFmt(activityCount)} kegiatan</span></button></td>
         <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.peserta)}</td>
         <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.sesi)}</td>
         <td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(t.jamMengajar)}</td>
         <td class="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">${thFmt(t.jamPeserta)}</td>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums ${heScoreToneClass(t.avgPre)}" title="${t.preCnt ? t.preCnt + ' nilai Pre-Test' : 'Belum ada nilai Pre-Test'}">${t.avgPre != null ? t.avgPre.toFixed(1) : '—'}</td>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums ${heScoreToneClass(t.avgPost)}" title="${escHtml(postTitle)}">${t.avgPost != null ? t.avgPost.toFixed(1) : '—'}</td>
       </tr>
-      <tr class="hidden bg-surface-container-low/50" id="he-trainer-hours-detail-${i}"><td colspan="5" class="px-4 py-3">${thDetailMarkup(t)}</td></tr>`;
-    }).join('') || `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="5">${heRows.length ? 'Belum ada kegiatan instruktur HE pada filter/periode ini.' : 'Belum ada data heRecord.'}</td></tr>`;
+      <tr class="hidden bg-surface-container-low/50" id="he-trainer-hours-detail-${i}"><td colspan="7" class="px-4 py-3">${heThDetailMarkup(t)}</td></tr>`;
+    }).join('') || `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="7">${heRows.length ? 'Belum ada kegiatan instruktur HE pada filter/periode ini.' : 'Belum ada data heRecord.'}</td></tr>`;
   }
   syncHeTrainerHoursToggleAllBtn();
 
   const foot = document.getElementById('he-trainer-hours-tfoot');
   if (foot) {
-    foot.innerHTML = !list.length ? '' : `<tr><td class="py-2.5 px-3">Total</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalPeserta)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalSesi)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamMengajar)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamPeserta)}</td></tr>`;
+    foot.innerHTML = !list.length ? '' : `<tr><td class="py-2.5 px-3">Total</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalPeserta)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalSesi)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamMengajar)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums">${thFmt(totalJamPeserta)}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums ${heScoreToneClass(totAvgPre)}">${totAvgPre != null ? totAvgPre.toFixed(1) : '—'}</td><td class="py-2.5 px-3 text-right font-mono tabular-nums ${heScoreToneClass(totAvgPost)}">${totAvgPost != null ? totAvgPost.toFixed(1) : '—'}</td></tr>`;
   }
 
   const noteParts = [];
@@ -7054,6 +8234,14 @@ window.resetTrainingEvaluationFilters = () => {
   trainingEvalState.rowsPage = 1;
   renderTrainingEvaluationSection(window.EXCEL_DATA || {});
 };
+window.__resetTrainerPeriodsForYearChange = () => {
+  trainerHoursState.period = '';
+  heTrainerHoursState.period = '';
+  trainingEvalState.month = 'ALL';
+  trainingEvalState.dateIso = '';
+  trainingEvalState.sessionsPage = 1;
+  trainingEvalState.rowsPage = 1;
+};
 window.setTrainingEvaluationRankMode = mode => {
   if (!['trainer', 'module'].includes(mode)) return;
   trainingEvalState.rankMode = mode;
@@ -7171,6 +8359,20 @@ function renderTrainerActivityDashboard(data) {
       const trEvalBtn = trEval && trEval.ratingCount
         ? `<button type="button" data-eval-date="" data-eval-module="" data-eval-trainer="${escHtml(group.name)}" onclick="openEvaluationFromButton(this)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer transition-colors" title="Buka ${countText(trEval.count)} evaluasi peserta untuk ${escHtml(group.name)}">★ ${(trEval.sumRating / trEval.ratingCount).toFixed(2)} (${countText(trEval.count)} eval)</button>`
         : '';
+      let heScorePill = '';
+      if (sourceName === 'he' && typeof heExtractPrePost === 'function') {
+        let pSum = 0, pCnt = 0, poSum = 0, poCnt = 0;
+        group.rows.forEach(({ row }) => {
+          const sc = heExtractPrePost(row);
+          if (sc.pre != null) { pSum += sc.pre; pCnt++; }
+          if (sc.post != null) { poSum += sc.post; poCnt++; }
+        });
+        if (pCnt || poCnt) {
+          const preT = pCnt ? (pSum / pCnt).toFixed(1) : '—';
+          const postT = poCnt ? (poSum / poCnt).toFixed(1) : '—';
+          heScorePill = `<span class="inline-flex items-center gap-1 rounded-full bg-[#EBF7EE] border border-[#BBF7D0] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#15803D]" title="Rata-rata Nilai Pre-Test & Post-Test peserta (${Math.max(pCnt, poCnt)} data)">Pre ${preT} → Post ${postT}</span>`;
+        }
+      }
       return `<tr class="bg-surface-container-low/80" data-trainer-source="${sourceName}" data-trainer-group-header="${groupId}">
         <td class="py-2 px-3" colspan="${columnCount}">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -7179,7 +8381,7 @@ function renderTrainerActivityDashboard(data) {
               <span class="font-semibold">${escHtml(group.name)}</span>
               <span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-[11px] text-on-surface-variant">${countText(group.rows.length)} baris</span>
             </button>
-            ${trEvalBtn}
+            <div class="flex flex-wrap items-center gap-1.5">${heScorePill}${trEvalBtn}</div>
           </div>
         </td>
       </tr>`;
@@ -7335,7 +8537,7 @@ function renderTrainerActivityDashboard(data) {
   const heBody = document.getElementById('he-trainer-records-tbody');
   if (heBody) {
     heBody.innerHTML = filteredHe.length
-      ? renderTrainerGroups(filteredHe, 'he', 10, heTrainerName, (row, index, groupId) => {
+      ? renderTrainerGroups(filteredHe, 'he', 12, heTrainerName, (row, index, groupId) => {
         const hrs = thParseHours(row.durationHours);
         const hrsCell = hrs != null ? thFmt(hrs) : (hasName(String(row.durationHours || '')) ? String(row.durationHours).trim() : '—');
         const activityTxt = [row.trainingType, row.sourceSheet].map(v => String(v || '').trim()).filter(hasName)[0] || 'Kegiatan HE';
@@ -7345,20 +8547,24 @@ function renderTrainerActivityDashboard(data) {
         const dateTxt = typeof heFormatDateRange === 'function' ? heFormatDateRange(row) : thFmtDateDisplay(row.startDate || row.endDate || row.refresherDate);
         const trainerVal = heTrainerName(row);
         const evalPill = renderRowEvalPill(row.startDate || row.endDate || row.refresherDate, row.trainingType || row.sourceSheet, trainerVal);
+        const person = typeof heResolvePerson === 'function' ? heResolvePerson(row) : { id: display(row.employeeId), name: display(row.employeeName) };
+        const sc = typeof heExtractPrePost === 'function' ? heExtractPrePost(row) : { pre: null, post: null };
         return `<tr data-trainer-source="he" data-trainer-detail-group="${groupId}" class="hover:bg-surface-container-low/60">
           <td class="py-2 px-3 font-mono text-on-surface-variant tabular-nums">${index + 1}</td>
           <td class="py-2 px-3 font-medium">${escHtml(display(trainerVal))}</td>
           <td class="py-2 px-3 whitespace-nowrap font-mono">${escHtml(dateTxt)}</td>
-          <td class="py-2 px-3 font-mono whitespace-nowrap">${escHtml(display(row.employeeId))}</td>
-          <td class="py-2 px-3">${escHtml(display(row.employeeName))}</td>
+          <td class="py-2 px-3 font-mono whitespace-nowrap">${escHtml(person.id || '—')}</td>
+          <td class="py-2 px-3">${escHtml(person.name || '—')}</td>
           <td class="py-2 px-3">${escHtml(display(row.company))}</td>
           <td class="py-2 px-3 font-semibold text-secondary whitespace-nowrap">${escHtml(display(row.unitName))}</td>
           <td class="py-2 px-3 max-w-[240px] break-words">${escHtml(activityTxt)}${evalPill}</td>
           <td class="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">${escHtml(hrsCell)}</td>
+          <td class="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${heScoreToneClass(sc.pre)}">${heFormatScoreVal(sc.pre)}</td>
+          <td class="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${heScoreToneClass(sc.post)}">${heFormatScoreVal(sc.post)}</td>
           <td class="py-2 px-3 max-w-[240px] break-words text-on-surface-variant">${escHtml(statusTxt)}</td>
         </tr>`;
       })
-      : `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="10">${heQuery ? 'Tidak ada rekaman HE yang cocok dengan pencarian.' : 'Belum ada data pada sumber heRecord.'}</td></tr>`;
+      : `<tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="12">${heQuery ? 'Tidak ada rekaman HE yang cocok dengan pencarian.' : 'Belum ada data pada sumber heRecord.'}</td></tr>`;
   }
   setText('he-trainer-records-result-count', heQuery
     ? `${countText(filteredHe.length)} dari ${countText(heRows.length)} baris cocok`
@@ -7366,11 +8572,12 @@ function renderTrainerActivityDashboard(data) {
   setText('he-trainer-records-groups-count', `${countText(trainerActivityGroupRegistry.he.length)} grup instruktur`);
 
   // Update Sub-Tab badges & connection summary
+  const taYearTag = (window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL') ? `Tahun ${window.GLOBAL_YEAR_FILTER} • ` : '';
   setText('ta-subtab-count-activity', countText(activityRows.length + realizationNamedRows + heNamedRows));
   setText('ta-subtab-count-evaluation', countText(linkIndex.evalRows.length));
-  setText('ta-banner-summary', linkIndex.evalRows.length
+  setText('ta-banner-summary', taYearTag + (linkIndex.evalRows.length
     ? `${countText(linkIndex.evalRows.length)} evaluasi • ${countText(linkIndex.linkedSessionCount)} sesi terhubung`
-    : `${countText(activityRows.length)} log aktivitas trainer`);
+    : `${countText(activityRows.length)} log aktivitas trainer`));
   const linkDot = document.getElementById('ta-subtab-link-dot');
   const linkStatus = document.getElementById('ta-subtab-link-status');
   if (linkDot) {

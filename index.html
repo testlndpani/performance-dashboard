@@ -271,65 +271,347 @@ body.dense .em-toolbar{padding:10px}
 @media (max-width:640px){.em-btn-label{display:none}.em-legend{margin-left:0}.em-scroll{max-height:calc(100vh - 420px)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.animate-ping,.animate-pulse{animation:none!important}}
 
-/* ===== Halaman Laporan & Ekspor (Simpel, Bersih & Soft-Gradient MGR) ===== */
+/* ===== Halaman Laporan & Ekspor (Simpel, Bersih, Presisi & Soft-Gradient MGR) ===== */
 #panel-report{--mgr-dark:#2B190B;--mgr-gold:#B8862D;--mgr-done:#15803D;--mgr-undone:#C83232;--mgr-warn:#B45309;--mgr-ink:#1F2937;--mgr-mute:#6B7280;--mgr-line:#E6E2DA}
-.rpt-toolbar{background:linear-gradient(180deg,#FFFFFF 0%,#FAF9F6 100%);border:1px solid var(--mgr-line);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.rpt-toolbar{background:linear-gradient(180deg,#FFFFFF 0%,#FAF9F6 100%);border:1px solid var(--mgr-line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .rpt-seg{display:inline-flex;padding:2px;background:#F3F1EC;border:1px solid var(--mgr-line);border-radius:4px}
-.rpt-seg-btn{height:28px;padding:0 12px;border:0;border-radius:3px;background:transparent;color:#57534E;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s}
+.rpt-seg-btn{height:26px;padding:0 10px;border:0;border-radius:3px;background:transparent;color:#57534E;font-size:11.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s}
 .rpt-seg-btn:hover{color:var(--mgr-dark)}
 .rpt-seg-btn.is-active{background:#FFFFFF;color:var(--mgr-dark);font-weight:600;box-shadow:0 1px 2px rgba(43,25,11,.08)}
-.rpt-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 11px;border:1px solid #DDD8CE;border-radius:4px;background:#FFFFFF;color:var(--mgr-ink);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s}
+.rpt-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;padding:0 10px;border:1px solid #DDD8CE;border-radius:4px;background:#FFFFFF;color:var(--mgr-ink);font-size:11.5px;font-weight:500;line-height:1;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s,box-shadow .12s}
+.rpt-btn .material-symbols-outlined{font-size:15px!important;line-height:1}
 .rpt-btn:hover:not(:disabled){background:#F7F5F0;border-color:#C6BEB0}
 .rpt-btn:disabled{opacity:.4;cursor:not-allowed}
-.rpt-btn-primary{background:linear-gradient(135deg,#3A2411 0%,#2B190B 100%);border-color:#2B190B;color:#FFFFFF;font-weight:600}
+.rpt-btn-primary{background:linear-gradient(135deg,#3A2411 0%,#2B190B 100%);border-color:#2B190B;color:#FFFFFF;font-weight:600;box-shadow:0 1px 2px rgba(43,25,11,.14)}
 .rpt-btn-primary:hover:not(:disabled){background:linear-gradient(135deg,#4B2F17 0%,#3A2411 100%);border-color:#3A2411}
 .rpt-btn-soft{background:linear-gradient(180deg,#FDFBF6 0%,#F6EFE0 100%);border-color:#DFC99B;color:#3D2610;font-weight:600}
 .rpt-btn-soft:hover:not(:disabled){background:linear-gradient(180deg,#FAF4E5 0%,#EFE2C6 100%);border-color:#C9A660}
-#panel-report .rpt-sheet{background:#FFFFFF!important;border:1px solid var(--mgr-line)!important;border-radius:6px!important;padding:24px 26px;display:flex;flex-direction:column;gap:24px;box-shadow:0 1px 6px rgba(43,25,11,.04)!important}
-.rpt-hero-header{background:linear-gradient(115deg,#FFFFFF 0%,#FCFBF8 55%,#F6EFE2 100%);border:1px solid #ECE6DA;border-bottom:2px solid #D7BA7F;border-radius:6px;padding:16px 20px;color:var(--mgr-ink)}
-.rpt-period-chip{display:inline-flex;align-items:center;padding:5px 12px;border-radius:4px;background:linear-gradient(135deg,#FDF9F0 0%,#F5E9D0 100%);border:1px solid #DFC590;color:#2B190B;font-size:12px;font-weight:600}
-.rpt-sec-block{display:flex;flex-direction:column;gap:14px;padding-top:20px;border-top:1px solid var(--mgr-line)}
-.rpt-sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid #EFECE6}
-.rpt-sec-num{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--mgr-gold);text-transform:uppercase}
-.rpt-sec-badge{font-size:11.5px;font-weight:600;color:#57534E;background:#F7F5F0;border:1px solid var(--mgr-line);padding:4px 10px;border-radius:4px}
-.rpt-kpi-card{background:linear-gradient(180deg,#FFFFFF 0%,#FAF9F6 100%);border:1px solid var(--mgr-line);border-radius:6px;padding:13px 15px;display:flex;flex-direction:column;gap:6px}
+.rpt-toolbar select{min-height:30px!important;height:30px!important;font-size:11.5px!important;padding:0 8px!important}
+.rpt-toolbar .rpt-sub-select{min-height:26px!important;height:26px!important;font-size:11.5px!important;padding:0 7px!important}
+#panel-report .rpt-sheet{background:#FFFFFF!important;border:1px solid var(--mgr-line)!important;border-radius:6px!important;padding:20px 22px;display:flex;flex-direction:column;gap:20px;box-shadow:0 1px 6px rgba(43,25,11,.04)!important}
+.rpt-hero-header{background:linear-gradient(115deg,#FFFFFF 0%,#FCFBF8 55%,#F6EFE2 100%);border:1px solid #ECE6DA;border-bottom:2px solid #D7BA7F;border-radius:6px;padding:14px 18px;color:var(--mgr-ink)}
+.rpt-period-chip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:4px;background:linear-gradient(135deg,#FDF9F0 0%,#F5E9D0 100%);border:1px solid #DFC590;color:#2B190B;font-size:11.5px;font-weight:600}
+.rpt-scope-tag{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:3px;background:#F7F5F0;border:1px solid #E6E2DA;color:#4B5563;font-size:10.5px;font-weight:500}
+.rpt-insights-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:1100px){.rpt-insights-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.rpt-insights-grid{grid-template-columns:1fr}}
+.rpt-insight-card{background:linear-gradient(180deg,#FEFDFB 0%,#FAF7F0 100%);border:1px solid #EAE3D5;border-left:3px solid var(--ins-accent,#B8862D);border-radius:5px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.rpt-insight-kicker{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#6B7280}
+.rpt-insight-val{font-size:11.5px;font-weight:600;color:#1F2937;line-height:1.35}
+.rpt-insight-sub{font-size:10.5px;color:#57534E;line-height:1.3}
+.rpt-he-type-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-radius:5px;background:linear-gradient(180deg,#FDFCFA 0%,#F7F4EC 100%);border:1px solid #E6E0D3}
+.rpt-he-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:4px;border:1px solid #DDD6C8;background:#FFFFFF;color:#374151;font-size:11px;font-weight:500;cursor:pointer;transition:background .12s,border-color .12s,color .12s}
+.rpt-he-pill:hover{background:#F5EFE2;border-color:#C9A660;color:#2B190B}
+.rpt-he-pill.is-active{background:#2B190B;border-color:#2B190B;color:#FFFFFF;font-weight:600}
+.rpt-he-pill b{font-size:10.5px;font-weight:700;padding:0 4px;border-radius:3px;background:rgba(43,25,11,.08);font-variant-numeric:tabular-nums}
+.rpt-he-pill.is-active b{background:rgba(255,255,255,.22);color:#FFFFFF}
+.rpt-sec-block{display:flex;flex-direction:column;gap:12px;padding-top:16px;border-top:1px solid var(--mgr-line)}
+.rpt-sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:7px;border-bottom:1px solid #EFECE6}
+.rpt-sec-num{font-size:10.5px;font-weight:700;letter-spacing:.08em;color:var(--mgr-gold);text-transform:uppercase}
+.rpt-sec-badge{font-size:11px;font-weight:600;color:#57534E;background:#F7F5F0;border:1px solid var(--mgr-line);padding:3px 9px;border-radius:4px}
+.rpt-kpi-card{background:linear-gradient(180deg,#FFFFFF 0%,#FAF9F6 100%);border:1px solid var(--mgr-line);border-radius:6px;padding:11px 13px;display:flex;flex-direction:column;gap:5px}
 .rpt-metric-strip{display:grid;background:linear-gradient(180deg,#FDFCFA 0%,#F8F6F1 100%);border:1px solid var(--mgr-line);border-radius:6px;overflow:hidden}
-.rpt-metric-cell{padding:10px 14px;display:flex;flex-direction:column;gap:2px;border-right:1px solid #ECE8E0;border-bottom:1px solid #ECE8E0}
-.rpt-chart-box{background:linear-gradient(180deg,#FFFFFF 0%,#FCFBF8 100%);border:1px solid #E3DDD2;border-radius:6px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;box-shadow:0 2px 10px rgba(43,25,11,.04)}
+.rpt-metric-cell{padding:8px 12px;display:flex;flex-direction:column;gap:1.5px;border-right:1px solid #ECE8E0;border-bottom:1px solid #ECE8E0}
+.rpt-chart-box{background:linear-gradient(180deg,#FFFFFF 0%,#FCFBF8 100%);border:1px solid #E3DDD2;border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 6px rgba(43,25,11,.035)}
 .rpt-chart-hero{background:linear-gradient(180deg,#FEFCF8 0%,#FFFFFF 45%,#FAF8F3 100%);border-color:#DFD6C5}
-.rpt-chart-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid #F0EDE6}
-.rpt-chart-title{font-size:13px;font-weight:600;color:var(--mgr-dark);letter-spacing:-.01em}
-.rpt-legend-dot{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;color:#4B5563}
-.rpt-pill-done{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border-radius:3px;font-size:11px;font-weight:600;background:#ECFDF5;color:#065F46;border:1px solid #BBF7D0}
-.rpt-pill-warn{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border-radius:3px;font-size:11px;font-weight:600;background:#FFFBEB;color:#92400E;border:1px solid #FDE68A}
-.rpt-pill-undone{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border-radius:3px;font-size:11px;font-weight:600;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA}
-.rpt-check{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:4px;border:1px solid #E2DDD3;background:#FFFFFF;font-size:12px;font-weight:500;color:var(--mgr-ink);cursor:pointer;user-select:none}
-.rpt-check input{accent-color:var(--mgr-dark);width:14px;height:14px;cursor:pointer}
-#panel-report table thead th{background:#F7F6F3!important;color:#374151!important;font-size:11px!important;font-weight:600!important;border-bottom:1px solid #DED9CE!important;letter-spacing:.02em!important}
+.rpt-chart-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding-bottom:6px;border-bottom:1px solid #F0EDE6}
+.rpt-chart-title{font-size:12.5px;font-weight:600;color:var(--mgr-dark);letter-spacing:-.01em}
+.rpt-legend-dot{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;color:#4B5563}
+.rpt-pill-done{display:inline-flex;align-items:center;justify-content:center;padding:1.5px 6px;border-radius:3px;font-size:10.5px;font-weight:600;background:#ECFDF5;color:#065F46;border:1px solid #BBF7D0;white-space:nowrap}
+.rpt-pill-warn{display:inline-flex;align-items:center;justify-content:center;padding:1.5px 6px;border-radius:3px;font-size:10.5px;font-weight:600;background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;white-space:nowrap}
+.rpt-pill-undone{display:inline-flex;align-items:center;justify-content:center;padding:1.5px 6px;border-radius:3px;font-size:10.5px;font-weight:600;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;white-space:nowrap}
+.rpt-check{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:4px;border:1px solid #E2DDD3;background:#FFFFFF;font-size:11.5px;font-weight:500;color:var(--mgr-ink);cursor:pointer;user-select:none}
+.rpt-check input{accent-color:var(--mgr-dark);width:13px;height:13px;cursor:pointer}
+#panel-report table thead th{background:#F7F6F3!important;color:#374151!important;font-size:10.5px!important;font-weight:600!important;border-bottom:1px solid #DED9CE!important;letter-spacing:.02em!important}
 #panel-report table thead th.rpt-th-done,#panel-report table thead th.rpt-th-undone{color:#374151!important}
-#panel-report table tbody td{border-color:#EFECE6!important;color:var(--mgr-ink)}
+#panel-report table tbody td{border-color:#EFECE6!important;color:var(--mgr-ink);font-size:11.5px}
 #panel-report table tbody tr:nth-child(even){background:#FCFBF9!important}
 #panel-report table tbody tr:hover{background:#F6F3EC!important}
-#panel-report table tfoot td{background:#F7F5F0!important;color:#111827!important;border-top:1px solid #DED9CE!important;font-weight:600!important}
-#panel-report.rpt-present{position:fixed;inset:0;z-index:85;background:linear-gradient(160deg,#F7F5F0 0%,#EEEAE1 100%);overflow-y:auto;padding:18px 24px 36px;display:flex!important;flex-direction:column;align-items:center}
+#panel-report table tfoot td{background:#F7F5F0!important;color:#111827!important;border-top:1px solid #DED9CE!important;font-weight:600!important;font-size:11.5px}
+#panel-report.rpt-present{position:fixed;inset:0;z-index:85;background:linear-gradient(160deg,#F7F5F0 0%,#EEEAE1 100%);overflow-y:auto;padding:16px 22px 32px;display:flex!important;flex-direction:column;align-items:center}
 #panel-report.rpt-present .rpt-toolbar,#panel-report.rpt-present > .rpt-page-intro{display:none!important}
 #panel-report.rpt-present #rpt-present-bar{display:flex!important}
 #panel-report.rpt-present .rpt-sheet{width:100%;max-width:1380px}
+
+/* ===== Executive Summary & KPI Dashboard Scorecard (Merdeka Gold Style) ===== */
+.esc-card{position:relative;overflow:hidden;background:#FFFFFF;border:1px solid #E5E0D5;border-radius:12px;padding:20px 24px 22px;box-shadow:0 2px 10px rgba(29,59,47,.05);min-width:0}
+.esc-card::before{content:'';position:absolute;left:-28px;bottom:-36px;width:220px;height:220px;pointer-events:none;opacity:.32;background:radial-gradient(circle at 20% 80%,transparent 34%,#D8CDB5 35%,transparent 36.5%,transparent 48%,#D8CDB5 49%,transparent 50.5%,transparent 62%,#D8CDB5 63%,transparent 64.5%,transparent 76%,#D8CDB5 77%,transparent 78.5%)}
+.esc-inner{position:relative;z-index:1;display:flex;flex-direction:column;gap:14px;min-width:0}
+.esc-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.esc-title{font-size:clamp(17px,2vw,24px);font-weight:800;letter-spacing:-.01em;color:#1D3B2F;line-height:1.15;text-transform:uppercase;margin:0}
+.esc-meta-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:8px;font-size:12.5px;color:#374151}
+.esc-gold-rule{display:inline-block;width:36px;height:3px;border-radius:2px;background:#B29146;flex:none}
+.esc-logo{height:36px;width:auto;object-fit:contain;flex:none;max-width:100%}
+.esc-subbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:2px;min-width:0}
+.esc-snapshot-heading{font-size:15px;font-weight:700;color:#B29146;letter-spacing:.01em;margin:0}
+.esc-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%}
+.esc-seg{display:inline-flex;background:#F4F2EC;border:1px solid #E5E0D5;border-radius:6px;padding:2px;gap:2px}
+.esc-seg-btn{padding:4px 10px;border-radius:4px;font-size:11.5px;font-weight:600;color:#57534E;background:transparent;border:none;cursor:pointer;transition:all 120ms ease;touch-action:manipulation}
+.esc-seg-btn:hover{color:#1D3B2F;background:rgba(255,255,255,.65)}
+.esc-seg-btn.is-active{background:#1D3B2F;color:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.esc-ctrl-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:28px;padding:0 9px;border-radius:5px;border:1px solid #DDD8CE;background:#FFFFFF;color:#374151;font-size:11.5px;font-weight:600;cursor:pointer;transition:all 120ms ease;touch-action:manipulation;white-space:nowrap}
+.esc-ctrl-btn:hover:not(:disabled){background:#F6F5F0;border-color:#B29146;color:#1D3B2F}
+.esc-ctrl-btn.is-active{background:#1D3B2F;border-color:#1D3B2F;color:#FFFFFF}
+.esc-ctrl-btn:disabled{opacity:.4;cursor:not-allowed}
+.esc-select{height:28px;padding:0 8px;border-radius:5px;border:1px solid #DDD8CE;background:#FFFFFF;color:#1F2937;font-size:11.5px;font-weight:600;cursor:pointer;max-width:100%}
+.esc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
+@media (max-width:1260px){.esc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .esc-grid{grid-template-columns:1fr;gap:12px}
+  .esc-card{padding:14px 14px 16px}
+  .esc-logo{height:28px}
+  .esc-controls{width:100%}
+  .esc-seg{flex:1 1 100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .esc-seg-btn{padding:6px 6px;text-align:center}
+  .esc-select{flex:1 1 150px;min-width:0!important;height:34px}
+  .esc-ctrl-btn{height:34px;padding:0 10px}
+}
+.esc-tile{position:relative;min-width:0;background:#F6F5F0;border:1px solid #ECE9DF;border-left:4.5px solid #B29146;border-radius:10px;padding:15px 16px 14px;display:flex;flex-direction:column;justify-content:flex-start;gap:10px;transition:transform 140ms ease,box-shadow 140ms ease,background-color 140ms ease,border-color 140ms ease}
+.esc-tile:hover{background:#F2F0E8;box-shadow:0 4px 14px rgba(29,59,47,.08);transform:translateY(-1px)}
+.esc-tile-top{display:flex;flex-direction:column;gap:2px;min-width:0}
+.esc-tile-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.esc-tile-head-actions{display:inline-flex;align-items:center;gap:5px;flex:none}
+.esc-tile-label{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#667085;min-width:0}
+.esc-tile-badge{font-size:10.5px;font-weight:600;color:#8A6D2F;background:rgba(178,145,70,.12);padding:1px 7px;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.esc-tile-jump{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;border:1px solid #E2DDD0;background:rgba(255,255,255,.75);color:#6B7280;cursor:pointer;transition:all 120ms ease;flex:none;touch-action:manipulation}
+.esc-tile-jump:hover,.esc-tile-jump:focus-visible{background:#1D3B2F;border-color:#1D3B2F;color:#FFFFFF;outline:none}
+.esc-sess-chip{display:inline-flex;align-items:center;gap:3px;padding:1.5px 6px;border-radius:5px;border:1px solid #DFD9CA;background:#FFFFFF;color:#374151;font-size:10px;font-weight:600;cursor:pointer;transition:all 120ms ease;touch-action:manipulation;line-height:1.3}
+.esc-sess-chip:hover,.esc-sess-chip:focus-visible{background:#1D3B2F;border-color:#1D3B2F;color:#FFFFFF;outline:none}
+.esc-sess-chip.is-primary{background:#F8F4EA;border-color:#D8C390;color:#8A6D2F}
+.esc-sess-chip.is-primary:hover,.esc-sess-chip.is-primary:focus-visible{background:#B29146;border-color:#B29146;color:#FFFFFF}
+.esc-tile-val{font-size:clamp(24px,2.2vw,30px);font-weight:800;color:#1D3B2F;line-height:1.12;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0}
+.esc-tile-sub{font-size:12.5px;font-weight:500;color:#4B5563;line-height:1.35}
+.esc-tile-split{font-size:11px;color:#6B7280;line-height:1.35;padding-top:7px;border-top:1px dashed #E2DDD0;margin-top:6px;overflow-wrap:anywhere}
+.esc-tile-bd{margin-top:auto;padding-top:8px;border-top:1px solid #E5E0D4;display:flex;flex-direction:column;gap:5px;min-width:0}
+.esc-tile-bd-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#8A6D2F;margin-bottom:1px}
+.esc-tile-bd-hint{font-size:9px;font-weight:500;letter-spacing:0;text-transform:none;color:#9CA3AF}
+.esc-bd-row{display:flex;flex-direction:column;gap:4px;padding:5px 7px;border-radius:6px;background:rgba(255,255,255,.76);border:1px solid #ECE8DE;cursor:pointer;transition:transform 120ms ease,background-color 140ms ease,border-color 140ms ease,opacity 140ms ease,box-shadow 140ms ease;user-select:none;touch-action:manipulation;min-width:0}
+.esc-bd-row:hover,.esc-bd-row:focus-visible{background:#FFFFFF;border-color:#B29146;box-shadow:0 2px 6px rgba(29,59,47,.07);outline:none}
+.esc-bd-row.is-focused{background:#FFFDF7;border-color:#B29146;box-shadow:0 0 0 1px rgba(178,145,70,.35),0 2px 8px rgba(29,59,47,.08)}
+.esc-bd-row.is-dimmed{opacity:.42}
+.esc-bd-row-main{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.esc-bd-name{display:flex;align-items:center;gap:5px;min-width:0;padding-top:1px;flex:1 1 auto}
+.esc-bd-dot{width:7px;height:7px;border-radius:999px;flex:none}
+.esc-bd-dot.is-safety{background:#B29146}
+.esc-bd-dot.is-induction{background:#15803D}
+.esc-bd-dot.is-he{background:#1D4ED8}
+.esc-bd-dot.is-other{background:#6B7280}
+.esc-bd-lbl{font-size:10.5px;font-weight:600;color:#2B190B;line-height:1.25;overflow-wrap:anywhere}
+.esc-bd-metric{text-align:right;flex:none;font-variant-numeric:tabular-nums;max-width:62%}
+.esc-bd-val{font-size:10.5px;font-weight:700;color:#1D3B2F;line-height:1.25}
+.esc-bd-sub{font-size:9.5px;color:#6B7280;line-height:1.25;margin-top:1px;overflow-wrap:anywhere}
+.esc-bd-mitra{color:#1D4ED8;font-weight:600}
+.esc-bd-mix{color:#8A6D2F;font-weight:600}
+.esc-bd-bar{height:3px;width:100%;border-radius:999px;background:#E9E4D8;overflow:hidden;display:flex}
+.esc-bd-bar-int{height:100%;background:#1D3B2F;transition:width 240ms ease}
+.esc-bd-bar-mix{height:100%;background:#B29146;transition:width 240ms ease}
+.esc-bd-bar-ext{height:100%;background:#1D4ED8;transition:width 240ms ease}
+.esc-bd-bar-pass{height:100%;background:#15803D;transition:width 240ms ease}
+.esc-focus-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:#1D3B2F;color:#FFFFFF;font-size:10.5px;font-weight:600;cursor:pointer;border:none;transition:background-color 120ms ease}
+.esc-focus-chip:hover{background:#2A5241}
+@media (max-width:440px){
+  .esc-bd-row-main{flex-direction:column;gap:2px}
+  .esc-bd-metric{text-align:left;max-width:100%}
+  .esc-tile-bd-hint{display:none}
+}
 @media print{
-  @page{size:A4 portrait;margin:10mm 9mm}
-  html,body{background:#FFFFFF!important;color:#111827!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
-  #app-header,#header-reveal-btn,#spreadsheet-loading-overlay,footer,#toast-container,#chart-float-tip,#scroll-top-btn,#formula-modal,.ca-bar,.report-no-print,#rpt-present-bar{display:none!important}
-  main#main-viewport-container{padding-top:0!important;background:#FFFFFF!important;min-height:0!important}
-  main#main-viewport-container > div > div{max-width:none!important;padding:0!important;margin:0!important}
-  main section[role="tabpanel"]{display:none!important}
-  main section#panel-report{position:static!important;background:#FFFFFF!important;padding:0!important;display:flex!important;gap:12px!important}
-  #panel-report .rpt-sheet{border:none!important;box-shadow:none!important;padding:0!important;gap:16px!important;max-width:none!important}
-  .rpt-sec-block{break-before:auto;page-break-inside:auto;padding-top:14px!important}
-  .rpt-kpi-card,.rpt-mini-card,.rpt-chart-box,.rpt-print-keep{break-inside:avoid;page-break-inside:avoid}
-  #panel-report h4{break-after:avoid;page-break-after:avoid}
-  table{font-size:10.5px!important}
-  thead{display:table-header-group}
-  tr{break-inside:avoid;page-break-inside:avoid}
+  .esc-tile{box-shadow:none!important;transform:none!important}
+  .esc-tile-jump,.esc-tile-bd-hint,.esc-focus-chip,.esc-monthly-actions{display:none!important}
+  .esc-bd-row{opacity:1!important;box-shadow:none!important}
+  .esc-monthly-wrap{overflow:visible!important}
+}
+.esc-monthly{background:#FAF9F5;border:1px solid #E5E0D5;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.esc-monthly-hdr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;min-width:0}
+.esc-monthly-title-wrap{display:flex;flex-direction:column;gap:2px;min-width:0}
+.esc-monthly-title{font-size:13px;font-weight:700;color:#1D3B2F;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.esc-monthly-sub{font-size:11px;color:#6B7280}
+.esc-monthly-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%}
+.esc-monthly-pills{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;background:#F1EFE7;border:1px solid #E5E0D5;border-radius:7px;padding:2.5px}
+.esc-monthly-pill{display:inline-flex;align-items:center;gap:5px;padding:3.5px 8.5px;border-radius:5px;border:none;background:transparent;font-size:11px;font-weight:600;color:#4B5563;cursor:pointer;transition:all 120ms ease;touch-action:manipulation;white-space:nowrap}
+.esc-monthly-pill:hover{background:rgba(255,255,255,.78);color:#1D3B2F}
+.esc-monthly-pill.is-active{background:#1D3B2F;color:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.esc-monthly-pill.is-active .esc-bd-dot{box-shadow:0 0 0 1.5px rgba(255,255,255,.85)}
+.esc-monthly-wrap{width:100%;overflow-x:auto;border:1px solid #E7E2D6;border-radius:8px;background:#FFFFFF;-webkit-overflow-scrolling:touch}
+.esc-monthly-table{width:100%;min-width:780px;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
+.esc-monthly-table thead th{background:#F6F4EC;color:#4B5563;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:8px 10px;text-align:right;border-bottom:1px solid #E2DDD0;white-space:nowrap}
+.esc-monthly-table thead th:first-child{text-align:left;position:sticky;left:0;z-index:2;background:#F6F4EC;border-right:1px solid #ECE8DE}
+.esc-monthly-table tbody td{padding:7px 10px;border-bottom:1px solid #F1EEE6;text-align:right;vertical-align:top;color:#1F2937}
+.esc-monthly-table tbody td:first-child{text-align:left;position:sticky;left:0;z-index:1;background:#FFFFFF;border-right:1px solid #F1EEE6;white-space:nowrap}
+.esc-monthly-table tbody tr:nth-child(even) td{background:#FCFBF8}
+.esc-monthly-table tbody tr:nth-child(even) td:first-child{background:#FCFBF8}
+.esc-monthly-table tbody tr.is-clickable{cursor:pointer;transition:background-color 120ms ease}
+.esc-monthly-table tbody tr.is-clickable:hover td{background:#F4F0E6}
+.esc-monthly-table tbody tr.is-clickable:hover td:first-child{background:#F4F0E6}
+.esc-monthly-table tbody tr.is-future td{opacity:.52}
+.esc-monthly-table tfoot td{padding:8px 10px;background:#F5F2EA;border-top:1.5px solid #DED7C6;text-align:right;font-weight:700;color:#1D3B2F;vertical-align:top}
+.esc-monthly-table tfoot td:first-child{text-align:left;position:sticky;left:0;z-index:1;background:#F5F2EA;border-right:1px solid #E2DDD0;white-space:nowrap}
+.esc-m-btn{display:inline-flex;align-items:center;gap:5px;border:none;background:transparent;padding:0;font:inherit;font-weight:700;color:#1D3B2F;cursor:pointer;text-align:left}
+.esc-m-btn:hover{color:#8A6D2F}
+.esc-m-btn .esc-m-arrow{font-size:13px;opacity:0;transition:opacity 120ms ease,transform 120ms ease;color:#8A6D2F}
+.esc-monthly-table tbody tr.is-clickable:hover .esc-m-arrow{opacity:1;transform:translateX(2px)}
+.esc-m-main{font-size:11.5px;font-weight:700;color:#1D3B2F;line-height:1.25}
+.esc-m-sub{font-size:9.5px;color:#6B7280;line-height:1.25;margin-top:1px;white-space:nowrap}
+.esc-m-mitra{color:#1D4ED8;font-weight:600}
+.esc-m-mix{color:#8A6D2F;font-weight:600}
+.esc-m-delta{color:#15803D;font-weight:600}
+.esc-m-bar{height:3px;width:100%;max-width:96px;margin-left:auto;margin-top:4px;border-radius:999px;background:#ECE8DE;overflow:hidden;display:flex}
+.esc-m-dots{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;margin-top:3px}
+@media (max-width:640px){
+  .esc-monthly{padding:10px}
+  .esc-monthly-table thead th,.esc-monthly-table tbody td,.esc-monthly-table tfoot td{padding:6px 8px}
+}
+.esc-breakdown{background:#FAF9F5;border:1px solid #E8E3D7;border-radius:8px;padding:12px 14px;font-size:11.5px;color:#374151}
+.esc-breakdown-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}
+@media (max-width:900px){.esc-breakdown-grid{grid-template-columns:1fr}}
+.esc-bd-item{background:#FFFFFF;border:1px solid #ECE8DE;border-radius:6px;padding:8px 10px}
+.esc-bd-title{font-size:11px;font-weight:700;color:#1D3B2F;text-transform:uppercase;letter-spacing:.03em}
+.esc-bd-formula{font-size:11px;color:#4B5563;margin-top:3px;line-height:1.4}
+.esc-bd-src{font-size:10.5px;color:#8A6D2F;margin-top:3px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.esc-card-compact{padding:16px 18px 18px;border-radius:10px}
+.esc-card-compact .esc-title{font-size:17px}
+.esc-card-compact .esc-tile{padding:12px 14px}
+.esc-card-compact .esc-tile-val{font-size:24px}
+
+/* ===== Dedicated A4 Portrait PDF Document (Screen Preview & Print) ===== */
+#rpt-pdf-print-root{display:none;background:#FFFFFF;color:#1F2937;font-family:var(--ds-font)}
+#rpt-pdf-print-root.is-measuring{display:block!important;position:fixed!important;left:-99999px!important;top:0!important;width:192mm!important;z-index:-1!important;pointer-events:none!important;visibility:hidden!important}
+.pdf-sheet{width:192mm;height:274mm;background:#FFFFFF;position:relative;overflow:hidden;box-sizing:border-box;display:block;font-family:var(--ds-font);color:#1F2937;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid;page-break-inside:avoid}
+.pdf-sheet:not(:last-child){page-break-after:always;break-after:page}
+.pdf-sheet:last-child{page-break-after:auto;break-after:auto}
+.pdf-hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;background:linear-gradient(115deg,#FFFFFF 0%,#FCFBF8 55%,#F6EFE2 100%);border:1px solid #E6DEC9;border-bottom:2px solid #C89B3C;border-radius:5px;box-sizing:border-box}
+.pdf-hdr-compact{padding:4px 10px;border-bottom-width:1.5px}
+.pdf-hdr-left{display:flex;align-items:center;gap:10px;min-width:0}
+.pdf-hdr-logo{height:26px;width:auto;object-fit:contain;flex:none}
+.pdf-hdr-compact .pdf-hdr-logo{height:20px}
+.pdf-hdr-sep{width:1px;height:24px;background:#DDD3C0;flex:none}
+.pdf-hdr-compact .pdf-hdr-sep{height:18px}
+.pdf-hdr-kicker{font-size:8.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#9A6B1A;line-height:1.15}
+.pdf-hdr-title{font-size:13.5px;font-weight:700;color:#2B190B;line-height:1.18;margin:0}
+.pdf-hdr-compact .pdf-hdr-title{font-size:11.5px}
+.pdf-hdr-sub{font-size:9px;color:#6B7280;line-height:1.2}
+.pdf-hdr-right{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.pdf-hdr-badges{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.pdf-period-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:3px;background:linear-gradient(135deg,#FDF9F0 0%,#F4E6C8 100%);border:1px solid #DCBE82;color:#2B190B;font-size:9.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.pdf-page-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:3px;background:#2B190B;color:#FFFFFF;font-size:9px;font-weight:600;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.pdf-hdr-meta{font-size:8.5px;color:#6B7280;font-variant-numeric:tabular-nums}
+.pdf-stage{position:relative;width:100%;overflow:hidden;box-sizing:border-box;margin-top:4px;display:flex;justify-content:center;align-items:flex-start}
+.pdf-canvas{position:relative;flex:none;box-sizing:border-box;display:flex;flex-direction:column;gap:7px}
+.pdf-ftr{position:absolute;left:0;right:0;bottom:0;height:18px;padding-top:3px;border-top:1px solid #E6E2DA;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:8.5px;color:#6B7280;background:#FFFFFF;box-sizing:border-box}
+.pdf-ftr strong{color:#2B190B;font-weight:600}
+
+/* PDF Internal Component Typography & Cards (tuned for vector auto-fit clarity) */
+.pdf-sec-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 10px;background:linear-gradient(90deg,#FAF6EC 0%,#FFFFFF 65%);border:1px solid #E5D9BF;border-left:3.5px solid #B8862D;border-radius:4px}
+.pdf-sec-banner-title{font-size:13px;font-weight:700;color:#2B190B;line-height:1.2}
+.pdf-sec-banner-sub{font-size:10.5px;color:#57534E;line-height:1.25}
+.pdf-sec-banner-badge{font-size:10.5px;font-weight:700;color:#2B190B;background:#FFFFFF;border:1px solid #DFC590;padding:2.5px 8px;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pdf-kpi-row-6{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.pdf-kpi-card{background:linear-gradient(180deg,#FFFFFF 0%,#FAF9F6 100%);border:1px solid #E2DDD3;border-top:2.5px solid var(--kpi-accent,#B8862D);border-radius:5px;padding:7px 9px;display:flex;flex-direction:column;gap:3px}
+.pdf-kpi-top{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.pdf-kpi-lbl{font-size:10px;font-weight:600;color:#57534E;line-height:1.2}
+.pdf-kpi-val{font-size:17px;font-weight:700;color:#1F2937;line-height:1.15;font-variant-numeric:tabular-nums}
+.pdf-kpi-sub{font-size:9.5px;color:#6B7280;font-variant-numeric:tabular-nums}
+.pdf-kpi-bar{width:100%;height:4px;border-radius:2px;background:#EFECE6;overflow:hidden;display:flex}
+.pdf-kpi-split{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;font-variant-numeric:tabular-nums}
+.pdf-kpi-foot{font-size:9.2px;color:#6B7280;padding-top:3px;border-top:1px solid #EFECE6;line-height:1.25;white-space:normal;overflow-wrap:break-word}
+.pdf-insights-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.pdf-insight{background:#FCFBF8;border:1px solid #E6E0D3;border-left:3px solid var(--ins-accent,#B8862D);border-radius:4px;padding:5px 8px;display:flex;flex-direction:column;gap:1.5px}
+.pdf-insight-k{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#6B7280}
+.pdf-insight-v{font-size:10.5px;font-weight:600;color:#1F2937;line-height:1.25}
+.pdf-insight-s{font-size:9.5px;color:#57534E;line-height:1.2}
+.pdf-strip{display:grid;background:linear-gradient(180deg,#FDFCFA 0%,#F8F6F1 100%);border:1px solid #E2DDD3;border-radius:5px;overflow:hidden}
+.pdf-strip-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.pdf-strip-6{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pdf-strip-6 .pdf-strip-cell{border-bottom:1px solid #ECE8E0}
+.pdf-strip-6 .pdf-strip-cell:nth-last-child(-n+3){border-bottom:0}
+.pdf-strip-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pdf-strip-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pdf-strip-cell{padding:6px 9px;border-right:1px solid #ECE8E0;display:flex;flex-direction:column;gap:1px}
+.pdf-strip-cell:last-child{border-right:0}
+.pdf-strip-lbl{font-size:9.5px;font-weight:600;color:#6B7280}
+.pdf-strip-val{font-size:14px;font-weight:700;color:#1F2937;line-height:1.2;font-variant-numeric:tabular-nums}
+.pdf-strip-sub{font-size:9.5px;color:#6B7280;line-height:1.2;font-variant-numeric:tabular-nums}
+.pdf-grid-12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:7px;align-items:stretch}
+.pdf-grid-2{display:grid;grid-template-columns:1fr;gap:7px;align-items:stretch}
+.pdf-grid-2-eq{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:stretch}
+.pdf-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;align-items:stretch}
+.pdf-grid-4-comp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:stretch}
+.pdf-grid-12 > *,.pdf-grid-2 > *,.pdf-grid-2-eq > *,.pdf-grid-3 > *,.pdf-grid-4-comp > *{min-width:0}
+.pdf-col-3{grid-column:span 3 / span 3}
+.pdf-col-4{grid-column:span 4 / span 4}
+.pdf-col-5{grid-column:span 5 / span 5}
+.pdf-col-6{grid-column:span 6 / span 6}
+.pdf-col-7{grid-column:span 7 / span 7}
+.pdf-col-8{grid-column:span 8 / span 8}
+.pdf-col-12{grid-column:span 12 / span 12}
+.pdf-card{background:#FFFFFF;border:1px solid #E3DDD2;border-radius:5px;padding:7px 9px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.pdf-card-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-bottom:4px;border-bottom:1px solid #F0EDE6}
+.pdf-card-title{font-size:11px;font-weight:700;color:#2B190B;line-height:1.2}
+.pdf-card-sub{font-size:9.5px;color:#6B7280;line-height:1.2}
+.pdf-legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:9.5px;color:#4B5563;font-weight:500}
+.pdf-lg{display:inline-flex;align-items:center;gap:3.5px;white-space:nowrap}
+.pdf-lg-dot{width:7px;height:7px;border-radius:1.5px;display:inline-block}
+.pdf-svg-wrap{width:100%;min-width:0}
+.pdf-svg-wrap svg{width:100%;height:auto;display:block}
+.pdf-donut-grid-1{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.pdf-donut-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.pdf-donut-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pdf-donut-tile{border:1px solid #ECE8E0;border-radius:4px;background:linear-gradient(180deg,#FFFFFF 0%,#FAF8F4 100%);padding:6px 5px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:3px}
+.pdf-donut-tile svg{width:84px;height:84px;display:block}
+.pdf-tbl-wrap{width:100%;min-width:0;border:1px solid #E4DFD5;border-radius:4px;overflow:hidden}
+.pdf-tbl{width:100%;border-collapse:collapse;font-size:10px;line-height:1.25;font-variant-numeric:tabular-nums}
+.pdf-tbl thead th{background:#F5F3EE;color:#374151;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;padding:3px 4.5px;border-bottom:1px solid #DDD6C9;text-align:left;white-space:nowrap}
+.pdf-tbl tbody td{padding:2.5px 4.5px;border-bottom:1px solid #F0EDE6;color:#1F2937;vertical-align:top;overflow-wrap:break-word;word-break:break-word}
+.pdf-tbl tbody tr:nth-child(even) td{background:#FCFBF9}
+.pdf-tbl tfoot td{background:#F5F2EB;color:#111827;font-weight:700;padding:3px 4.5px;border-top:1px solid #D8D1C2;font-size:9.6px}
+.pdf-tbl .num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.pdf-tbl .ctr{text-align:center;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.pdf-tbl .done{color:#15803D;font-weight:700}
+.pdf-tbl .undone{color:#C83232;font-weight:700}
+.pdf-tbl .gold{color:#8A5F0F;font-weight:700}
+.pdf-tbl .mute{color:#6B7280}
+.pdf-pill{display:inline-flex;align-items:center;justify-content:center;padding:1px 4.5px;border-radius:2.5px;font-size:9px;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.pdf-pill-ok{background:#ECFDF5;color:#065F46;border-color:#BBF7D0}
+.pdf-pill-warn{background:#FFFBEB;color:#92400E;border-color:#FDE68A}
+.pdf-pill-bad{background:#FEF2F2;color:#991B1B;border-color:#FECACA}
+.pdf-chip{display:inline-block;padding:1px 4px;border-radius:2.5px;background:#F7F5F0;border:1px solid #E6E2DA;font-size:8.8px;line-height:1.25;color:#2B190B;margin:0 3px 2px 0;white-space:normal;overflow-wrap:anywhere;max-width:100%;vertical-align:top}
+.pdf-sign-row{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:8px;padding-top:4px;border-top:1px dashed #DFD8C8}
+.pdf-sign-box{border:1px solid #EAE5DA;border-radius:4px;background:#FCFBF8;padding:4px 8px;display:flex;flex-direction:column;justify-content:space-between;min-height:36px}
+.pdf-sign-role{font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#6B7280}
+.pdf-sign-line{border-top:1px solid #D6CFC0;margin-top:12px;padding-top:2px;font-size:9px;font-weight:600;color:#2B190B}
+.pdf-esc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+.pdf-esc-tile{background:#F6F5F0;border:1px solid #E5E0D5;border-left:4px solid #B29146;border-radius:7px;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:5px;min-width:0}
+.pdf-esc-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pdf-esc-lbl{font-size:9.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#667085}
+.pdf-esc-badge{font-size:8.8px;font-weight:600;color:#8A6D2F;background:rgba(178,145,70,.14);padding:1px 6px;border-radius:999px;white-space:nowrap}
+.pdf-esc-val{font-size:20px;font-weight:800;color:#1D3B2F;line-height:1.1;font-variant-numeric:tabular-nums}
+.pdf-esc-sub{font-size:9.8px;font-weight:500;color:#4B5563;line-height:1.25}
+.pdf-esc-split{display:flex;justify-content:space-between;gap:6px;font-size:9px;padding-top:4px;border-top:1px dashed #DFD9CA;color:#374151}
+.pdf-esc-bd{margin-top:auto;padding-top:4px;border-top:1px solid #E5E0D4;display:flex;flex-direction:column;gap:2.5px}
+.pdf-esc-bd-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 5px;border-radius:4px;background:#FFFFFF;border:1px solid #ECE8DE;font-size:8.8px;line-height:1.25;font-variant-numeric:tabular-nums}
+.pdf-esc-bd-name{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:#2B190B;min-width:0}
+.pdf-esc-bd-val{font-weight:700;color:#1D3B2F;text-align:right;white-space:nowrap}
+
+/* Preview Modal untuk PDF 3 Halaman */
+#rpt-pdf-preview-modal{background:rgba(20,25,35,.72)}
+.pdf-preview-shell{display:flex;flex-direction:column;align-items:center;gap:18px;padding:18px 16px 28px}
+.pdf-preview-frame{background:#FFFFFF;border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.35);overflow:hidden;position:relative;flex:none}
+.pdf-preview-label{display:flex;align-items:center;justify-content:space-between;padding:5px 10px;background:#2B190B;color:#F8F4EC;font-size:11px;font-weight:600}
+
+@media print{
+  @page{size:A4 portrait;margin:6mm}
+  html,body{margin:0!important;padding:0!important;background:#FFFFFF!important;color:#111827!important;width:auto!important;height:auto!important;overflow:visible!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  body.rpt-pdf-active > *:not(#rpt-pdf-print-root){display:none!important}
+  body.rpt-pdf-active #rpt-pdf-print-root{display:block!important;position:static!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important;overflow:visible!important;visibility:visible!important;padding:0!important;margin:0!important}
+  body.rpt-pdf-active #rpt-pdf-print-root .pdf-sheet{width:192mm!important;height:274mm!important;max-height:274mm!important;margin:0 auto!important;box-shadow:none!important;overflow:hidden!important}
+  /* Fallback bila dicetak tanpa mode PDF khusus */
+  body:not(.rpt-pdf-active) #app-header,body:not(.rpt-pdf-active) #header-reveal-btn,body:not(.rpt-pdf-active) #spreadsheet-loading-overlay,body:not(.rpt-pdf-active) footer,body:not(.rpt-pdf-active) #toast-container,body:not(.rpt-pdf-active) #chart-float-tip,body:not(.rpt-pdf-active) #scroll-top-btn,body:not(.rpt-pdf-active) #formula-modal,body:not(.rpt-pdf-active) #rpt-other-trainers-modal,body:not(.rpt-pdf-active) #esc-sessions-modal,body:not(.rpt-pdf-active) #rpt-pdf-preview-modal,body:not(.rpt-pdf-active) .ca-bar,body:not(.rpt-pdf-active) .report-no-print,body:not(.rpt-pdf-active) #rpt-present-bar{display:none!important}
+  body:not(.rpt-pdf-active) main#main-viewport-container,body:not(.rpt-pdf-active) main#main-viewport-container > div,body:not(.rpt-pdf-active) main#main-viewport-container > div > div{display:block!important;padding:0!important;margin:0!important;max-width:none!important;min-height:0!important;background:#FFFFFF!important}
+  body:not(.rpt-pdf-active) main section[role="tabpanel"]{display:none!important}
+  body:not(.rpt-pdf-active) main section#panel-report{position:static!important;background:#FFFFFF!important;padding:0!important;display:block!important}
+  body:not(.rpt-pdf-active) #panel-report .rpt-sheet{display:block!important;border:none!important;box-shadow:none!important;padding:0!important;max-width:none!important}
+  body:not(.rpt-pdf-active) .rpt-sec-block{display:block!important;padding-top:10px!important}
+  body:not(.rpt-pdf-active) .overflow-x-auto{overflow:visible!important}
+  body:not(.rpt-pdf-active) table{min-width:0!important;width:100%!important;font-size:10px!important}
 }
 </style></head><body class="dense bg-surface font-body-md text-on-surface antialiased">
 <!-- SPREADSHEET LOADING OVERLAY (Ringan & Cepat) -->
@@ -377,6 +659,16 @@ body.dense .em-toolbar{padding:10px}
 
     <!-- Right Controls Area -->
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div id="global-year-filter-wrap" class="inline-flex items-center gap-1 px-2 py-1 rounded border border-outline-variant bg-white text-xs text-on-surface transition-colors" title="Filter Tahun untuk seluruh sheet dashboard">
+        <span class="material-symbols-outlined text-[15px] text-primary shrink-0">calendar_today</span>
+        <label for="global-year-filter" class="sr-only">Filter Tahun Global</label>
+        <select id="global-year-filter" data-global-year-select aria-label="Filter Tahun Global" onchange="setGlobalYearFilter(this.value)" class="bg-transparent text-[12px] font-semibold text-on-surface focus:outline-none cursor-pointer pr-0.5">
+          <option value="ALL">Semua Tahun</option>
+        </select>
+        <button type="button" id="global-year-reset-btn" onclick="setGlobalYearFilter('ALL')" class="hidden inline-flex items-center justify-center text-outline hover:text-error leading-none cursor-pointer ml-0.5" title="Reset ke Semua Tahun" aria-label="Reset filter tahun">
+          <span class="material-symbols-outlined text-[14px]">close</span>
+        </button>
+      </div>
       <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-success-container border border-tertiary-fixed-dim/40 text-[11.5px] text-on-success-container font-medium">
         <span class="w-1.5 h-1.5 rounded-full bg-success" id="header-live-dot"></span>
         <span class="font-medium" id="header-live-text">Menyinkronkan</span>
@@ -433,6 +725,12 @@ body.dense .em-toolbar{padding:10px}
         <button data-monitor-tab="13" aria-controls="panel-report" aria-selected="false" class="monitor-tab tab-trigger shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded text-xs border border-transparent text-on-surface-variant hover:bg-surface-container font-medium cursor-pointer" id="tab-btn-13" onclick="switchDashboardTab(13)" role="tab" type="button">
           <span class="material-symbols-outlined text-[16px]">summarize</span><span>Laporan &amp; Ekspor</span>
         </button>
+        <button data-monitor-tab="14" aria-controls="panel-mitra" aria-selected="false" class="monitor-tab tab-trigger shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded text-xs border border-transparent text-on-surface-variant hover:bg-surface-container font-medium cursor-pointer" id="tab-btn-14" onclick="switchDashboardTab(14)" role="tab" type="button">
+          <span class="material-symbols-outlined text-[16px]">handshake</span><span>Mitra &amp; Kontraktor</span>
+        </button>
+        <button data-monitor-tab="15" aria-controls="panel-mekanikal" aria-selected="false" class="monitor-tab tab-trigger shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded text-xs border border-transparent text-on-surface-variant hover:bg-surface-container font-medium cursor-pointer" id="tab-btn-15" onclick="switchDashboardTab(15)" role="tab" type="button">
+          <span class="material-symbols-outlined text-[16px]">build</span><span>Mekanikal</span>
+        </button>
       </nav>
 
       <!-- Right Gradient Fade Indicator -->
@@ -463,6 +761,12 @@ body.dense .em-toolbar{padding:10px}
 </div>
 <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-container bg-surface-container-lowest px-3 py-2 shadow-xs" id="compliance-work-area-bar">
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div class="flex items-center gap-2" id="compliance-year-filter-wrap">
+      <label for="compliance-year-filter" class="font-sans text-xs font-medium text-on-surface-variant">Tahun</label>
+      <select id="compliance-year-filter" data-global-year-select aria-label="Filter Tahun Kepatuhan Pelatihan" onchange="setGlobalYearFilter(this.value)" class="px-2.5 py-1 text-xs font-semibold text-on-surface rounded border border-outline-variant bg-surface-container-low">
+        <option value="ALL">Semua Tahun</option>
+      </select>
+    </div>
     <div class="flex items-center gap-2" id="compliance-work-area-wrap">
       <label for="compliance-work-area-filter" class="font-sans text-xs font-medium text-on-surface-variant">Work Area</label>
       <select id="compliance-work-area-filter" aria-label="Filter Work Area Internal" onchange="setComplianceWorkArea(this.value)" class="px-2.5 py-1 text-xs font-medium text-on-surface">
@@ -976,6 +1280,11 @@ body.dense .em-toolbar{padding:10px}
         <span>Dashboard Assessment HE</span>
         <span id="op-subtab-count-assessment" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant">0</span>
       </button>
+      <button type="button" id="op-subtab-btn-fleet" role="tab" aria-selected="false" aria-controls="op-subpanel-fleet" data-op-subtab="fleet" onclick="switchOperatorSubTab('fleet')" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-md font-label-md text-label-md font-medium text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">
+        <span class="material-symbols-outlined text-[18px]">local_shipping</span>
+        <span>Populasi Armada (unit_List)</span>
+        <span id="op-subtab-count-fleet" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant">0</span>
+      </button>
     </div>
     <span class="font-label-sm text-label-sm text-on-surface-variant px-2" id="op-subtab-source-summary">Sumber: Google Sheets heRecord</span>
   </div>
@@ -1173,6 +1482,24 @@ body.dense .em-toolbar{padding:10px}
       </div>
     </div>
 
+    <!-- Kombinasi Armada Fisik (unit_List) vs Kesiapan Operator Refresh -->
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm" id="op-refresh-unitlist-card">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container pb-2">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-secondary text-[20px]">local_shipping</span>
+            <span class="font-headline-sm text-headline-sm font-semibold text-on-surface">Kombinasi Unit Fisik (unit_List) vs Operator Refresh</span>
+          </div>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Perbandingan populasi unit fisik alat berat di site terhadap operator Refresh Done &amp; Undone serta rasio operator per unit.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-mono text-label-sm text-on-surface-variant" id="op-refresh-unitlist-badge">Memuat unit_List...</span>
+          <button type="button" onclick="switchOperatorSubTab('fleet')" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high font-label-sm text-label-sm font-medium text-primary cursor-pointer transition-colors">Lihat Rincian 336 Unit &rarr;</button>
+        </div>
+      </div>
+      <div id="op-refresh-unitlist-chart" class="w-full overflow-x-auto"><p class="py-6 text-center font-body-sm text-body-sm text-on-surface-variant">Menyiapkan grafik kombinasi unit_List &times; heRecord...</p></div>
+    </div>
+
     <!-- Database Refresh Operator Table with Filter -->
     <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-surface-container pb-2">
@@ -1214,6 +1541,8 @@ body.dense .em-toolbar{padding:10px}
               <th class="py-2 px-3">Tanggal</th>
               <th class="py-2 px-3 text-right">Durasi</th>
               <th class="py-2 px-3">Status Refresher</th>
+              <th class="py-2 px-3 text-right">Pre-Test</th>
+              <th class="py-2 px-3 text-right">Post-Test</th>
               <th class="py-2 px-3">Trainer</th>
               <th class="py-2 px-3">Keterangan</th>
             </tr>
@@ -1416,6 +1745,9 @@ body.dense .em-toolbar{padding:10px}
               <th class="py-2 px-3">Tgl Mulai</th>
               <th class="py-2 px-3">Tgl Selesai</th>
               <th class="py-2 px-3 text-right">Durasi (Jam)</th>
+              <th class="py-2 px-3 text-right">Pre-Test</th>
+              <th class="py-2 px-3 text-right">Post-Test</th>
+              <th class="py-2 px-3 text-right">&Delta;</th>
               <th class="py-2 px-3">Trainer</th>
               <th class="py-2 px-3">Keterangan</th>
               <th class="py-2 px-3">Sheet Asal</th>
@@ -1529,6 +1861,96 @@ body.dense .em-toolbar{padding:10px}
       </div>
     </div>
 
+    <!-- Analisis Nilai Pre-Test & Post-Test (Per Unit, Departemen, Crew/Posisi, Company, Pelatih, Operator) -->
+    <div id="he-assess-score-card" class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-space-sm">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-surface-container pb-2.5">
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-secondary text-[20px]">analytics</span>
+            <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Analisis Nilai Pre-Test &amp; Post-Test (Assessment &amp; Evaluasi HE)</h3>
+            <button type="button" onclick="openFormulaModal('kpi-he-assess-scores')" class="text-outline hover:text-primary transition-colors cursor-pointer" title="Lihat rumus perhitungan Pre-Test &amp; Post-Test">
+              <span class="material-symbols-outlined text-[15px]">info</span>
+            </button>
+          </div>
+          <p id="he-assess-score-scope-note" class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Memuat nilai Pre-Test &amp; Post-Test dari tab heRecord...</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <label for="he-assess-score-scope" class="font-label-sm text-label-sm text-on-surface-variant">Sumber:</label>
+          <select id="he-assess-score-scope" onchange="setHeScoreScope(this.value)" class="px-2.5 py-1 bg-surface-container-low border border-surface-container rounded font-label-md text-label-md text-on-surface focus:outline-none focus:border-secondary">
+            <option value="auto">Otomatis (Assessment / Semua Bernilai)</option>
+            <option value="assessment">Khusus Assessment HE</option>
+            <option value="training">Khusus Training HE</option>
+            <option value="refresh">Khusus Refresh Operator</option>
+            <option value="all">Semua Rekaman heRecord</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 3 Mini KPI Skor Pre-Test & Post-Test -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-space-sm">
+        <div class="rounded-lg bg-surface-container-low border border-surface-container p-3 flex flex-col justify-between">
+          <span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Avg Nilai Pre-Test</span>
+          <span id="heScoreKpiPre" class="font-headline-md text-headline-md font-bold text-[#8A6421] mt-1 font-mono tabular-nums">—</span>
+          <span id="heScoreKpiPreSub" class="font-label-sm text-[11px] text-on-surface-variant mt-1">Belum ada data</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-low border border-surface-container p-3 flex flex-col justify-between">
+          <span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Avg Nilai Post-Test</span>
+          <span id="heScoreKpiPost" class="font-headline-md text-headline-md font-bold text-[#15803D] mt-1 font-mono tabular-nums">—</span>
+          <span id="heScoreKpiPostSub" class="font-label-sm text-[11px] text-on-surface-variant mt-1">Belum ada data</span>
+        </div>
+        <div class="rounded-lg bg-surface-container-low border border-surface-container p-3 flex flex-col justify-between">
+          <span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Rekaman Bernilai</span>
+          <span id="heScoreKpiCoverage" class="font-headline-md text-headline-md font-bold text-on-surface mt-1 font-mono tabular-nums">0</span>
+          <span id="heScoreKpiCoverageSub" class="font-label-sm text-[11px] text-on-surface-variant mt-1">0 peserta unik</span>
+        </div>
+      </div>
+
+      <!-- Switcher Dimensi Rata-rata + Pencarian -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 pt-1">
+        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Dimensi rata-rata nilai Pre-Test dan Post-Test" id="he-score-dim-tabs">
+          <button type="button" data-he-score-dim="unit" aria-pressed="true" onclick="setHeScoreDim('unit')" class="px-2.5 py-1.5 rounded-md font-label-sm text-label-sm font-semibold bg-primary text-on-primary shadow-xs cursor-pointer transition-colors">Per Unit</button>
+          <button type="button" data-he-score-dim="department" aria-pressed="false" onclick="setHeScoreDim('department')" class="px-2.5 py-1.5 rounded-md font-label-sm text-label-sm font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">Per Departemen</button>
+          <button type="button" data-he-score-dim="crew" aria-pressed="false" onclick="setHeScoreDim('crew')" class="px-2.5 py-1.5 rounded-md font-label-sm text-label-sm font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">Per Crew / Posisi</button>
+          <button type="button" data-he-score-dim="company" aria-pressed="false" onclick="setHeScoreDim('company')" class="px-2.5 py-1.5 rounded-md font-label-sm text-label-sm font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">Per Company</button>
+          <button type="button" data-he-score-dim="trainer" aria-pressed="false" onclick="setHeScoreDim('trainer')" class="px-2.5 py-1.5 rounded-md font-label-sm text-label-sm font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">Per Pelatih</button>
+          <button type="button" data-he-score-dim="operator" aria-pressed="false" onclick="setHeScoreDim('operator')" class="px-2.5 py-1.5 rounded-md font-label-sm text-label-sm font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer transition-colors">Per Operator / Peserta</button>
+        </div>
+        <div class="relative">
+          <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] text-outline">search</span>
+          <input type="text" id="he-assess-score-search" oninput="setHeScoreSearchDebounced(this.value)" placeholder="Filter unit, dept, pelatih, peserta..." class="pl-8 pr-3 py-1 bg-surface-container-low border border-surface-container rounded font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-secondary w-60">
+        </div>
+      </div>
+
+      <!-- Grafik Paired Bar Avg Pre-Test vs Avg Post-Test -->
+      <div class="rounded-lg border border-surface-container bg-surface-container-low/40 p-3 flex flex-col gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span id="he-assess-score-chart-sub" class="font-label-sm text-label-sm text-on-surface-variant">Rata-rata Nilai Pre-Test vs Post-Test</span>
+          <div class="flex flex-wrap items-center gap-3 font-label-sm text-[11px] text-on-surface-variant">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs bg-[#B8862D]/75 inline-block"></span>Avg Pre-Test</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs bg-[#15803D] inline-block"></span>Avg Post &ge; 80</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs bg-[#B8862D] inline-block"></span>Post 65–79</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs bg-[#C83232] inline-block"></span>Post &lt; 65</span>
+          </div>
+        </div>
+        <div id="he-assess-score-chart" class="w-full overflow-x-auto"></div>
+      </div>
+
+      <!-- Tabel Rata-rata Nilai Pre-Test & Post-Test sesuai Dimensi -->
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-label-md text-label-md font-semibold text-on-surface">Rincian Rata-rata Nilai Pre-Test &amp; Post-Test</span>
+          <span id="he-assess-score-table-count" class="font-mono text-label-sm text-on-surface-variant">0 Grup</span>
+        </div>
+        <div class="overflow-x-auto border border-surface-container rounded">
+          <table class="w-full text-left font-body-sm text-body-sm whitespace-nowrap" id="he-assess-score-table">
+            <thead class="bg-surface-container-low text-on-surface-variant font-label-md uppercase border-b border-surface-container" id="he-assess-score-thead"></thead>
+            <tbody class="divide-y divide-surface-container" id="he-assess-score-tbody"></tbody>
+            <tfoot id="he-assess-score-tfoot"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- Charts Row 1: Assessment KIMPER & Status KIMPER -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-md">
       <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm">
@@ -1637,6 +2059,9 @@ body.dense .em-toolbar{padding:10px}
               <th class="py-2 px-3">Tanggal</th>
               <th class="py-2 px-3">Assessment KIMPER</th>
               <th class="py-2 px-3">Status KIMPER</th>
+              <th class="py-2 px-3 text-right">Pre-Test</th>
+              <th class="py-2 px-3 text-right">Post-Test</th>
+              <th class="py-2 px-3 text-right">&Delta;</th>
               <th class="py-2 px-3">Trainer / Assessor</th>
               <th class="py-2 px-3">Keterangan</th>
               <th class="py-2 px-3">Sheet Asal</th>
@@ -1650,6 +2075,183 @@ body.dense .em-toolbar{padding:10px}
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="changeHeAssessPage(-1)" id="he-assess-prev-btn" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high font-label-sm text-label-sm text-on-surface disabled:opacity-40">Sebelumnya</button>
           <button type="button" onclick="changeHeAssessPage(1)" id="he-assess-next-btn" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high font-label-sm text-label-sm text-on-surface disabled:opacity-40">Berikutnya</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- SUB-PANEL 4: POPULASI ARMADA (unit_List) x KESIAPAN OPERATOR HE         -->
+  <!-- ======================================================================= -->
+  <div id="op-subpanel-fleet" role="tabpanel" aria-labelledby="op-subtab-btn-fleet" class="hidden flex flex-col gap-space-md w-full">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface-container-low border border-surface-container font-label-sm text-label-sm text-on-surface-variant">
+      <span id="op-fleet-source-badge">Sumber: Google Sheets unit_List dikombinasikan dengan heRecord (Refresh, Training HE &amp; Assessment KIMPER)</span>
+    </div>
+
+    <!-- 4 KPI Cards Populasi Armada -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md">
+      <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between">
+        <div class="flex items-start justify-between">
+          <div class="flex flex-col">
+            <span class="font-label-md text-label-md text-on-surface-variant uppercase">Total Unit Fisik Site</span>
+            <span class="font-display-lg text-display-lg text-on-surface mt-1 tracking-tight tabular-nums" id="opFleetKpiTotal">0</span>
+          </div>
+          <div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary">
+            <span class="material-symbols-outlined text-[22px]">local_shipping</span>
+          </div>
+        </div>
+        <div class="mt-space-md pt-space-xs text-on-surface-variant font-label-sm text-label-sm border-t border-surface-container/60" id="opFleetKpiTotalSub">0 HE Operasional • 0 Pendukung</div>
+      </div>
+
+      <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between">
+        <div class="flex items-start justify-between">
+          <div class="flex flex-col">
+            <span class="font-label-md text-label-md text-on-surface-variant uppercase">Kategori &amp; Manufaktur</span>
+            <span class="font-display-lg text-display-lg text-on-surface mt-1 tracking-tight tabular-nums" id="opFleetKpiCatMfg">0 / 0</span>
+          </div>
+          <div class="w-10 h-10 rounded-lg bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed">
+            <span class="material-symbols-outlined text-[22px]">category</span>
+          </div>
+        </div>
+        <div class="mt-space-md pt-space-xs text-on-surface-variant font-label-sm text-label-sm border-t border-surface-container/60" id="opFleetKpiCatMfgSub">Kategori Unit • Merek Manufaktur</div>
+      </div>
+
+      <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between">
+        <div class="flex items-start justify-between">
+          <div class="flex flex-col">
+            <span class="font-label-md text-label-md text-on-surface-variant uppercase">Rasio Op Refresh / Unit HE</span>
+            <span class="font-display-lg text-display-lg text-on-surface mt-1 tracking-tight tabular-nums" id="opFleetKpiRatio">—</span>
+          </div>
+          <div class="w-10 h-10 rounded-lg bg-tertiary-fixed flex items-center justify-center text-on-tertiary-fixed">
+            <span class="material-symbols-outlined text-[22px]">group_work</span>
+          </div>
+        </div>
+        <div class="mt-space-md pt-space-xs text-on-surface-variant font-label-sm text-label-sm border-t border-surface-container/60" id="opFleetKpiRatioSub">Operator Done ÷ Unit HE Operasional</div>
+      </div>
+
+      <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col justify-between">
+        <div class="flex items-start justify-between">
+          <div class="flex flex-col min-w-0">
+            <span class="font-label-md text-label-md text-on-surface-variant uppercase">Kategori &amp; Merek Terbanyak</span>
+            <span class="font-headline-lg text-headline-lg font-bold text-on-surface mt-1 tracking-tight break-words leading-tight text-[clamp(1rem,1.7vw,1.35rem)]" id="opFleetKpiTop">—</span>
+          </div>
+          <div class="w-10 h-10 shrink-0 ml-2 rounded-lg bg-surface-container flex items-center justify-center text-secondary">
+            <span class="material-symbols-outlined text-[22px]">precision_manufacturing</span>
+          </div>
+        </div>
+        <div class="mt-space-md pt-space-xs text-on-surface-variant font-label-sm text-label-sm border-t border-surface-container/60" id="opFleetKpiTopSub">Top Manufaktur: —</div>
+      </div>
+    </div>
+
+    <!-- Grafik Kombinasi Utama: Unit Fisik vs Operator Refresh Done & Undone -->
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container pb-2">
+        <div>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Grafik Kombinasi: Populasi Unit Fisik (unit_List) vs Kesiapan Operator HE</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="op-fleet-combo-sub">Membandingkan jumlah unit fisik per rumpun armada dengan operator Refresh Done/Undone serta rasio operator per unit.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 font-label-sm text-label-sm text-on-surface-variant">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#B8862D]"></span>Unit Fisik</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#15803D]"></span>Refresh Done</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#C83232]"></span>Refresh Undone</span>
+        </div>
+      </div>
+      <div id="op-fleet-combo-chart" class="w-full overflow-x-auto"></div>
+    </div>
+
+    <!-- 2 Grafik Distribusi unit_List: Kategori Unit & Manufaktur -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-md">
+      <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm">
+        <div class="flex items-center justify-between border-b border-surface-container pb-2">
+          <span class="font-headline-sm text-headline-sm font-semibold text-on-surface">Top 15 Kategori Unit Fisik (unit_List)</span>
+          <span class="font-mono text-label-sm text-on-surface-variant" id="op-fleet-cat-total">0 Unit</span>
+        </div>
+        <div id="op-fleet-cat-chart" class="flex flex-col gap-2 mt-1"></div>
+      </div>
+      <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm">
+        <div class="flex items-center justify-between border-b border-surface-container pb-2">
+          <span class="font-headline-sm text-headline-sm font-semibold text-on-surface">Top 12 Manufaktur / Merek Armada</span>
+          <span class="font-mono text-label-sm text-on-surface-variant" id="op-fleet-mfg-total">0 Merek</span>
+        </div>
+        <div id="op-fleet-mfg-chart" class="flex flex-col gap-2 mt-1"></div>
+      </div>
+    </div>
+
+    <!-- Tabel Matriks Kombinasi Rumpun Armada (unit_List x heRecord) -->
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container pb-2">
+        <div>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Matriks Kombinasi Armada Fisik (unit_List) &times; Operator &amp; Training HE</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Rekonsiliasi jumlah unit fisik, manufaktur utama, progres Refresh Operator, Training HE, Assessment KIMPER, dan rasio operator siap kerja per unit.</p>
+        </div>
+        <span class="font-mono text-label-sm text-on-surface-variant" id="op-fleet-matrix-count">—</span>
+      </div>
+      <div class="overflow-x-auto border border-surface-container rounded">
+        <table class="w-full text-left font-body-sm text-body-sm whitespace-nowrap">
+          <thead class="bg-surface-container-low text-on-surface-variant font-label-md uppercase border-b border-surface-container">
+            <tr>
+              <th class="py-2 px-3">Rumpun Armada HE</th>
+              <th class="py-2 px-3 text-right">Unit Fisik</th>
+              <th class="py-2 px-3">Manufaktur Utama</th>
+              <th class="py-2 px-3 text-right">Refresh Total</th>
+              <th class="py-2 px-3 text-right">Done</th>
+              <th class="py-2 px-3 text-right">Undone</th>
+              <th class="py-2 px-3 text-right">% Done</th>
+              <th class="py-2 px-3 text-right">Training HE</th>
+              <th class="py-2 px-3 text-right">KIMPER Pass</th>
+              <th class="py-2 px-3 text-right">Rasio Op/Unit</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-surface-container" id="op-fleet-matrix-tbody"></tbody>
+          <tfoot class="bg-surface-container-high font-semibold text-on-surface" id="op-fleet-matrix-tfoot"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- Direktori Lengkap Unit Fisik (unit_List) -->
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-surface-container pb-2">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-[20px]">table_rows</span>
+          <span class="font-headline-sm text-headline-sm font-semibold text-on-surface">Direktori Lengkap Unit Fisik (unit_List)</span>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="relative">
+            <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] text-outline">search</span>
+            <input type="text" id="op-fleet-search" oninput="filterFleetDirectoryDebounced()" placeholder="Cari no lambung, model, merek..." class="pl-8 pr-3 py-1 bg-surface-container-low border border-surface-container rounded font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-secondary w-52">
+          </div>
+          <select id="op-fleet-fam-filter" onchange="filterFleetDirectory()" class="px-2.5 py-1 bg-surface-container-low border border-surface-container rounded font-label-md text-label-md text-on-surface focus:outline-none focus:border-secondary">
+            <option value="ALL">Semua Rumpun</option>
+          </select>
+          <select id="op-fleet-cat-filter" onchange="filterFleetDirectory()" class="px-2.5 py-1 bg-surface-container-low border border-surface-container rounded font-label-md text-label-md text-on-surface focus:outline-none focus:border-secondary">
+            <option value="ALL">Semua Kategori</option>
+          </select>
+          <select id="op-fleet-mfg-filter" onchange="filterFleetDirectory()" class="px-2.5 py-1 bg-surface-container-low border border-surface-container rounded font-label-md text-label-md text-on-surface focus:outline-none focus:border-secondary">
+            <option value="ALL">Semua Manufaktur</option>
+          </select>
+          <span class="font-mono text-label-sm text-on-surface-variant" id="op-fleet-dir-count">Menampilkan 0</span>
+        </div>
+      </div>
+      <div class="overflow-x-auto border border-surface-container rounded">
+        <table class="w-full text-left font-body-sm text-body-sm whitespace-nowrap">
+          <thead class="bg-surface-container-low text-on-surface-variant font-label-md uppercase border-b border-surface-container">
+            <tr>
+              <th class="py-2 px-3">No</th>
+              <th class="py-2 px-3">No. Lambung</th>
+              <th class="py-2 px-3">Kategori Unit</th>
+              <th class="py-2 px-3">Deskripsi Unit</th>
+              <th class="py-2 px-3">Manufaktur</th>
+              <th class="py-2 px-3">Rumpun Armada</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-surface-container" id="op-fleet-dir-tbody"></tbody>
+        </table>
+      </div>
+      <div class="flex items-center justify-between pt-2">
+        <span class="font-mono text-label-sm text-on-surface-variant" id="op-fleet-dir-page-info">Halaman 1 dari 1</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="changeFleetDirPage(-1)" id="op-fleet-dir-prev-btn" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high font-label-sm text-label-sm text-on-surface disabled:opacity-40">Sebelumnya</button>
+          <button type="button" onclick="changeFleetDirPage(1)" id="op-fleet-dir-next-btn" class="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high font-label-sm text-label-sm text-on-surface disabled:opacity-40">Berikutnya</button>
         </div>
       </div>
     </div>
@@ -1694,10 +2296,19 @@ body.dense .em-toolbar{padding:10px}
       </button>
     </div>
 
-    <!-- Active Indicator Text & Dot -->
-    <div class="flex items-center gap-2 text-label-sm font-mono text-on-surface-variant px-2">
-      <span class="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" id="mp-subtab-indicator-dot"></span>
-      <span id="mp-subtab-indicator-text">Tenaga Kerja Organik (MDKA)</span>
+    <!-- Active Indicator Text & Filter Tahun Masuk -->
+    <div class="flex flex-wrap items-center gap-2.5 text-label-sm text-on-surface-variant px-2">
+      <div class="inline-flex items-center gap-1.5">
+        <label for="mp-year-filter" class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Tahun Masuk</label>
+        <select id="mp-year-filter" data-global-year-select aria-label="Filter Tahun Masuk Tenaga Kerja" onchange="setGlobalYearFilter(this.value)" class="px-2.5 py-1 text-xs font-semibold bg-surface-container-low border border-outline-variant rounded-md text-on-surface focus:outline-none focus:border-primary cursor-pointer">
+          <option value="ALL">Semua Tahun</option>
+        </select>
+      </div>
+      <span class="hidden sm:inline-block h-4 w-px bg-surface-container"></span>
+      <div class="flex items-center gap-2 font-mono">
+        <span class="w-2 h-2 rounded-full bg-on-tertiary-container animate-pulse" id="mp-subtab-indicator-dot"></span>
+        <span id="mp-subtab-indicator-text">Tenaga Kerja Organik (MDKA)</span>
+      </div>
     </div>
   </div>
 
@@ -1942,6 +2553,181 @@ body.dense .em-toolbar{padding:10px}
 <!-- ========================================================================= -->
 <section aria-labelledby="tab-btn-9" class="flex flex-col gap-space-md w-full" id="panel-summary" role="tabpanel">
 <div class="hero-banner relative overflow-hidden rounded-lg min-h-[124px] sm:min-h-[164px] flex items-center"><div class="relative z-10 px-md sm:px-lg py-md pr-[38%] sm:pr-[36%]"><div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/12 text-white/90 text-[11.5px] font-medium mb-2"><span class="w-1.5 h-1.5 rounded-full bg-[#68B89A]"></span><span>Monitoring Terintegrasi Site Pani</span></div><h2 class="font-headline-md text-headline-md font-semibold text-white">Ringkasan Eksekutif</h2><p class="font-body-sm text-body-sm text-slate-200 mt-1 max-w-xl">Kesiapan tenaga kerja, kepatuhan safety mandatory, armada operator, dan jadwal pelatihan site Pani.</p></div><div class="absolute inset-y-0 right-2 sm:right-8 pt-3 flex items-end gap-1 sm:gap-3 pointer-events-none select-none" aria-hidden="true"><img src="ambassador-1.webp" alt="" decoding="async" class="hidden sm:block h-full w-auto max-h-full object-contain"/><img src="ambassador-2.webp" alt="" decoding="async" class="h-full w-auto max-h-full object-contain"/></div></div>
+<!-- Filter Tahun Ringkasan (tersinkron ke semua sheet) -->
+<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-container bg-surface-container-lowest px-3 py-2 shadow-xs" id="summary-year-filter-bar">
+  <div class="flex flex-wrap items-center gap-2.5">
+    <span class="inline-flex items-center gap-1.5 font-sans text-xs font-semibold text-on-surface">
+      <span class="material-symbols-outlined text-[16px] text-primary">calendar_month</span>
+      <span>Filter Tahun</span>
+    </span>
+    <select id="summary-year-filter" data-global-year-select aria-label="Filter Tahun Ringkasan Eksekutif" onchange="setGlobalYearFilter(this.value)" class="px-2.5 py-1 text-xs font-semibold text-on-surface bg-surface-container-low border border-outline-variant rounded-md focus:outline-none focus:border-primary cursor-pointer">
+      <option value="ALL">Semua Tahun</option>
+    </select>
+    <span data-global-year-badge class="rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-[11px] font-semibold text-on-surface-variant">Semua Tahun</span>
+  </div>
+  <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+    <span id="summary-year-scope-note" class="hidden sm:inline font-body-sm text-[11.5px]">Menampilkan seluruh periode lintas semua sheet</span>
+    <button type="button" data-global-year-reset onclick="setGlobalYearFilter('ALL')" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded bg-error-container text-on-error-container text-[11px] font-semibold cursor-pointer hover:opacity-90">
+      <span class="material-symbols-outlined text-[13px]">restart_alt</span>
+      <span>Reset Tahun</span>
+    </button>
+    <button type="button" onclick="switchDashboardTab(13)" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1D3B2F] hover:bg-[#162E24] text-white text-[11.5px] font-semibold cursor-pointer transition-colors" title="Buka Laporan Lengkap & Ekspor PDF/Excel">
+      <span class="material-symbols-outlined text-[14px]">summarize</span>
+      <span>Laporan &amp; Ekspor</span>
+    </button>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CARD KHUSUS: EXECUTIVE SUMMARY & KPI DASHBOARD SCORECARD                  -->
+<!-- ========================================================================= -->
+<section aria-labelledby="esc-summary-title" class="esc-card" id="exec-scorecard-card">
+  <div class="esc-inner">
+    <div class="esc-header">
+      <div>
+        <h3 class="esc-title" id="esc-summary-title">EXECUTIVE SUMMARY &amp; KPI DASHBOARD</h3>
+        <div class="esc-meta-row">
+          <span class="esc-gold-rule" aria-hidden="true"></span>
+          <span>Reporting period: <strong id="esc-summary-period-text" class="font-semibold text-[#1D3B2F]">—</strong></span>
+          <span class="text-[#C7C0B0]" aria-hidden="true">|</span>
+          <span>Prepared by: <strong class="font-semibold text-[#1D3B2F]">Learning &amp; Development</strong></span>
+        </div>
+      </div>
+      <img src="Logo-MGR-Long-default.png" alt="Merdeka Gold Resources" decoding="async" class="esc-logo"/>
+    </div>
+
+    <div class="esc-subbar">
+      <div class="flex flex-wrap items-center gap-2">
+        <h4 class="esc-snapshot-heading" id="esc-summary-snapshot-heading">Weekly Performance Snapshot</h4>
+        <div id="esc-summary-filter-tags" class="hidden flex flex-wrap items-center gap-1"></div>
+      </div>
+      <div class="esc-controls">
+        <div class="esc-seg" role="group" aria-label="Mode periode Executive Scorecard">
+          <button type="button" data-esc-mode="week" aria-pressed="true" onclick="setExecScorecardMode('week')" class="esc-seg-btn is-active">Weekly</button>
+          <button type="button" data-esc-mode="month" aria-pressed="false" onclick="setExecScorecardMode('month')" class="esc-seg-btn">Monthly</button>
+          <button type="button" data-esc-mode="year" aria-pressed="false" onclick="setExecScorecardMode('year')" class="esc-seg-btn">Yearly</button>
+          <button type="button" data-esc-mode="all" aria-pressed="false" onclick="setExecScorecardMode('all')" class="esc-seg-btn">All</button>
+        </div>
+        <button type="button" id="esc-prev-btn" onclick="stepExecScorecardPeriod(-1)" class="esc-ctrl-btn px-1.5" title="Periode sebelumnya" aria-label="Periode sebelumnya">
+          <span class="material-symbols-outlined text-[16px]">chevron_left</span>
+        </button>
+        <select id="esc-period-select" onchange="setExecScorecardPeriod(this.value)" aria-label="Pilih periode Executive Scorecard" class="esc-select min-w-[185px]">
+          <option value="">Memuat periode...</option>
+        </select>
+        <button type="button" id="esc-next-btn" onclick="stepExecScorecardPeriod(1)" class="esc-ctrl-btn px-1.5" title="Periode berikutnya" aria-label="Periode berikutnya">
+          <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+        </button>
+        <button type="button" id="esc-detail-toggle-btn" onclick="toggleExecScorecardDetails()" aria-pressed="true" class="esc-ctrl-btn is-active" title="Tampilkan atau ringkaskan Breakdown Program di dalam kartu">
+          <span class="material-symbols-outlined text-[15px]">view_agenda</span>
+          <span class="hidden sm:inline">Rincian</span>
+        </button>
+        <button type="button" id="esc-breakdown-btn" onclick="toggleExecScorecardBreakdown()" aria-expanded="false" class="esc-ctrl-btn" title="Lihat penjelasan angka database &amp; rumus 6 KPI Scorecard">
+          <span class="material-symbols-outlined text-[15px]">info</span>
+          <span class="hidden sm:inline">Penjelasan &amp; Rumus</span>
+        </button>
+        <button type="button" onclick="copyExecScorecardText()" class="esc-ctrl-btn" title="Salin ringkasan Scorecard KPI ke clipboard">
+          <span class="material-symbols-outlined text-[15px]">content_copy</span>
+          <span class="hidden sm:inline">Salin</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="esc-grid" id="esc-summary-grid" aria-live="polite">
+      <div class="esc-tile"><div class="esc-tile-head"><span class="esc-tile-label">TRAINING SESSIONS</span></div><div class="esc-tile-val">—</div><div class="esc-tile-sub">Memuat data...</div></div>
+      <div class="esc-tile"><div class="esc-tile-head"><span class="esc-tile-label">LEARNING HOURS</span></div><div class="esc-tile-val">—</div><div class="esc-tile-sub">Total training hours delivered</div></div>
+      <div class="esc-tile"><div class="esc-tile-head"><span class="esc-tile-label">EMPLOYEES TRAINED</span></div><div class="esc-tile-val">—</div><div class="esc-tile-sub">Unique participants</div></div>
+      <div class="esc-tile"><div class="esc-tile-head"><span class="esc-tile-label">MANDATORY COMPLIANCE</span></div><div class="esc-tile-val">—</div><div class="esc-tile-sub">Overall completion rate</div></div>
+      <div class="esc-tile"><div class="esc-tile-head"><span class="esc-tile-label">ASSESSMENTS</span></div><div class="esc-tile-val">—</div><div class="esc-tile-sub">Competency assessments</div></div>
+      <div class="esc-tile"><div class="esc-tile-head"><span class="esc-tile-label">ACTIVE INITIATIVES</span></div><div class="esc-tile-val">—</div><div class="esc-tile-sub">Memuat program aktif...</div></div>
+    </div>
+
+    <div id="esc-summary-monthly" class="esc-monthly hidden"></div>
+
+    <div id="esc-summary-breakdown" class="esc-breakdown hidden"></div>
+  </div>
+</section>
+
+<!-- Sorotan Eksekutif & Prioritas Tindakan (4 Kartu Dinamis Mengikuti Periode Scorecard) -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-sm" id="esc-summary-highlights" aria-live="polite"></div>
+
+<!-- Tren Peserta Pelatihan & Cakupan Program L&D (Safety Mandatory vs Induksi vs HE vs Non-HE) -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-space-md" id="esc-summary-trend-section">
+  <section aria-labelledby="esc-sum-trend-title" class="xl:col-span-7 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-space-sm">
+    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="esc-sum-trend-title">Tren Peserta Pelatihan (Done vs Undone)</h3>
+        <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5" id="esc-sum-trend-sub">Mengikuti periode Weekly / Monthly / Yearly pada Executive Scorecard.</p>
+      </div>
+      <div class="flex items-center gap-3 text-[11px] text-on-surface-variant">
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-[#15803D]"></span>Done</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-[#C83232]"></span>Undone</span>
+      </div>
+    </div>
+    <div id="esc-sum-trend-chart" class="w-full overflow-x-auto"><p class="py-8 text-center font-body-sm text-on-surface-variant">Memuat tren peserta...</p></div>
+  </section>
+
+  <section aria-labelledby="esc-sum-scope-title" class="xl:col-span-5 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-space-sm">
+    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="esc-sum-scope-title">Cakupan Program L&amp;D</h3>
+        <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5" id="esc-sum-scope-sub">Safety Mandatory, Induksi, HE, &amp; Non-HE pada periode aktif.</p>
+      </div>
+      <button type="button" onclick="switchDashboardTab(13)" class="text-[11.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0">Detail &rarr;</button>
+    </div>
+    <div id="esc-sum-scope-bars" class="flex flex-col gap-2 flex-1 justify-center"><p class="py-6 text-center font-body-sm text-on-surface-variant">Memuat cakupan program...</p></div>
+  </section>
+</div>
+
+<!-- Benchmark Kepatuhan Departemen (vs Target 85%) & Status Refresh Operator (Mining, Processing, Total) -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-space-md" id="esc-summary-dept-refresh-section">
+  <section aria-labelledby="esc-sum-dept-title" class="xl:col-span-7 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-space-sm">
+    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="esc-sum-dept-title">Benchmark Kepatuhan Safety per Departemen</h3>
+        <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5" id="esc-sum-dept-sub">Persentase pencapaian wajib terhadap target 85% (per akhir periode aktif).</p>
+      </div>
+      <button type="button" onclick="switchDashboardTab(1)" class="text-[11.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0">Audit Kepatuhan &rarr;</button>
+    </div>
+    <div id="esc-sum-dept-chart" class="w-full overflow-x-auto"><p class="py-6 text-center font-body-sm text-on-surface-variant">Memuat kepatuhan departemen...</p></div>
+  </section>
+
+  <section aria-labelledby="esc-sum-refresh-title" class="xl:col-span-5 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-space-sm justify-between">
+    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="esc-sum-refresh-title">Status Refresh Operator</h3>
+        <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5" id="esc-sum-refresh-sub">Refresh Mining, Refresh Processing &amp; Total Gabungan.</p>
+      </div>
+      <button type="button" onclick="switchDashboardTab(5)" class="text-[11.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0">Operator &amp; Armada &rarr;</button>
+    </div>
+    <div id="esc-sum-refresh-donuts" class="w-full my-auto"><p class="py-6 text-center font-body-sm text-on-surface-variant">Memuat status refresh operator...</p></div>
+    <div id="esc-sum-refresh-foot" class="text-[11.5px] text-on-surface-variant border-t border-surface-container pt-2 flex flex-wrap items-center justify-between gap-2 tabular-nums"></div>
+  </section>
+</div>
+
+<!-- Ringkasan Performa Trainer L&D & Evaluasi Pelatihan -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-space-md" id="esc-summary-trainer-section">
+  <section aria-labelledby="esc-sum-trainer-title" class="xl:col-span-6 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-space-sm">
+    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="esc-sum-trainer-title">Top Trainer L&amp;D — Jam Mengajar &amp; Peserta</h3>
+        <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5" id="esc-sum-trainer-sub">Kinerja pengajar L&amp;D pada periode aktif.</p>
+      </div>
+      <button type="button" onclick="switchDashboardTab(11)" class="text-[11.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0">Aktivitas Trainer &rarr;</button>
+    </div>
+    <div id="esc-sum-trainer-bars" class="flex flex-col gap-2"><p class="py-6 text-center font-body-sm text-on-surface-variant">Memuat performa trainer...</p></div>
+  </section>
+
+  <section aria-labelledby="esc-sum-eval-title" class="xl:col-span-6 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-space-sm">
+    <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="esc-sum-eval-title">Kualitas Evaluasi Pelatihan &amp; Rating Trainer</h3>
+        <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5" id="esc-sum-eval-sub">Rata-rata tertimbang (weighted average) dari survei peserta.</p>
+      </div>
+      <button type="button" onclick="switchDashboardTab(11); typeof switchTrainerActivitySubTab === 'function' && switchTrainerActivitySubTab('evaluation');" class="text-[11.5px] font-semibold text-primary hover:underline cursor-pointer shrink-0">Evaluasi &rarr;</button>
+    </div>
+    <div id="esc-sum-eval-body" class="flex flex-col gap-2.5"><p class="py-6 text-center font-body-sm text-on-surface-variant">Memuat evaluasi pelatihan...</p></div>
+  </section>
+</div>
 <!-- Executive KPIs: Klik kartu untuk lompat langsung ke rincian tab terkait -->
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-space-md">
   <article onclick="switchDashboardTab(6)" role="button" tabindex="0" title="Buka Tab Tenaga Kerja" class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm cursor-pointer group flex flex-col justify-between">
@@ -2208,9 +2994,17 @@ body.dense .em-toolbar{padding:10px}
         <span class="font-body-sm text-body-sm text-on-surface-variant" id="explorer-subtitle">Memuat daftar tab...</span>
       </div>
     </div>
-    <div class="relative w-full md:w-80">
-      <span class="material-symbols-outlined text-on-surface-variant absolute left-3 top-2.5 pointer-events-none text-[18px]">search</span>
-      <input id="explorer-search" type="text" placeholder="Cari data..." class="w-full pl-9 pr-3 py-2 bg-surface-container-low text-on-surface rounded-lg font-body-sm text-body-sm border border-surface-container focus:outline-none focus:border-secondary">
+    <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
+      <div class="inline-flex items-center gap-1.5">
+        <label for="explorer-year-filter" class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Tahun</label>
+        <select id="explorer-year-filter" data-global-year-select aria-label="Filter Tahun Data Sumber" onchange="setGlobalYearFilter(this.value)" class="px-2.5 py-2 bg-surface-container-low text-on-surface rounded-lg font-body-sm text-body-sm font-semibold border border-surface-container focus:outline-none focus:border-secondary cursor-pointer">
+          <option value="ALL">Semua Tahun</option>
+        </select>
+      </div>
+      <div class="relative flex-1 md:w-80">
+        <span class="material-symbols-outlined text-on-surface-variant absolute left-3 top-2.5 pointer-events-none text-[18px]">search</span>
+        <input id="explorer-search" type="text" placeholder="Cari data..." class="w-full pl-9 pr-3 py-2 bg-surface-container-low text-on-surface rounded-lg font-body-sm text-body-sm border border-surface-container focus:outline-none focus:border-secondary">
+      </div>
     </div>
   </div>
   <div class="flex items-center gap-1.5 flex-wrap" id="explorer-chips"></div>
@@ -2250,9 +3044,18 @@ body.dense .em-toolbar{padding:10px}
         <span id="ta-subtab-count-evaluation" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant">0</span>
       </button>
     </div>
-    <div class="flex items-center gap-2 font-label-sm text-label-sm text-on-surface-variant px-2">
-      <span class="w-2 h-2 rounded-full bg-surface-container-highest" id="ta-subtab-link-dot"></span>
-      <span id="ta-subtab-link-status">Memeriksa tautan evaluasi...</span>
+    <div class="flex flex-wrap items-center gap-2.5 font-label-sm text-label-sm text-on-surface-variant px-2">
+      <div class="inline-flex items-center gap-1.5">
+        <label for="ta-year-filter" class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Tahun</label>
+        <select id="ta-year-filter" data-global-year-select aria-label="Filter Tahun Aktivitas Trainer" onchange="setGlobalYearFilter(this.value)" class="px-2.5 py-1 text-xs font-semibold bg-surface-container-low border border-outline-variant rounded-md text-on-surface focus:outline-none focus:border-primary cursor-pointer">
+          <option value="ALL">Semua Tahun</option>
+        </select>
+      </div>
+      <span class="hidden sm:inline-block h-4 w-px bg-surface-container"></span>
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-surface-container-highest" id="ta-subtab-link-dot"></span>
+        <span id="ta-subtab-link-status">Memeriksa tautan evaluasi...</span>
+      </div>
     </div>
   </div>
 
@@ -2354,12 +3157,12 @@ body.dense .em-toolbar{padding:10px}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-space-sm mt-space-md" id="he-trainer-hours-kpi"></div>
     <p aria-live="polite" class="font-label-sm text-label-sm text-on-surface-variant mt-space-sm" id="he-trainer-hours-note"></p>
     <div class="overflow-x-auto mt-space-sm rounded border border-surface-container">
-      <table class="w-full min-w-[640px] text-left font-body-sm text-body-sm">
+      <table class="w-full min-w-[760px] text-left font-body-sm text-body-sm">
         <thead class="bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase">
-          <tr><th class="py-2.5 px-3">Nama Instruktur</th><th class="py-2.5 px-3 text-right">Peserta</th><th class="py-2.5 px-3 text-right">Sesi</th><th class="py-2.5 px-3 text-right">Jam Mengajar</th><th class="py-2.5 px-3 text-right">Jam Peserta</th></tr>
+          <tr><th class="py-2.5 px-3">Nama Instruktur</th><th class="py-2.5 px-3 text-right">Peserta</th><th class="py-2.5 px-3 text-right">Sesi</th><th class="py-2.5 px-3 text-right">Jam Mengajar</th><th class="py-2.5 px-3 text-right">Jam Peserta</th><th class="py-2.5 px-3 text-right">Avg Pre-Test</th><th class="py-2.5 px-3 text-right">Avg Post-Test</th></tr>
         </thead>
         <tbody class="divide-y divide-surface-container text-on-surface" id="he-trainer-hours-tbody">
-          <tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="5">Menunggu data heRecord...</td></tr>
+          <tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="7">Menunggu data heRecord...</td></tr>
         </tbody>
         <tfoot class="bg-surface-container-high font-semibold text-on-surface" id="he-trainer-hours-tfoot"></tfoot>
       </table>
@@ -2454,12 +3257,12 @@ body.dense .em-toolbar{padding:10px}
       <span class="font-label-sm text-label-sm text-on-surface-variant" id="he-trainer-records-result-count">0 baris</span>
     </div>
     <div class="overflow-x-auto mt-space-sm rounded border border-surface-container">
-      <table class="w-full min-w-[960px] text-left font-body-sm text-body-sm">
+      <table class="w-full min-w-[1060px] text-left font-body-sm text-body-sm">
         <thead class="bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm uppercase">
-          <tr><th class="py-2.5 px-3 w-12">No</th><th class="py-2.5 px-3">Nama Instruktur</th><th class="py-2.5 px-3">Tanggal</th><th class="py-2.5 px-3">ID</th><th class="py-2.5 px-3">Nama Operator</th><th class="py-2.5 px-3">Company</th><th class="py-2.5 px-3">Unit</th><th class="py-2.5 px-3">Kegiatan / Jenis Training</th><th class="py-2.5 px-3 text-right">Durasi (Jam)</th><th class="py-2.5 px-3">Status / Keterangan</th></tr>
+          <tr><th class="py-2.5 px-3 w-12">No</th><th class="py-2.5 px-3">Nama Instruktur</th><th class="py-2.5 px-3">Tanggal</th><th class="py-2.5 px-3">ID</th><th class="py-2.5 px-3">Nama Operator</th><th class="py-2.5 px-3">Company</th><th class="py-2.5 px-3">Unit</th><th class="py-2.5 px-3">Kegiatan / Jenis Training</th><th class="py-2.5 px-3 text-right">Durasi (Jam)</th><th class="py-2.5 px-3 text-right">Pre-Test</th><th class="py-2.5 px-3 text-right">Post-Test</th><th class="py-2.5 px-3">Status / Keterangan</th></tr>
         </thead>
         <tbody class="divide-y divide-surface-container text-on-surface" id="he-trainer-records-tbody">
-          <tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="10">Menunggu data heRecord...</td></tr>
+          <tr><td class="py-6 px-3 text-center text-on-surface-variant" colspan="12">Menunggu data heRecord...</td></tr>
         </tbody>
       </table>
     </div>
@@ -2735,6 +3538,9 @@ body.dense .em-toolbar{padding:10px}
         <span class="material-symbols-outlined">search</span>
         <input id="emp-matrix-search" type="search" oninput="onEmpMatrixSearch(this.value)" placeholder="Cari ID, nama, jabatan, section..." autocomplete="off">
       </div>
+      <select id="emp-matrix-year-select" data-global-year-select onchange="setGlobalYearFilter(this.value)" class="em-select" aria-label="Filter tahun realisasi training">
+        <option value="ALL">Semua Tahun</option>
+      </select>
       <select id="emp-matrix-dept-select" onchange="onEmpMatrixFilterChange()" class="em-select" aria-label="Filter departemen">
         <option value="ALL">Semua departemen</option>
         <option value="Mining">Mining</option>
@@ -2803,12 +3609,15 @@ body.dense .em-toolbar{padding:10px}
       <span class="w-2.5 h-2.5 rounded-full bg-[#C4912B]"></span>
       <span>Mode Presentasi Manajemen — Merdeka Gold Resources</span>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-1.5">
+      <button type="button" onclick="openReportPdfPreview()" class="rpt-btn rpt-btn-soft">
+        <span class="material-symbols-outlined">preview</span><span>Pratinjau PDF</span>
+      </button>
       <button type="button" onclick="exportReportPDF()" class="rpt-btn rpt-btn-primary">
-        <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span><span>Cetak / PDF</span>
+        <span class="material-symbols-outlined">picture_as_pdf</span><span>Cetak / PDF</span>
       </button>
       <button type="button" onclick="toggleReportPresentation(false)" class="rpt-btn">
-        <span class="material-symbols-outlined text-[16px]">close_fullscreen</span><span>Keluar Presentasi (Esc)</span>
+        <span class="material-symbols-outlined">close_fullscreen</span><span>Keluar (Esc)</span>
       </button>
     </div>
   </div>
@@ -2817,7 +3626,7 @@ body.dense .em-toolbar{padding:10px}
   <div class="rpt-page-intro report-no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-[#E6E2DA]">
     <div>
       <h2 class="font-headline-md text-headline-md font-semibold text-[#2B190B]">Laporan Mingguan &amp; Bulanan</h2>
-      <p class="font-body-sm text-body-sm text-[#6B7280]">Ringkasan presentasi manajemen — Kepatuhan Pelatihan, Operator &amp; Armada, serta Aktivitas Trainer.</p>
+      <p class="font-body-sm text-body-sm text-[#6B7280]">Ringkasan presentasi manajemen — Kepatuhan Pelatihan, Operator &amp; Armada, Aktivitas Trainer, serta Asesmen Mekanikal.</p>
     </div>
     <span class="text-xs font-medium text-[#57534E] bg-[#F7F5F0] px-2.5 py-1 rounded border border-[#E6E2DA] self-start sm:self-auto tabular-nums" id="rpt-status-pill">Menyiapkan data...</span>
   </div>
@@ -2830,8 +3639,12 @@ body.dense .em-toolbar{padding:10px}
         <div class="rpt-seg" role="group" aria-label="Mode periode laporan">
           <button type="button" data-rpt-mode="week" aria-pressed="true" onclick="setReportMode('week')" class="rpt-seg-btn is-active">Mingguan</button>
           <button type="button" data-rpt-mode="month" aria-pressed="false" onclick="setReportMode('month')" class="rpt-seg-btn">Bulanan</button>
-          <button type="button" data-rpt-mode="all" aria-pressed="false" onclick="setReportMode('all')" class="rpt-seg-btn">Semua (YTD)</button>
+          <button type="button" data-rpt-mode="year" aria-pressed="false" onclick="setReportMode('year')" class="rpt-seg-btn">Tahunan</button>
+          <button type="button" data-rpt-mode="all" aria-pressed="false" onclick="setReportMode('all')" class="rpt-seg-btn">Semua</button>
         </div>
+        <select id="rpt-year-filter" data-global-year-select onchange="setGlobalYearFilter(this.value)" aria-label="Filter tahun laporan" class="h-8 px-2.5 text-xs font-semibold text-[#1F2937] bg-white border border-[#DDD8CE] rounded cursor-pointer">
+          <option value="ALL">Semua Tahun</option>
+        </select>
         <div class="inline-flex items-center gap-1">
           <button type="button" id="rpt-prev-btn" onclick="stepReportPeriod(-1)" class="rpt-btn px-2" title="Periode sebelumnya" aria-label="Periode sebelumnya">
             <span class="material-symbols-outlined text-[16px]">chevron_left</span>
@@ -2845,26 +3658,30 @@ body.dense .em-toolbar{padding:10px}
         </div>
       </div>
 
-      <!-- Baris Kanan: Mode Presentasi + Tombol Ekspor (Simpel: 1 tombol utama) -->
+      <!-- Baris Kanan: Mode Presentasi + Tombol Ekspor -->
       <div class="flex flex-wrap items-center gap-1.5">
         <button type="button" id="rpt-present-btn" onclick="toggleReportPresentation()" class="rpt-btn rpt-btn-soft" title="Buka tampilan layar penuh khusus presentasi ke Manager (Esc untuk keluar)">
-          <span class="material-symbols-outlined text-[16px]">slideshow</span>
+          <span class="material-symbols-outlined">slideshow</span>
           <span>Presentasi</span>
         </button>
-        <button type="button" onclick="exportReportPDF()" class="rpt-btn rpt-btn-primary" title="Cetak langsung atau simpan sebagai PDF rapi ukuran A4">
-          <span class="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+        <button type="button" onclick="openReportPdfPreview()" class="rpt-btn rpt-btn-soft" title="Pratinjau tata letak PDF rapi A4 Portrait (auto-fit tanpa terpotong)">
+          <span class="material-symbols-outlined">preview</span>
+          <span>Pratinjau PDF</span>
+        </button>
+        <button type="button" onclick="exportReportPDF()" class="rpt-btn rpt-btn-primary" title="Cetak langsung atau simpan sebagai PDF A4 Portrait rapi tanpa terpotong">
+          <span class="material-symbols-outlined">picture_as_pdf</span>
           <span>Cetak / PDF</span>
         </button>
         <button type="button" onclick="exportReportExcel()" class="rpt-btn" title="Unduh workbook Excel (.xls) multi-sheet lengkap">
-          <span class="material-symbols-outlined text-[16px]">table_view</span>
+          <span class="material-symbols-outlined">table_view</span>
           <span>Excel</span>
         </button>
         <button type="button" onclick="exportReportCSV()" class="rpt-btn" title="Unduh data ringkasan laporan dalam format CSV">
-          <span class="material-symbols-outlined text-[16px]">download</span>
+          <span class="material-symbols-outlined">download</span>
           <span>CSV</span>
         </button>
         <button type="button" onclick="copyReportSummaryText()" class="rpt-btn" title="Salin teks ringkasan eksekutif untuk WhatsApp / Email / Teams">
-          <span class="material-symbols-outlined text-[16px]">content_copy</span>
+          <span class="material-symbols-outlined">content_copy</span>
           <span>Salin</span>
         </button>
       </div>
@@ -2872,23 +3689,24 @@ body.dense .em-toolbar{padding:10px}
 
     <!-- Baris Opsi Bagian & Lingkup -->
     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFECE6]">
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="text-[11.5px] font-medium text-[#6B7280]">Bagian:</span>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] font-medium text-[#6B7280]">Bagian:</span>
         <label class="rpt-check"><input type="checkbox" id="rpt-inc-compliance" checked onchange="toggleReportSection('compliance', this.checked)"><span>Kepatuhan Pelatihan</span></label>
         <label class="rpt-check"><input type="checkbox" id="rpt-inc-operator" checked onchange="toggleReportSection('operator', this.checked)"><span>Operator &amp; Armada</span></label>
         <label class="rpt-check"><input type="checkbox" id="rpt-inc-trainer" checked onchange="toggleReportSection('trainer', this.checked)"><span>Aktivitas Trainer</span></label>
+        <label class="rpt-check"><input type="checkbox" id="rpt-inc-mekanikal" checked onchange="toggleReportSection('mekanikal', this.checked)"><span>Mekanikal</span></label>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <label class="inline-flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+        <label class="inline-flex items-center gap-1.5 text-[11px] text-[#6B7280]">
           <span>Kepatuhan:</span>
-          <select id="rpt-comp-scope" onchange="setReportComplianceScope(this.value)" class="h-7 px-2 text-xs text-[#1F2937] bg-white border border-[#DDD8CE] rounded">
+          <select id="rpt-comp-scope" onchange="setReportComplianceScope(this.value)" class="rpt-sub-select text-[#1F2937] bg-white border border-[#DDD8CE] rounded">
             <option value="safety">Safety Mandatory (18 Modul)</option>
             <option value="all">Seluruh Matriks Internal</option>
           </select>
         </label>
-        <label class="inline-flex items-center gap-1.5 text-[11.5px] text-[#6B7280]">
+        <label class="inline-flex items-center gap-1.5 text-[11px] text-[#6B7280]">
           <span>HE:</span>
-          <select id="rpt-he-mode" onchange="setReportHeFilterMode(this.value)" class="h-7 px-2 text-xs text-[#1F2937] bg-white border border-[#DDD8CE] rounded">
+          <select id="rpt-he-mode" onchange="setReportHeFilterMode(this.value)" class="rpt-sub-select text-[#1F2937] bg-white border border-[#DDD8CE] rounded">
             <option value="hybrid">Refresh Master + Periode</option>
             <option value="period">Semua HE Periode</option>
             <option value="all">Semua HE Kumulatif</option>
@@ -2914,17 +3732,75 @@ body.dense .em-toolbar{padding:10px}
       </div>
       <div class="flex flex-col sm:items-end gap-1 shrink-0">
         <span class="rpt-period-chip tabular-nums" id="rpt-period-badge">—</span>
-        <span class="text-[11px] text-[#6B7280] tabular-nums" id="rpt-generated-at">Diperbarui: —</span>
+        <div class="flex flex-wrap sm:justify-end items-center gap-1" id="rpt-scope-tags"></div>
+        <span class="text-[10.5px] text-[#6B7280] tabular-nums" id="rpt-generated-at">Diperbarui: —</span>
       </div>
     </header>
 
-    <!-- Ringkasan Eksekutif (6 KPI + Grafik Tren) -->
-    <div class="flex flex-col gap-3.5">
+    <!-- Card Khusus: Executive Summary & KPI Scorecard (Sinkron dengan Periode Laporan) -->
+    <section aria-labelledby="esc-rpt-title" class="esc-card esc-card-compact rpt-print-keep" id="rpt-exec-scorecard">
+      <div class="esc-inner">
+        <div class="esc-header">
+          <div>
+            <h3 class="esc-title" id="esc-rpt-title">EXECUTIVE SUMMARY &amp; KPI DASHBOARD</h3>
+            <div class="esc-meta-row">
+              <span class="esc-gold-rule" aria-hidden="true"></span>
+              <span>Reporting period: <strong id="esc-rpt-period-text" class="font-semibold text-[#1D3B2F]">—</strong></span>
+              <span class="text-[#C7C0B0]" aria-hidden="true">|</span>
+              <span>Prepared by: <strong class="font-semibold text-[#1D3B2F]">Learning &amp; Development</strong></span>
+            </div>
+          </div>
+          <img src="Logo-MGR-Long-default.png" alt="Merdeka Gold Resources" decoding="async" class="esc-logo" style="height:30px"/>
+        </div>
+        <div class="esc-subbar">
+          <div class="flex flex-wrap items-center gap-2">
+            <h4 class="esc-snapshot-heading" id="esc-rpt-snapshot-heading">Weekly Performance Snapshot</h4>
+            <div id="esc-rpt-filter-tags" class="hidden flex flex-wrap items-center gap-1"></div>
+          </div>
+          <div class="esc-controls report-no-print">
+            <div class="esc-seg" role="group" aria-label="Mode periode Scorecard Laporan">
+              <button type="button" data-rpt-mode="week" aria-pressed="true" onclick="setReportMode('week')" class="esc-seg-btn is-active">Weekly</button>
+              <button type="button" data-rpt-mode="month" aria-pressed="false" onclick="setReportMode('month')" class="esc-seg-btn">Monthly</button>
+              <button type="button" data-rpt-mode="year" aria-pressed="false" onclick="setReportMode('year')" class="esc-seg-btn">Yearly</button>
+              <button type="button" data-rpt-mode="all" aria-pressed="false" onclick="setReportMode('all')" class="esc-seg-btn">All</button>
+            </div>
+            <button type="button" id="esc-rpt-prev-btn" onclick="stepReportPeriod(-1)" class="esc-ctrl-btn px-1.5" title="Periode sebelumnya" aria-label="Periode sebelumnya">
+              <span class="material-symbols-outlined text-[16px]">chevron_left</span>
+            </button>
+            <select id="esc-rpt-period-select" onchange="setReportPeriod(this.value)" aria-label="Pilih periode Scorecard Laporan" class="esc-select min-w-[175px]">
+              <option value="">Memuat periode...</option>
+            </select>
+            <button type="button" id="esc-rpt-next-btn" onclick="stepReportPeriod(1)" class="esc-ctrl-btn px-1.5" title="Periode berikutnya" aria-label="Periode berikutnya">
+              <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+            </button>
+            <button type="button" id="esc-rpt-detail-toggle-btn" onclick="toggleExecScorecardDetails()" aria-pressed="true" class="esc-ctrl-btn is-active" title="Tampilkan atau ringkaskan Breakdown Program di dalam kartu">
+              <span class="material-symbols-outlined text-[15px]">view_agenda</span>
+              <span class="hidden sm:inline">Rincian</span>
+            </button>
+            <button type="button" id="esc-rpt-breakdown-btn" onclick="toggleReportScorecardBreakdown()" aria-expanded="false" class="esc-ctrl-btn" title="Lihat penjelasan angka database &amp; rumus 6 KPI Scorecard">
+              <span class="material-symbols-outlined text-[15px]">info</span>
+              <span class="hidden sm:inline">Penjelasan &amp; Rumus</span>
+            </button>
+            <button type="button" onclick="copyExecScorecardText('report')" class="esc-ctrl-btn" title="Salin ringkasan Scorecard KPI ke clipboard">
+              <span class="material-symbols-outlined text-[15px]">content_copy</span>
+              <span class="hidden sm:inline">Salin</span>
+            </button>
+          </div>
+        </div>
+        <div class="esc-grid" id="esc-rpt-grid"></div>
+        <div id="esc-rpt-monthly" class="esc-monthly hidden"></div>
+        <div id="esc-rpt-breakdown" class="esc-breakdown hidden report-no-print"></div>
+      </div>
+    </section>
+
+    <!-- Ringkasan Eksekutif (6 KPI + Sorotan Utama + Grafik Tren) -->
+    <div class="flex flex-col gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#EFECE6]">
         <h3 class="text-xs font-semibold text-[#2B190B] uppercase tracking-wider">Ringkasan Eksekutif</h3>
         <span class="text-[11px] text-[#6B7280]" id="rpt-exec-meta">Done · Undone · Persentase · Jam Training</span>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" id="rpt-exec-kpis"></div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5" id="rpt-exec-kpis"></div>
+      <div class="rpt-insights-grid" id="rpt-exec-insights"></div>
 
       <!-- Grafik Tren Periode -->
       <div class="rpt-chart-box rpt-chart-hero">
@@ -2960,7 +3836,7 @@ body.dense .em-toolbar{padding:10px}
           <div class="rpt-chart-head">
             <div>
               <h4 class="rpt-chart-title">Proporsi Done vs Undone (%)</h4>
-              <p class="text-[11px] text-[#6B7280]">Kepatuhan Matriks per Akhir Periode &amp; Realisasi vs Jadwal</p>
+              <p class="text-[11px] text-[#6B7280]">Kepatuhan Matriks per Akhir Periode</p>
             </div>
           </div>
           <div id="rpt-comp-donut" class="w-full"></div>
@@ -3056,7 +3932,7 @@ body.dense .em-toolbar{padding:10px}
 
         <div class="flex flex-col gap-1.5 xl:col-span-7">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
-            <h4 class="text-xs font-semibold text-[#2B190B]">Cakupan Program Training (Safety Mandatory, HE &amp; Non-HE)</h4>
+            <h4 class="text-xs font-semibold text-[#2B190B]">Cakupan Program Training (Safety Mandatory, Induksi, HE &amp; Non-HE)</h4>
             <span class="text-[11px] text-[#6B7280] tabular-nums" id="rpt-comp-scope-count">—</span>
           </div>
           <div class="overflow-x-auto rounded border border-[#E6E2DA]">
@@ -3078,6 +3954,9 @@ body.dense .em-toolbar{padding:10px}
           </div>
         </div>
       </div>
+
+      <!-- Detail terpisah: Safety Mandatory & Induksi -->
+      <div id="rpt-comp-scope-detail" class="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-start"></div>
     </div>
 
     <!-- BAGIAN 2: OPERATOR & ARMADA -->
@@ -3097,8 +3976,8 @@ body.dense .em-toolbar{padding:10px}
         <div class="rpt-chart-box lg:col-span-5">
           <div class="rpt-chart-head">
             <div>
-              <h4 class="rpt-chart-title">Status Done vs Undone Operator &amp; KIMPER</h4>
-              <p class="text-[11px] text-[#6B7280]">Refresh Mining, Refresh Processing &amp; Assessment HE</p>
+              <h4 class="rpt-chart-title">Status Done vs Undone Refresh Operator</h4>
+              <p class="text-[11px] text-[#6B7280]">Refresh Mining, Refresh Processing &amp; Total Mining + Processing</p>
             </div>
           </div>
           <div id="rpt-op-donut" class="w-full"></div>
@@ -3268,6 +4147,109 @@ body.dense .em-toolbar{padding:10px}
           </table>
         </div>
       </div>
+
+      <!-- Kombinasi unit_List (Populasi Unit Fisik) x Operator & Training HE pada Laporan -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+        <div class="rpt-chart-box lg:col-span-7">
+          <div class="rpt-chart-head">
+            <div>
+              <h4 class="rpt-chart-title">Populasi Unit Fisik (unit_List) vs Operator Refresh (Rasio Op/Unit)</h4>
+              <p class="text-[11px] text-[#6B7280]" id="rpt-op-unitlist-combo-sub">Perbandingan armada fisik di site terhadap operator Refresh Done &amp; Undone per rumpun HE</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#B8862D]"></span>Unit Fisik</span>
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#15803D]"></span>Op Done</span>
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#C83232]"></span>Op Undone</span>
+            </div>
+          </div>
+          <div id="rpt-op-unitlist-combo-chart" class="w-full overflow-x-auto"></div>
+        </div>
+        <div class="rpt-chart-box lg:col-span-5">
+          <div class="rpt-chart-head">
+            <div>
+              <h4 class="rpt-chart-title">Top 10 Manufaktur Armada (unit_List)</h4>
+              <p class="text-[11px] text-[#6B7280]" id="rpt-op-unitlist-mfg-sub">Distribusi unit fisik berdasarkan merek/manufaktur</p>
+            </div>
+          </div>
+          <div id="rpt-op-unitlist-mfg-chart" class="w-full overflow-x-auto"></div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h4 class="text-xs font-semibold text-[#2B190B]">Matriks Kombinasi Armada Fisik (unit_List) &times; Kesiapan Operator &amp; Training HE</h4>
+          <span class="text-[11px] text-[#6B7280] tabular-nums" id="rpt-op-unitlist-count">—</span>
+        </div>
+        <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+          <table class="w-full min-w-[740px] text-left text-xs">
+            <thead class="uppercase">
+              <tr>
+                <th class="py-2 px-2.5">Rumpun Armada HE</th>
+                <th class="py-2 px-2 text-right">Unit Fisik</th>
+                <th class="py-2 px-2">Manufaktur Utama</th>
+                <th class="py-2 px-2 text-right rpt-th-done">Ref. Done</th>
+                <th class="py-2 px-2 text-right rpt-th-undone">Ref. Undone</th>
+                <th class="py-2 px-2 text-right">% Done</th>
+                <th class="py-2 px-2 text-right">Training HE</th>
+                <th class="py-2 px-2 text-right">KIMPER Pass</th>
+                <th class="py-2 px-2.5 text-right">Rasio Op/Unit</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y" id="rpt-op-unitlist-tbody"></tbody>
+            <tfoot id="rpt-op-unitlist-tfoot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <!-- Analisis Nilai Pre-Test & Post-Test HE (Per Unit, Departemen, Crew/Posisi, Company, Pelatih, Operator) -->
+      <div id="rpt-op-prepost-wrap" class="flex flex-col gap-3 pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 class="text-xs font-semibold text-[#2B190B]">Analisis Nilai Pre-Test &amp; Post-Test HE (Assessment &amp; Evaluasi)</h4>
+            <p class="text-[11px] text-[#6B7280]" id="rpt-op-prepost-sub">Rata-rata nilai Pre-Test dan Post-Test per Unit, Departemen, Crew/Posisi, Company, Pelatih, &amp; Peserta</p>
+          </div>
+          <div class="flex items-center gap-2 report-no-print">
+            <label for="rpt-op-prepost-dim" class="text-[11px] text-[#6B7280]">Kelompokkan:</label>
+            <select id="rpt-op-prepost-dim" onchange="setReportHeScoreDim(this.value)" class="h-7 px-2 text-xs text-[#1F2937] bg-white border border-[#DDD8CE] rounded">
+              <option value="unit">Per Unit Alat Berat</option>
+              <option value="department">Per Departemen</option>
+              <option value="crew">Per Crew / Posisi</option>
+              <option value="company">Per Company / Mitra</option>
+              <option value="trainer">Per Pelatih / Assessor</option>
+              <option value="operator">Per Operator / Peserta</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5" id="rpt-op-prepost-kpis"></div>
+        <div class="rpt-chart-box">
+          <div class="rpt-chart-head">
+            <div>
+              <h4 class="rpt-chart-title" id="rpt-op-prepost-chart-title">Perbandingan Avg Pre-Test vs Post-Test HE</h4>
+              <p class="text-[11px] text-[#6B7280]" id="rpt-op-prepost-chart-sub">Skala 0–100 dengan garis acuan kompetensi 80</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#B8862D]/75"></span>Pre-Test</span>
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#15803D]"></span>Post &ge; 80</span>
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#B8862D]"></span>Post 65–79</span>
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#C83232]"></span>Post &lt; 65</span>
+            </div>
+          </div>
+          <div id="rpt-op-prepost-chart" class="w-full overflow-x-auto"></div>
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-semibold text-[#2B190B]" id="rpt-op-prepost-table-title">Tabel Rata-rata Pre-Test &amp; Post-Test HE</h4>
+            <span class="text-[11px] text-[#6B7280] tabular-nums" id="rpt-op-prepost-count">—</span>
+          </div>
+          <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+            <table class="w-full min-w-[680px] text-left text-xs">
+              <thead class="uppercase" id="rpt-op-prepost-thead"></thead>
+              <tbody class="divide-y" id="rpt-op-prepost-tbody"></tbody>
+              <tfoot id="rpt-op-prepost-tfoot"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- BAGIAN 3: AKTIVITAS TRAINER -->
@@ -3278,9 +4260,9 @@ body.dense .em-toolbar{padding:10px}
           <h3 class="text-base font-semibold text-[#2B190B] leading-tight mt-0.5">Trainer, Jam Training, Peserta &amp; Hasil Evaluasi</h3>
           <p class="text-xs text-[#6B7280] mt-0.5" id="rpt-tr-subtitle">Rekap trainer aktif, jam mengajar, jam peserta (man-hours), peserta Done vs Undone &amp; Avg Score evaluasi.</p>
         </div>
-        <div class="flex items-center gap-2">
-          <select id="rpt-tr-group-filter" onchange="setReportTrainerGroupFilter(this.value)" aria-label="Filter kelompok trainer" class="report-no-print h-7 px-2 text-xs text-[#1F2937] bg-white border border-[#DDD8CE] rounded">
-            <option value="all">Semua Trainer</option>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <select id="rpt-tr-group-filter" onchange="setReportTrainerGroupFilter(this.value)" aria-label="Filter kelompok trainer" title="Filter berdasarkan kelompok trainer L&amp;D" class="report-no-print h-7 px-2 text-[11.5px] text-[#1F2937] bg-white border border-[#DDD8CE] rounded">
+            <option value="all">Semua Kelompok</option>
             <option value="roster">Semua Trainer L&amp;D</option>
             <option value="cat:learning development leader">Learning &amp; Development Leader</option>
             <option value="cat:operation">Operation</option>
@@ -3290,21 +4272,32 @@ body.dense .em-toolbar{padding:10px}
             <option value="cat:mobile maintenance">Mobile Maintenance</option>
             <option value="other">Non-L&amp;D / Lainnya</option>
           </select>
+          <select id="rpt-tr-person-filter" onchange="setReportTrainerPersonFilter(this.value)" aria-label="Pilih nama trainer" title="Pilih trainer tertentu (termasuk instruktur dari sheet heRecord)" class="report-no-print h-7 px-2 text-[11.5px] text-[#1F2937] bg-white border border-[#DDD8CE] rounded max-w-[215px]">
+            <option value="all">Semua Trainer</option>
+          </select>
+          <select id="rpt-tr-he-type-filter" onchange="setReportTrainerHeTypeFilter(this.value)" aria-label="Filter jenis training heRecord" title="Filter jenis training dari sheet heRecord (mis. Refresh M, Assessment, Familiarisasi)" class="report-no-print h-7 px-2 text-[11.5px] text-[#1F2937] bg-white border border-[#DDD8CE] rounded max-w-[215px]">
+            <option value="all">Semua Sumber &amp; Jenis</option>
+          </select>
           <span class="rpt-sec-badge tabular-nums" id="rpt-tr-badge">—</span>
         </div>
       </div>
 
       <div class="rpt-metric-strip grid-cols-2 sm:grid-cols-3 lg:grid-cols-6" id="rpt-tr-kpis"></div>
 
+      <!-- Strip Ringkasan Jenis Training dari heRecord (Refresh M, Assessment, Familiarisasi, dll.) -->
+      <div id="rpt-tr-he-type-strip" class="rpt-he-type-strip hidden"></div>
+
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div class="rpt-chart-box">
           <div class="rpt-chart-head">
             <div>
               <h4 class="rpt-chart-title">Top 10 Trainer L&amp;D — Jam Mengajar &amp; Man-Hours</h4>
-              <p class="text-[11px] text-[#6B7280]" id="rpt-tr-hours-sub">Khusus Trainer L&amp;D (Lnd_Trainer_List) · Trainer Non-L&amp;D dikecualikan</p>
+              <p class="text-[11px] text-[#6B7280]" id="rpt-tr-hours-sub">Trainer L&amp;D (Lnd_Trainer_List) + ringkasan agregat Lainnya (Non-L&amp;D)</p>
             </div>
-            <div class="flex items-center gap-3">
-              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#B8862D]"></span>Trainer L&amp;D (Lnd_Trainer_List)</span>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#B8862D]"></span>Trainer L&amp;D</span>
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#64748B]"></span>Lainnya (Non-L&amp;D)</span>
+              <button type="button" id="rpt-tr-hours-other-btn" onclick="openReportOtherTrainersModal('hours')" class="report-no-print hidden inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[10.5px] font-semibold text-[#334155] cursor-pointer transition-colors">Detail Lainnya</button>
             </div>
           </div>
           <div id="rpt-tr-hours-chart" class="w-full overflow-x-auto"></div>
@@ -3312,32 +4305,50 @@ body.dense .em-toolbar{padding:10px}
         <div class="rpt-chart-box">
           <div class="rpt-chart-head">
             <div>
-              <h4 class="rpt-chart-title">Top 10 Trainer — Peserta Done vs Undone (%)</h4>
-              <p class="text-[11px] text-[#6B7280]">Perbandingan peserta selesai &amp; belum selesai per trainer</p>
+              <h4 class="rpt-chart-title">Top 10 Trainer L&amp;D — Peserta Done vs Undone (%)</h4>
+              <p class="text-[11px] text-[#6B7280]" id="rpt-tr-part-sub">Trainer L&amp;D (Lnd_Trainer_List) + agregat Lainnya (Non-L&amp;D)</p>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-2.5">
               <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#15803D]"></span>Done</span>
               <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#C83232]"></span>Undone</span>
+              <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#64748B]"></span>Lainnya</span>
+              <button type="button" id="rpt-tr-part-other-btn" onclick="openReportOtherTrainersModal('all')" class="report-no-print hidden inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[10.5px] font-semibold text-[#334155] cursor-pointer transition-colors">Detail Lainnya</button>
             </div>
           </div>
           <div id="rpt-tr-part-chart" class="w-full overflow-x-auto"></div>
         </div>
       </div>
 
-      <!-- Chart Baru: Rata-rata Rating Evaluasi per Trainer (Weighted Average) -->
+      <!-- Chart: Rata-rata Rating Evaluasi per Trainer (Weighted Average) -->
       <div class="rpt-chart-box">
         <div class="rpt-chart-head">
           <div>
-            <h4 class="rpt-chart-title">Rata-rata Rating Evaluasi Trainer L&amp;D (Weighted Average)</h4>
-            <p class="text-[11px] text-[#6B7280]" id="rpt-tr-rating-sub">Khusus Trainer L&amp;D (Lnd_Trainer_List) · Weighted average seluruh responden (sesi &ldquo;Belum ada eval&rdquo; dikecualikan)</p>
+            <h4 class="rpt-chart-title">Rata-rata Rating Evaluasi Trainer L&amp;D &amp; Lainnya (Weighted Average)</h4>
+            <p class="text-[11px] text-[#6B7280]" id="rpt-tr-rating-sub">Trainer L&amp;D (Lnd_Trainer_List) + agregat Lainnya (weighted average seluruh responden; sesi &ldquo;Belum ada eval&rdquo; dikecualikan)</p>
           </div>
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
             <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#15803D]"></span>&ge; 4,50</span>
             <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#B8862D]"></span>4,00 – 4,49</span>
             <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#C83232]"></span>&lt; 4,00</span>
+            <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#64748B]"></span>Lainnya (Non-L&amp;D)</span>
+            <button type="button" id="rpt-tr-rating-other-btn" onclick="openReportOtherTrainersModal('rating')" class="report-no-print hidden inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[10.5px] font-semibold text-[#334155] cursor-pointer transition-colors">Detail Lainnya</button>
           </div>
         </div>
         <div id="rpt-tr-rating-chart" class="w-full overflow-x-auto"></div>
+      </div>
+
+      <!-- Grafik per Trainer: kartu individual (pelatihan, peserta, jam, rating) -->
+      <div class="rpt-chart-box">
+        <div class="rpt-chart-head">
+          <div>
+            <h4 class="rpt-chart-title">Grafik per Trainer — Peserta per Pelatihan &amp; Rating</h4>
+            <p class="text-[11px] text-[#6B7280]" id="rpt-tr-pertrainer-sub">Satu kartu per trainer mengikuti filter &amp; periode aktif</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#B8862D]"></span>Peserta per pelatihan</span>
+          </div>
+        </div>
+        <div id="rpt-tr-pertrainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
       </div>
 
       <div class="flex flex-col gap-1.5">
@@ -3369,12 +4380,529 @@ body.dense .em-toolbar{padding:10px}
       </div>
     </div>
 
+    <!-- ======================================================================= -->
+    <!-- BAGIAN 4: MEKANIKAL (Sheet: mechanicalResult)                           -->
+    <!-- ======================================================================= -->
+    <div id="rpt-sec-mekanikal" class="rpt-sec-block">
+      <div class="rpt-sec-head">
+        <div>
+          <span class="rpt-sec-num">04 · Mekanikal</span>
+          <h3 class="text-base font-semibold text-[#2B190B] leading-tight mt-0.5">Asesmen Kompetensi Junior Technician &amp; OJT CDP</h3>
+          <p class="text-xs text-[#6B7280] mt-0.5" id="rpt-mek-subtitle">Rekap peserta diases, kelulusan, skor akhir, dan antrian asesmen mekanikal.</p>
+        </div>
+        <span class="rpt-sec-badge tabular-nums" id="rpt-mek-badge">—</span>
+      </div>
+
+      <div class="rpt-metric-strip grid-cols-2 sm:grid-cols-3 lg:grid-cols-6" id="rpt-mek-kpis"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+        <div class="rpt-chart-box lg:col-span-7">
+          <div class="rpt-chart-head">
+            <div><h4 class="rpt-chart-title">Tren Asesmen Mekanikal</h4><p class="text-[11px] text-[#6B7280]" id="rpt-mek-trend-sub">Peserta diases per periode</p></div>
+            <div class="flex flex-wrap items-center gap-2.5"><span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#15803D]"></span>Lulus</span><span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#C83232]"></span>Perlu Pembinaan</span></div>
+          </div>
+          <div id="rpt-mek-trend" class="w-full overflow-x-auto"></div>
+        </div>
+        <div class="rpt-chart-box lg:col-span-5">
+          <div class="rpt-chart-head"><div><h4 class="rpt-chart-title">Status Kelulusan</h4><p class="text-[11px] text-[#6B7280]">Seluruh peserta pada periode</p></div></div>
+          <div id="rpt-mek-donut" class="w-full"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        <div class="rpt-chart-box">
+          <div class="rpt-chart-head"><div><h4 class="rpt-chart-title">Status per Program</h4><p class="text-[11px] text-[#6B7280]">Junior Technician &amp; OJT CDP per batch</p></div>
+            <div class="flex flex-wrap items-center gap-2.5"><span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#15803D]"></span>Lulus</span><span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#C83232]"></span>Pembinaan</span><span class="rpt-legend-dot"><span class="w-2 h-2 rounded-sm bg-[#CBD5E1]"></span>Belum</span></div></div>
+          <div id="rpt-mek-program" class="w-full"></div>
+        </div>
+        <div class="rpt-chart-box">
+          <div class="rpt-chart-head"><div><h4 class="rpt-chart-title">Status per Section</h4><p class="text-[11px] text-[#6B7280]">Mechanical, Service, HE, Electrician, Tyreman</p></div></div>
+          <div id="rpt-mek-section" class="w-full"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        <div class="rpt-chart-box">
+          <div class="rpt-chart-head"><div><h4 class="rpt-chart-title">Sebaran Skor Akhir</h4><p class="text-[11px] text-[#6B7280]">Jumlah peserta per rentang skor</p></div></div>
+          <div id="rpt-mek-score" class="w-full"></div>
+        </div>
+        <div class="rpt-chart-box">
+          <div class="rpt-chart-head"><div><h4 class="rpt-chart-title">Beban Asesmen per Trainer</h4><p class="text-[11px] text-[#6B7280]">Peserta yang sudah diases per asesor</p></div></div>
+          <div id="rpt-mek-trainer" class="w-full"></div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <h4 class="text-xs font-semibold text-[#2B190B]">Rekap per Program</h4>
+        <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+          <table class="w-full min-w-[760px] text-left text-xs">
+            <thead class="uppercase"><tr>
+              <th class="py-2 px-2 w-9 text-center">No</th><th class="py-2 px-2.5">Program</th><th class="py-2 px-2 text-right">Total</th><th class="py-2 px-2 text-right">Belum</th>
+              <th class="py-2 px-2 text-right rpt-th-done">Lulus</th><th class="py-2 px-2 text-right rpt-th-undone">Pembinaan</th><th class="py-2 px-2 text-right">% Lulus</th><th class="py-2 px-2 text-right">Avg Skor</th><th class="py-2 px-2.5 text-right">Avg Progres</th>
+            </tr></thead>
+            <tbody class="divide-y" id="rpt-mek-prog-tbody"></tbody>
+            <tfoot id="rpt-mek-prog-tfoot"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between gap-2"><h4 class="text-xs font-semibold text-[#2B190B]">Peserta Diases pada Periode</h4><span class="text-[11px] text-[#6B7280] tabular-nums" id="rpt-mek-table-count">—</span></div>
+        <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+          <table class="w-full min-w-[860px] text-left text-xs">
+            <thead class="uppercase"><tr>
+              <th class="py-2 px-2 w-9 text-center">No</th><th class="py-2 px-2.5">Peserta</th><th class="py-2 px-2.5">Program &amp; Section</th><th class="py-2 px-2.5">Tanggal</th><th class="py-2 px-2.5">Trainer</th><th class="py-2 px-2.5">Progres</th><th class="py-2 px-2 text-right">Skor</th><th class="py-2 px-2.5">Hasil</th>
+            </tr></thead>
+            <tbody class="divide-y" id="rpt-mek-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- Catatan Kaki Laporan -->
     <footer class="rpt-print-keep pt-3 border-t border-[#E6E2DA] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-[#6B7280]">
       <span id="rpt-footer-note">Sumber data live: Google Sheets (Realisasi Training, Matriks JCS, Manpower Internal, HE Record, Aktivitas Trainer &amp; Evaluasi Pelatihan).</span>
       <span class="tabular-nums font-medium text-[#2B190B]">Merdeka Gold Resources · Learning &amp; Development · Pani Gold Project</span>
     </footer>
   </article>
+</section>
+
+<!-- ========================================================================= -->
+<!-- PANEL 14: MONITORING & LAPORAN MITRA / KONTRAKTOR (NON-INTERNAL)          -->
+<!-- ========================================================================= -->
+<section aria-labelledby="tab-btn-14" class="flex flex-col gap-space-md w-full hidden" id="panel-mitra" role="tabpanel">
+  <!-- Header Halaman Mitra -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-surface-container">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <h2 class="font-headline-md text-headline-md font-bold text-on-surface">Monitoring &amp; Laporan Mitra / Kontraktor</h2>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FAF3DF] text-[#7A5208] border border-[#E6C770] text-[11px] font-semibold">Eksternal &amp; Labour Supply</span>
+      </div>
+      <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Rekapitulasi pelatihan, Safety Mandatory, Induksi, Operator HE / KIMPER, dan evaluasi khusus perusahaan Mitra &amp; Kontraktor di luar internal MDKA.</p>
+    </div>
+    <span class="text-label-sm font-mono text-on-tertiary-container bg-surface-container px-2.5 py-1 rounded self-start sm:self-auto" id="mitra-status-pill">Memuat data mitra...</span>
+  </div>
+
+  <!-- Toolbar Filter & Ekspor (2 Baris) -->
+  <div class="report-no-print bg-surface-container-lowest p-3 sm:p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
+    <!-- Baris 1: Periode, Tahun & Tombol Ekspor -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="esc-seg" role="group" aria-label="Mode periode monitoring mitra">
+          <button type="button" class="esc-seg-btn" data-mitra-mode="week" aria-pressed="false" onclick="setMitraMode('week')">Weekly</button>
+          <button type="button" class="esc-seg-btn" data-mitra-mode="month" aria-pressed="false" onclick="setMitraMode('month')">Monthly</button>
+          <button type="button" class="esc-seg-btn" data-mitra-mode="year" aria-pressed="false" onclick="setMitraMode('year')">Yearly</button>
+          <button type="button" class="esc-seg-btn is-active" data-mitra-mode="all" aria-pressed="true" onclick="setMitraMode('all')">Semua</button>
+        </div>
+
+        <div class="inline-flex items-center gap-1.5">
+          <label for="mitra-year-filter" class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Tahun</label>
+          <select id="mitra-year-filter" data-global-year-select aria-label="Filter Tahun Mitra dan Kontraktor" onchange="setGlobalYearFilter(this.value)" class="esc-select">
+            <option value="ALL">Semua Tahun</option>
+          </select>
+        </div>
+
+        <div class="inline-flex items-center gap-1">
+          <button type="button" id="mitra-prev-btn" class="esc-ctrl-btn" onclick="stepMitraPeriod(-1)" title="Periode sebelumnya" aria-label="Periode sebelumnya">
+            <span class="material-symbols-outlined text-[16px]">chevron_left</span>
+          </button>
+          <select id="mitra-period-select" class="esc-select min-w-[165px]" onchange="setMitraPeriod(this.value)" aria-label="Pilih periode laporan mitra">
+            <option value="">Memuat periode...</option>
+          </select>
+          <button type="button" id="mitra-next-btn" class="esc-ctrl-btn" onclick="stepMitraPeriod(1)" title="Periode berikutnya" aria-label="Periode berikutnya">
+            <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button type="button" onclick="exportMitraExcel()" class="rpt-btn rpt-btn-primary" title="Unduh laporan Excel multi-sheet (5 tab) khusus Mitra &amp; Kontraktor">
+          <span class="material-symbols-outlined text-[16px]">table_chart</span>
+          <span>Excel (5 Sheet)</span>
+        </button>
+        <button type="button" onclick="exportMitraCSV()" class="rpt-btn rpt-btn-soft" title="Unduh ringkasan per PT Mitra dalam format CSV">
+          <span class="material-symbols-outlined text-[16px]">download</span>
+          <span>CSV</span>
+        </button>
+        <button type="button" onclick="exportMitraPDF()" class="rpt-btn rpt-btn-soft" title="Cetak atau simpan laporan Mitra sebagai PDF">
+          <span class="material-symbols-outlined text-[16px]">print</span>
+          <span>Cetak / PDF</span>
+        </button>
+        <button type="button" onclick="copyMitraSummaryText()" class="rpt-btn rpt-btn-soft" title="Salin teks ringkasan eksekutif Mitra untuk WhatsApp / Email">
+          <span class="material-symbols-outlined text-[16px]">content_copy</span>
+          <span class="hidden sm:inline">Salin Ringkasan</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Baris 2: Filter Pemisah Kategori Mitra, Perusahaan (PT), Departemen & Pencarian -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-container">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="esc-seg" role="group" aria-label="Filter kategori mitra">
+          <button type="button" class="esc-seg-btn is-active" data-mitra-cat="all" aria-pressed="true" onclick="setMitraCategory('all')">Semua Mitra &amp; Kontraktor</button>
+          <button type="button" class="esc-seg-btn" data-mitra-cat="labour_supply" aria-pressed="false" onclick="setMitraCategory('labour_supply')">Labour Supply (manpower_mitra)</button>
+          <button type="button" class="esc-seg-btn" data-mitra-cat="external_contractor" aria-pressed="false" onclick="setMitraCategory('external_contractor')">Kontraktor Eksternal</button>
+        </div>
+
+        <select id="mitra-company-select" class="esc-select min-w-[190px] max-w-[260px]" onchange="setMitraCompanyFilter(this.value)" aria-label="Filter perusahaan mitra">
+          <option value="ALL">Semua Perusahaan</option>
+        </select>
+
+        <select id="mitra-dept-select" class="esc-select min-w-[155px] max-w-[220px]" onchange="setMitraDeptFilter(this.value)" aria-label="Filter departemen mitra">
+          <option value="ALL">Semua Departemen</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-2 w-full sm:w-auto">
+        <div class="relative flex-1 sm:w-64">
+          <span class="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-on-surface-variant">search</span>
+          <input id="mitra-search-input" type="search" oninput="onMitraSearchInput(this.value)" placeholder="Cari PT, nama, ID, topik, unit..." aria-label="Cari data mitra dan kontraktor" class="w-full h-8 pl-8 pr-3 rounded border border-outline-variant bg-surface-container-low text-xs text-on-surface focus:outline-none focus:border-primary">
+        </div>
+        <button type="button" id="mitra-reset-btn" onclick="resetMitraFilters()" class="hidden rpt-btn rpt-btn-soft h-8 px-2.5 text-xs" title="Reset semua filter lokal Mitra">
+          <span class="material-symbols-outlined text-[15px]">restart_alt</span>
+          <span>Reset</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6 Kartu KPI Mitra & Kontraktor -->
+  <div class="esc-grid" id="mitra-kpi-grid">
+    <div class="esc-tile"><div class="esc-tile-label">Memuat KPI Mitra...</div></div>
+  </div>
+
+  <!-- Baris Grafik 1: Tren Peserta Mitra + Cakupan Program Mitra -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
+    <div class="lg:col-span-7 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Tren Partisipasi Mitra (Done vs Undone)</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-trend-sub">Memuat tren peserta mitra...</p>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-on-surface-variant">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#15803D]"></span>Done</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#C83232]"></span>Undone</span>
+        </div>
+      </div>
+      <div class="overflow-x-auto" id="mitra-trend-chart">
+        <p class="py-8 text-center text-xs text-on-surface-variant">Menunggu data...</p>
+      </div>
+    </div>
+
+    <div class="lg:col-span-5 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-3">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Sebaran Program Pelatihan Mitra</h3>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Pemisahan Safety Mandatory, Induksi, Training HE, dan Umum / Non-HE.</p>
+      </div>
+      <div class="flex flex-col gap-3 flex-1 justify-center" id="mitra-program-bars">
+        <p class="py-6 text-center text-xs text-on-surface-variant">Menunggu data...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Baris Grafik 2: Top 12 Perusahaan Mitra (Klik untuk filter) + 3 Donut Operator HE & KIMPER Mitra -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
+    <div class="lg:col-span-6 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Top 12 Perusahaan Mitra / Kontraktor</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Klik baris perusahaan untuk memfilter seluruh grafik &amp; tabel di halaman ini.</p>
+        </div>
+      </div>
+      <div class="flex flex-col gap-1.5" id="mitra-top-companies-chart">
+        <p class="py-6 text-center text-xs text-on-surface-variant">Menunggu data...</p>
+      </div>
+    </div>
+
+    <div class="lg:col-span-6 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col justify-between gap-3">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Status Operator HE &amp; KIMPER Mitra</h3>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Refresh Operator (Mining &amp; Processing), Training HE, dan Assessment KIMPER khusus non-internal.</p>
+      </div>
+      <div id="mitra-he-donuts">
+        <p class="py-6 text-center text-xs text-on-surface-variant">Menunggu data...</p>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-container text-xs text-on-surface-variant tabular-nums" id="mitra-he-donut-foot"></div>
+    </div>
+  </div>
+
+  <!-- Tabel 1: Rekap Lengkap per Perusahaan (PT Mitra / Kontraktor) -->
+  <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Rekapitulasi per Perusahaan Mitra &amp; Kontraktor</h3>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Klik baris perusahaan untuk drill-down khusus PT tersebut (klik lagi untuk kembali ke semua PT).</p>
+      </div>
+      <span class="rounded-full bg-surface-container px-2.5 py-1 font-mono text-xs text-on-surface-variant" id="mitra-company-count">0 perusahaan</span>
+    </div>
+    <div class="overflow-x-auto rounded border border-surface-container">
+      <table class="w-full min-w-[960px] text-left text-xs">
+        <thead class="bg-surface-container-high text-on-surface-variant uppercase text-[10.5px]">
+          <tr>
+            <th class="py-2.5 px-2 w-10 text-center">No</th>
+            <th class="py-2.5 px-2.5">Perusahaan &amp; Kategori</th>
+            <th class="py-2.5 px-2 text-right">Manpower</th>
+            <th class="py-2.5 px-2 text-right">Peserta Unik</th>
+            <th class="py-2.5 px-2 text-right">Safety Mandatory</th>
+            <th class="py-2.5 px-2 text-right">Induksi</th>
+            <th class="py-2.5 px-2 text-right">HE Ops</th>
+            <th class="py-2.5 px-2 text-right">KIMPER</th>
+            <th class="py-2.5 px-2 text-right">Total Jam</th>
+            <th class="py-2.5 px-2 text-right">JCS %</th>
+            <th class="py-2.5 px-2.5 text-right">Rating</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-surface-container text-on-surface" id="mitra-company-tbody">
+          <tr><td colspan="11" class="py-6 text-center text-on-surface-variant">Menunggu data perusahaan mitra...</td></tr>
+        </tbody>
+        <tfoot class="text-on-surface border-t border-surface-container" id="mitra-company-tfoot"></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tabel 2: Detail Terpisah Safety Mandatory vs Induksi Khusus Mitra -->
+  <div class="grid grid-cols-1 xl:grid-cols-2 gap-space-md items-start" id="mitra-safety-ind-detail">
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container text-center text-xs text-on-surface-variant py-6">Memuat rincian Safety Mandatory Mitra...</div>
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container text-center text-xs text-on-surface-variant py-6">Memuat rincian Induksi Mitra...</div>
+  </div>
+
+  <!-- Tabel 3: Detail Operator HE, Refresh & KIMPER Mitra (Paginated) -->
+  <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Detail Operator HE, Refresh &amp; Assessment KIMPER Mitra</h3>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Rekaman dari sheet heRecord khusus peserta Labour Supply &amp; Kontraktor Eksternal.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Sub-filter jenis kegiatan HE Mitra">
+        <button type="button" data-mitra-he-sub="all" onclick="setMitraHeSubFilter('all')" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#1D3B2F] text-white cursor-pointer">Semua HE</button>
+        <button type="button" data-mitra-he-sub="refresh" onclick="setMitraHeSubFilter('refresh')" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer">Refresh</button>
+        <button type="button" data-mitra-he-sub="training" onclick="setMitraHeSubFilter('training')" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer">Training HE</button>
+        <button type="button" data-mitra-he-sub="assessment" onclick="setMitraHeSubFilter('assessment')" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer">Assessment KIMPER</button>
+      </div>
+    </div>
+    <div class="overflow-x-auto rounded border border-surface-container">
+      <table class="w-full min-w-[1040px] text-left text-xs">
+        <thead class="bg-surface-container-high text-on-surface-variant uppercase text-[10.5px]">
+          <tr>
+            <th class="py-2.5 px-2 w-10 text-center">No</th>
+            <th class="py-2.5 px-2.5">Perusahaan</th>
+            <th class="py-2.5 px-2">ID</th>
+            <th class="py-2.5 px-2">Nama Operator</th>
+            <th class="py-2.5 px-2">Unit / Fleet</th>
+            <th class="py-2.5 px-2">Jenis</th>
+            <th class="py-2.5 px-2">Tanggal</th>
+            <th class="py-2.5 px-2 text-right">Jam</th>
+            <th class="py-2.5 px-2 text-right">Pre</th>
+            <th class="py-2.5 px-2 text-right">Post</th>
+            <th class="py-2.5 px-2">Status</th>
+            <th class="py-2.5 px-2">Instruktur</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-surface-container text-on-surface" id="mitra-he-tbody">
+          <tr><td colspan="12" class="py-6 text-center text-on-surface-variant">Menunggu data Operator HE Mitra...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+      <span id="mitra-he-page-info">0 rekaman HE Mitra</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="mitra-he-prev" onclick="changeMitraPage('he', -1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">&larr; Sebelumnya</button>
+        <span class="font-mono px-1.5 tabular-nums" id="mitra-he-page-num">Hal 1 / 1</span>
+        <button type="button" id="mitra-he-next" onclick="changeMitraPage('he', 1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">Berikutnya &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabel 4: Detail Realisasi Pelatihan Individu Mitra (Paginated) -->
+  <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Detail Realisasi Pelatihan Individu Mitra</h3>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Rekaman kehadiran pelatihan (Safety Mandatory, Induksi, Non-HE) peserta Mitra &amp; Kontraktor.</p>
+      </div>
+    </div>
+    <div class="overflow-x-auto rounded border border-surface-container">
+      <table class="w-full min-w-[1040px] text-left text-xs">
+        <thead class="bg-surface-container-high text-on-surface-variant uppercase text-[10.5px]">
+          <tr>
+            <th class="py-2.5 px-2 w-10 text-center">No</th>
+            <th class="py-2.5 px-2">Tanggal</th>
+            <th class="py-2.5 px-2.5">Perusahaan</th>
+            <th class="py-2.5 px-2">ID</th>
+            <th class="py-2.5 px-2">Nama Peserta</th>
+            <th class="py-2.5 px-2">Departemen</th>
+            <th class="py-2.5 px-2">Topik Pelatihan</th>
+            <th class="py-2.5 px-2">Program</th>
+            <th class="py-2.5 px-2 text-right">Jam</th>
+            <th class="py-2.5 px-2">Status</th>
+            <th class="py-2.5 px-2">Trainer</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-surface-container text-on-surface" id="mitra-real-tbody">
+          <tr><td colspan="11" class="py-6 text-center text-on-surface-variant">Menunggu data realisasi Mitra...</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+      <span id="mitra-real-page-info">0 realisasi pelatihan Mitra</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="mitra-real-prev" onclick="changeMitraPage('real', -1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">&larr; Sebelumnya</button>
+        <span class="font-mono px-1.5 tabular-nums" id="mitra-real-page-num">Hal 1 / 1</span>
+        <button type="button" id="mitra-real-next" onclick="changeMitraPage('real', 1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">Berikutnya &rarr;</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================================= -->
+<!-- PANEL 15: ASESMEN KOMPETENSI MEKANIKAL (Sheet: mechanicalResult)           -->
+<!-- ========================================================================= -->
+<section aria-labelledby="tab-btn-15" class="flex flex-col gap-space-md w-full hidden" id="panel-mekanikal" role="tabpanel">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-surface-container">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <h2 class="font-headline-md text-headline-md font-bold text-on-surface">Asesmen Kompetensi Mekanikal</h2>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FAF3DF] text-[#7A5208] border border-[#E6C770] text-[11px] font-semibold">Junior Technician &amp; OJT CDP</span>
+      </div>
+      <p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Hasil asesmen teknisi mekanik dari tab mechanicalResult: status uji, skor akhir, kelulusan, progres butir kompetensi, aktivitas OJT, dan penilaian mentor.</p>
+    </div>
+    <span class="text-label-sm font-mono text-on-tertiary-container bg-surface-container px-2.5 py-1 rounded self-start sm:self-auto" id="mek-status-pill">Memuat data mekanikal...</span>
+  </div>
+
+  <div class="report-no-print bg-surface-container-lowest p-3 sm:p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="esc-seg" role="group" aria-label="Mode periode asesmen mekanikal">
+          <button type="button" class="esc-seg-btn" data-mek-mode="week" aria-pressed="false" onclick="setMekanikalMode('week')">Weekly</button>
+          <button type="button" class="esc-seg-btn" data-mek-mode="month" aria-pressed="false" onclick="setMekanikalMode('month')">Monthly</button>
+          <button type="button" class="esc-seg-btn" data-mek-mode="year" aria-pressed="false" onclick="setMekanikalMode('year')">Yearly</button>
+          <button type="button" class="esc-seg-btn is-active" data-mek-mode="all" aria-pressed="true" onclick="setMekanikalMode('all')">Semua</button>
+        </div>
+        <div class="inline-flex items-center gap-1.5">
+          <label for="mek-year-filter" class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Tahun</label>
+          <select id="mek-year-filter" data-global-year-select aria-label="Filter Tahun Mekanikal" onchange="setGlobalYearFilter(this.value)" class="esc-select"><option value="ALL">Semua Tahun</option></select>
+        </div>
+        <div class="inline-flex items-center gap-1">
+          <button type="button" id="mek-prev-btn" class="esc-ctrl-btn" onclick="stepMekanikalPeriod(-1)" title="Periode sebelumnya" aria-label="Periode sebelumnya"><span class="material-symbols-outlined text-[16px]">chevron_left</span></button>
+          <select id="mek-period-select" class="esc-select min-w-[165px]" onchange="setMekanikalPeriod(this.value)" aria-label="Pilih periode asesmen mekanikal"><option value="">Memuat periode...</option></select>
+          <button type="button" id="mek-next-btn" class="esc-ctrl-btn" onclick="stepMekanikalPeriod(1)" title="Periode berikutnya" aria-label="Periode berikutnya"><span class="material-symbols-outlined text-[16px]">chevron_right</span></button>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button type="button" onclick="exportMekanikalExcel()" class="rpt-btn rpt-btn-primary" title="Unduh Excel 3 sheet: ringkasan, rekap program &amp; section, data peserta"><span class="material-symbols-outlined text-[16px]">table_chart</span><span>Excel (3 Sheet)</span></button>
+        <button type="button" onclick="exportMekanikalCSV()" class="rpt-btn rpt-btn-soft" title="Unduh data peserta (sesuai filter) dalam CSV"><span class="material-symbols-outlined text-[16px]">download</span><span>CSV</span></button>
+        <button type="button" onclick="exportMekanikalPDF()" class="rpt-btn rpt-btn-soft" title="Cetak atau simpan sebagai PDF"><span class="material-symbols-outlined text-[16px]">print</span><span>Cetak / PDF</span></button>
+        <button type="button" onclick="copyMekanikalSummaryText()" class="rpt-btn rpt-btn-soft" title="Salin ringkasan untuk WhatsApp / Email"><span class="material-symbols-outlined text-[16px]">content_copy</span><span class="hidden sm:inline">Salin Ringkasan</span></button>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-container">
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="mek-program-select" class="esc-select min-w-[160px]" onchange="setMekanikalProgram(this.value)" aria-label="Filter program"><option value="ALL">Semua Program</option></select>
+        <select id="mek-section-select" class="esc-select min-w-[150px]" onchange="setMekanikalSection(this.value)" aria-label="Filter section"><option value="ALL">Semua Section</option></select>
+        <select id="mek-trainer-select" class="esc-select min-w-[170px]" onchange="setMekanikalTrainer(this.value)" aria-label="Filter trainer"><option value="ALL">Semua Trainer</option></select>
+        <div class="esc-seg" role="group" aria-label="Filter status kelulusan">
+          <button type="button" class="esc-seg-btn is-active" data-mek-pass="ALL" aria-pressed="true" onclick="setMekanikalPass('ALL')">Semua</button>
+          <button type="button" class="esc-seg-btn" data-mek-pass="lulus" aria-pressed="false" onclick="setMekanikalPass('lulus')">Lulus</button>
+          <button type="button" class="esc-seg-btn" data-mek-pass="pembinaan" aria-pressed="false" onclick="setMekanikalPass('pembinaan')">Perlu Pembinaan</button>
+          <button type="button" class="esc-seg-btn" data-mek-pass="belum" aria-pressed="false" onclick="setMekanikalPass('belum')">Belum Asesmen</button>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 w-full sm:w-auto">
+        <div class="relative flex-1 sm:w-64">
+          <span class="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-on-surface-variant">search</span>
+          <input id="mek-search-input" type="search" oninput="onMekanikalSearchInput(this.value)" placeholder="Cari nama, ID, program, trainer..." aria-label="Cari peserta mekanikal" class="w-full h-8 pl-8 pr-3 rounded border border-outline-variant bg-surface-container-low text-xs text-on-surface focus:outline-none focus:border-primary">
+        </div>
+        <button type="button" id="mek-reset-btn" onclick="resetMekanikalFilters()" class="hidden rpt-btn rpt-btn-soft h-8 px-2.5 text-xs" title="Reset filter"><span class="material-symbols-outlined text-[15px]">restart_alt</span><span>Reset</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="esc-grid" id="mek-kpi-grid"><div class="esc-tile"><div class="esc-tile-label">Memuat KPI Mekanikal...</div></div></div>
+  <div class="flex flex-col gap-1.5 empty:hidden" id="mek-insights"></div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
+    <div class="lg:col-span-7 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Tren Asesmen Mekanikal</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mek-trend-sub">Memuat tren...</p></div>
+        <div class="flex items-center gap-3 text-[11px] text-on-surface-variant"><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#15803D]"></span>Lulus</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#C83232]"></span>Perlu Pembinaan</span></div>
+      </div>
+      <div class="overflow-x-auto" id="mek-trend-chart"><p class="py-8 text-center text-xs text-on-surface-variant">Menunggu data...</p></div>
+    </div>
+    <div class="lg:col-span-5 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
+      <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Status Kelulusan</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Lulus, Perlu Pembinaan, dan Belum Asesmen.</p></div>
+      <div class="flex-1 flex flex-col justify-center" id="mek-status-donut"><p class="py-8 text-center text-xs text-on-surface-variant">Menunggu data...</p></div>
+      <p class="text-xs text-on-surface-variant text-center" id="mek-status-foot"></p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-md">
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-3">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Status per Program</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Junior Technician dan OJT CDP per batch (Lulus / Pembinaan / Belum).</p></div>
+        <div class="flex items-center gap-3 text-[11px] text-on-surface-variant"><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#15803D]"></span>Lulus</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#C83232]"></span>Pembinaan</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#CBD5E1]"></span>Belum</span></div>
+      </div>
+      <div id="mek-program-bars"></div>
+    </div>
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-3">
+      <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Status per Section</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Mechanical, Service, HE, Electrician, Tyreman, dan yang belum ditentukan.</p></div>
+      <div id="mek-section-bars"></div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-space-md">
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
+      <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Sebaran Skor Akhir</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Jumlah peserta per rentang skor.</p></div>
+      <div id="mek-score-chart"></div>
+    </div>
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-3">
+      <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Beban Asesmen per Trainer</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Peserta yang sudah diases per asesor.</p></div>
+      <div id="mek-trainer-bars"></div>
+    </div>
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-3">
+      <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Aktivitas OJT (Logbook &amp; Kehadiran)</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Rata-rata jumlah logbook per program.</p></div>
+      <div id="mek-activity-bars"></div>
+    </div>
+  </div>
+
+  <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-3">
+    <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Penilaian Mentor</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mek-mentor-sub">Penilaian mentor</p></div>
+    <div id="mek-mentor-bars" class="max-w-[640px]"></div>
+  </div>
+
+  <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div><h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Data Peserta Asesmen Mekanikal</h3><p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Klik judul kolom untuk mengurutkan, klik baris untuk melihat rekomendasi &amp; catatan eksekutif lengkap.</p></div>
+      <span class="rounded-full bg-surface-container px-2.5 py-1 font-mono text-xs text-on-surface-variant" id="mek-table-count">0 peserta</span>
+    </div>
+    <div class="overflow-x-auto rounded border border-surface-container">
+      <table class="w-full min-w-[1180px] text-left text-xs">
+        <thead class="bg-surface-container-high text-on-surface-variant uppercase text-[10.5px]">
+          <tr>
+            <th class="py-2.5 px-2 w-10 text-center">No</th>
+            <th class="py-2.5 px-2.5  cursor-pointer select-none hover:text-on-surface" data-mek-sort="name" onclick="sortMekanikal('name')">Peserta <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5  cursor-pointer select-none hover:text-on-surface" data-mek-sort="program" onclick="sortMekanikal('program')">Program <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5  cursor-pointer select-none hover:text-on-surface" data-mek-sort="section" onclick="sortMekanikal('section')">Section <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5">Status Uji</th>
+            <th class="py-2.5 px-2.5  cursor-pointer select-none hover:text-on-surface" data-mek-sort="date" onclick="sortMekanikal('date')">Tanggal <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5  cursor-pointer select-none hover:text-on-surface" data-mek-sort="trainer" onclick="sortMekanikal('trainer')">Trainer <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5  cursor-pointer select-none hover:text-on-surface" data-mek-sort="progress" onclick="sortMekanikal('progress')">Progres <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5 text-right cursor-pointer select-none hover:text-on-surface" data-mek-sort="score" onclick="sortMekanikal('score')">Skor <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5  cursor-pointer select-none hover:text-on-surface" data-mek-sort="pass" onclick="sortMekanikal('pass')">Kelulusan <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5 text-right cursor-pointer select-none hover:text-on-surface" data-mek-sort="logbook" onclick="sortMekanikal('logbook')">Hadir / Logbook <span class="mek-sort-ico text-[9px]"></span></th>
+            <th class="py-2.5 px-2.5">Rekomendasi</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-surface-container text-on-surface" id="mek-table-body"><tr><td colspan="12" class="py-6 text-center text-on-surface-variant">Menunggu data...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+      <span id="mek-pager-info">—</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="mek-page-prev" class="rpt-btn px-2.5" onclick="changeMekanikalPage(-1)"><span class="material-symbols-outlined text-[16px]">chevron_left</span><span>Sebelumnya</span></button>
+        <button type="button" id="mek-page-next" class="rpt-btn px-2.5" onclick="changeMekanikalPage(1)"><span>Berikutnya</span><span class="material-symbols-outlined text-[16px]">chevron_right</span></button>
+      </div>
+    </div>
+  </div>
 </section>
 </div>
 </div>
@@ -3447,11 +4975,203 @@ body.dense .em-toolbar{padding:10px}
 </div>
 
 <!-- ========================================================================= -->
+<!-- MODAL DETAIL TRAINER LAINNYA (NON-L&D) — LAPORAN MINGGUAN & BULANAN       -->
+<!-- ========================================================================= -->
+<div id="rpt-other-trainers-modal" class="report-no-print fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-5 bg-[#1D2939]/55 hidden transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="rpt-other-tr-title" onclick="if(event.target===this) closeReportOtherTrainersModal()">
+  <div class="bg-white border border-[#DDD8CE] rounded-lg shadow-xl max-w-6xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+    <div class="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#E6E2DA] bg-[#FAF9F6]">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-9 h-9 rounded-lg bg-[#E2E8F0] flex items-center justify-center text-[#334155] shrink-0">
+          <span class="material-symbols-outlined text-[20px]">groups</span>
+        </span>
+        <div class="min-w-0">
+          <h3 class="text-sm sm:text-base font-bold text-[#2B190B] leading-tight" id="rpt-other-tr-title">Detail Trainer Lainnya (Non-L&amp;D)</h3>
+          <p class="text-[11.5px] text-[#6B7280] mt-0.5 truncate" id="rpt-other-tr-subtitle">Daftar lengkap trainer di luar Lnd_Trainer_List pada periode laporan aktif.</p>
+        </div>
+      </div>
+      <button type="button" onclick="closeReportOtherTrainersModal()" class="w-8 h-8 rounded flex items-center justify-center hover:bg-[#EFECE6] text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer shrink-0" aria-label="Tutup detail trainer lainnya">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+
+    <div class="px-4 sm:px-5 py-3 border-b border-[#EFECE6] bg-white flex flex-col gap-2.5">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2" id="rpt-other-tr-kpis"></div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-[#6B7280]">search</span>
+            <input type="text" id="rpt-other-tr-search" oninput="filterReportOtherTrainersModal()" placeholder="Cari nama trainer, pelatihan, sumber..." class="pl-8 pr-3 py-1.5 text-xs border border-[#DDD8CE] rounded bg-[#FAF9F6] text-[#111827] focus:outline-none focus:border-[#B8862D] w-60 sm:w-72">
+          </div>
+          <select id="rpt-other-tr-mode" onchange="filterReportOtherTrainersModal()" aria-label="Filter daftar trainer lainnya" class="h-8 px-2.5 text-xs border border-[#DDD8CE] rounded bg-white text-[#1F2937] focus:outline-none focus:border-[#B8862D]">
+            <option value="all">Semua Trainer Non-L&amp;D</option>
+            <option value="hours">Punya Jam Mengajar (&gt; 0 jam)</option>
+            <option value="rating">Punya Rating Evaluasi</option>
+          </select>
+        </div>
+        <span class="text-[11.5px] font-medium text-[#6B7280] tabular-nums" id="rpt-other-tr-count">0 trainer</span>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-auto px-4 sm:px-5 py-3">
+      <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+        <table class="w-full min-w-[900px] text-left text-xs">
+          <thead class="uppercase bg-[#F7F5F0] text-[#4B5563] border-b border-[#E6E2DA] sticky top-0">
+            <tr>
+              <th class="py-2 px-2 w-9 text-center">No</th>
+              <th class="py-2 px-2.5">Nama Trainer &amp; Sumber</th>
+              <th class="py-2 px-2.5">Nama Pelatihan &amp; Evaluasi</th>
+              <th class="py-2 px-2 text-right">Sesi</th>
+              <th class="py-2 px-2 text-right">Jam Mengajar</th>
+              <th class="py-2 px-2 text-right">Jam Peserta</th>
+              <th class="py-2 px-2 text-right">Total</th>
+              <th class="py-2 px-2 text-right text-[#15803D]">Done</th>
+              <th class="py-2 px-2 text-right text-[#C83232]">Undone</th>
+              <th class="py-2 px-2 text-right">% Done</th>
+              <th class="py-2 px-2.5 text-right">Avg Score</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#EFECE6]" id="rpt-other-tr-tbody"></tbody>
+          <tfoot class="bg-[#F7F5F0] font-semibold text-[#111827] border-t border-[#DED9CE]" id="rpt-other-tr-tfoot"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="px-4 sm:px-5 py-2.5 border-t border-[#E6E2DA] bg-[#FAF9F6] flex items-center justify-between gap-2">
+      <span class="text-[11px] text-[#6B7280]">Daftar lengkap trainer non-L&amp;D juga otomatis diekspor ke sheet terpisah <strong>Detail Trainer Lainnya</strong> di Excel (.xls).</span>
+      <button type="button" onclick="closeReportOtherTrainersModal()" class="px-4 py-1.5 rounded bg-[#2B190B] text-white text-xs font-semibold hover:bg-[#4A2C11] transition-colors cursor-pointer">
+        Tutup
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL DETAIL TRAINING SESSIONS (TOPIK & DAFTAR SESI UNIK)                 -->
+<!-- ========================================================================= -->
+<div id="esc-sessions-modal" class="report-no-print fixed inset-0 z-[96] flex items-center justify-center p-3 sm:p-5 bg-[#1D2939]/55 hidden transition-opacity duration-150" role="dialog" aria-modal="true" aria-labelledby="esc-sess-modal-title" onclick="if(event.target===this) closeExecSessionsModal()">
+  <div class="bg-white border border-[#DDD8CE] rounded-lg shadow-xl max-w-6xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#E6E2DA] bg-[#FAF9F6]">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-9 h-9 rounded-lg bg-[#F5EFE0] border border-[#DFC994] flex items-center justify-center text-[#8A6D2F] shrink-0">
+          <span class="material-symbols-outlined text-[20px]">event_note</span>
+        </span>
+        <div class="min-w-0">
+          <h3 class="text-sm sm:text-base font-bold text-[#1D3B2F] leading-tight" id="esc-sess-modal-title">Detail Training Sessions</h3>
+          <p class="text-[11.5px] text-[#6B7280] mt-0.5 truncate" id="esc-sess-modal-sub">Rincian sesi unik berdasarkan Tanggal + Topik/Unit + Trainer.</p>
+        </div>
+      </div>
+      <button type="button" onclick="closeExecSessionsModal()" class="w-8 h-8 rounded flex items-center justify-center hover:bg-[#EFECE6] text-[#4B5563] hover:text-[#111827] transition-colors cursor-pointer shrink-0" aria-label="Tutup detail training sessions">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+
+    <div class="px-4 sm:px-5 py-3 border-b border-[#EFECE6] bg-white flex flex-col gap-2.5">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2" id="esc-sess-modal-kpis"></div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="inline-flex bg-[#F4F2EC] border border-[#E5E0D5] rounded-md p-0.5 gap-0.5" role="tablist" aria-label="Mode tampilan detail sesi">
+          <button type="button" id="esc-sess-tab-topics" onclick="setExecSessionsModalView('topics')" class="esc-seg-btn is-active" aria-selected="true">Rekap per Topik / Materi</button>
+          <button type="button" id="esc-sess-tab-sessions" onclick="setExecSessionsModalView('sessions')" class="esc-seg-btn" aria-selected="false">Daftar Sesi Detail</button>
+        </div>
+        <span class="text-[11.5px] font-medium text-[#6B7280] tabular-nums" id="esc-sess-modal-count">0 sesi</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 min-w-[200px] sm:max-w-[280px]">
+          <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-[#6B7280]">search</span>
+          <input type="text" id="esc-sess-search" oninput="filterExecSessionsModal()" placeholder="Cari topik, unit, trainer..." class="w-full pl-8 pr-3 py-1.5 text-xs border border-[#DDD8CE] rounded bg-[#FAF9F6] text-[#111827] focus:outline-none focus:border-[#B29146]">
+        </div>
+        <select id="esc-sess-source" onchange="filterExecSessionsModal()" aria-label="Filter sumber sesi" class="h-8 px-2.5 text-xs border border-[#DDD8CE] rounded bg-white text-[#1F2937] focus:outline-none focus:border-[#B29146]">
+          <option value="all">Semua Sumber</option>
+          <option value="real">Realisasi (trainingRealization)</option>
+          <option value="he">HE (heRecord)</option>
+          <option value="log">Log Aktivitas (trainerActivity)</option>
+        </select>
+        <select id="esc-sess-program" onchange="filterExecSessionsModal()" aria-label="Filter program sesi" class="h-8 px-2.5 text-xs border border-[#DDD8CE] rounded bg-white text-[#1F2937] focus:outline-none focus:border-[#B29146]">
+          <option value="all">Semua Program</option>
+          <option value="safety">Safety Mandatory</option>
+          <option value="induction">Induksi</option>
+          <option value="he">HE (Heavy Equipment)</option>
+          <option value="other">Lainnya (Processing / Non-HE)</option>
+        </select>
+        <select id="esc-sess-audience" onchange="filterExecSessionsModal()" aria-label="Filter peserta Internal atau Mitra" class="h-8 px-2.5 text-xs border border-[#DDD8CE] rounded bg-white text-[#1F2937] focus:outline-none focus:border-[#B29146]">
+          <option value="all">Semua Sesi (Int / Mitra / Campuran)</option>
+          <option value="int_only">Khusus Internal</option>
+          <option value="ext_only">Khusus Non-Int / Mitra</option>
+          <option value="mixed">Campuran (Internal + Mitra)</option>
+          <option value="int">Ada Peserta Internal</option>
+          <option value="ext">Ada Peserta Non-Int / Mitra</option>
+        </select>
+        <select id="esc-sess-month" onchange="filterExecSessionsModal()" aria-label="Filter bulan" class="hidden h-8 px-2.5 text-xs border border-[#DDD8CE] rounded bg-white text-[#1F2937] focus:outline-none focus:border-[#B29146]">
+          <option value="all">Semua Bulan</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-auto px-4 sm:px-5 py-3">
+      <div class="overflow-x-auto rounded border border-[#E6E2DA]">
+        <table class="w-full min-w-[760px] text-left text-xs">
+          <thead class="uppercase bg-[#F7F5F0] text-[#4B5563] border-b border-[#E6E2DA] sticky top-0 z-10" id="esc-sess-thead"></thead>
+          <tbody class="divide-y divide-[#EFECE6]" id="esc-sess-tbody"></tbody>
+          <tfoot class="bg-[#F7F5F0] font-semibold text-[#111827] border-t border-[#DED9CE]" id="esc-sess-tfoot"></tfoot>
+        </table>
+      </div>
+      <div id="esc-sess-more-wrap" class="hidden mt-3 flex items-center justify-center">
+        <button type="button" onclick="loadMoreExecSessionsModal()" class="px-4 py-1.5 rounded border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#F2EFE7] text-xs font-semibold text-[#1D3B2F] cursor-pointer">
+          Tampilkan lebih banyak
+        </button>
+      </div>
+    </div>
+
+    <div class="px-4 sm:px-5 py-2.5 border-t border-[#E6E2DA] bg-[#FAF9F6] flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] text-[#6B7280]">Klik nama topik di tab <strong>Rekap per Topik</strong> untuk langsung melihat daftar sesi per tanggal &amp; trainer.</span>
+      <button type="button" onclick="closeExecSessionsModal()" class="px-4 py-1.5 rounded bg-[#1D3B2F] text-white text-xs font-semibold hover:bg-[#2A5241] transition-colors cursor-pointer">
+        Tutup
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL PRATINJAU PDF LAPORAN (A4 PORTRAIT · AUTO-FIT LENGKAP)             -->
+<!-- ========================================================================= -->
+<div id="rpt-pdf-preview-modal" class="report-no-print fixed inset-0 z-[98] flex flex-col hidden" role="dialog" aria-modal="true" aria-labelledby="rpt-pdf-prev-title">
+  <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#1F150C] text-[#F9F6F0] border-b border-[#4A321C] shrink-0">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span class="w-7 h-7 rounded bg-[#B8862D]/25 border border-[#D6A43C]/40 flex items-center justify-center text-[#F3D58D] shrink-0">
+        <span class="material-symbols-outlined text-[17px]">picture_as_pdf</span>
+      </span>
+      <div class="min-w-0">
+        <h3 id="rpt-pdf-prev-title" class="text-xs sm:text-[13px] font-semibold leading-tight text-white">Pratinjau Dokumen PDF Laporan (A4 Portrait · Auto-Fit)</h3>
+        <p id="rpt-pdf-prev-sub" class="text-[11px] text-[#D8CBB8] truncate">Semua grafik &amp; data disesuaikan otomatis agar fit tanpa terpotong.</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span id="rpt-pdf-prev-pages" class="px-2 py-1 rounded bg-white/10 border border-white/15 text-[11px] font-semibold text-[#F5E6C4] tabular-nums">Halaman A4</span>
+      <button type="button" onclick="exportReportPDF()" class="inline-flex items-center gap-1.5 h-8 px-3 rounded bg-[#C89632] hover:bg-[#B38325] text-[#1D1208] text-xs font-bold cursor-pointer transition-colors">
+        <span class="material-symbols-outlined text-[16px]">print</span>
+        <span>Cetak / Simpan PDF</span>
+      </button>
+      <button type="button" onclick="closeReportPdfPreview()" class="inline-flex items-center gap-1 h-8 px-2.5 rounded bg-white/10 hover:bg-white/20 text-white text-xs font-medium cursor-pointer transition-colors" aria-label="Tutup pratinjau PDF">
+        <span class="material-symbols-outlined text-[16px]">close</span>
+        <span class="hidden sm:inline">Tutup</span>
+      </button>
+    </div>
+  </div>
+  <div id="rpt-pdf-preview-scroll" class="flex-1 overflow-auto">
+    <div id="rpt-pdf-preview-stage" class="pdf-preview-shell"></div>
+  </div>
+</div>
+
+<!-- CONTAINER CETAK PDF DEDIKASI (HANYA TAMPIL SAAT PRINT / SAVE AS PDF) -->
+<div id="rpt-pdf-print-root" aria-hidden="true"></div>
+
+<!-- ========================================================================= -->
 <!-- ENJIN PENGIRAAN & INTEGRASI LANGSUNG DARI GOOGLE SHEETS                    -->
 <!-- ========================================================================= -->
 
 <script src="dashboard-core.js"></script>
 <script src="dashboard-engine.js"></script>
 <script src="dashboard-report.js"></script>
+<script src="dashboard-mitra.js"></script>
+<script src="dashboard-mekanikal.js"></script>
 </body>
 </html>
