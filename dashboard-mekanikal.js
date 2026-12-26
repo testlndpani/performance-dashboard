@@ -66,7 +66,10 @@
   const mondayOf = d => new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
   const fmtInt = n => Math.round(Number(n || 0)).toLocaleString('id-ID');
   const fmtDec = (n, d) => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: d == null ? 1 : d, maximumFractionDigits: d == null ? 1 : d });
-  const calcPct = (d, t) => (Number(t || 0) > 0 ? (Number(d || 0) / Number(t)) * 100 : 0);
+  const calcPct = (d, t) => {
+    const den = Number(t || 0), num = Number(d || 0);
+    return den > 0 ? Math.max(0, Math.min(100, (num / den) * 100)) : 0;
+  };
   const fmtPct = (p, hasT) => (hasT === false ? '—' : Number(p || 0).toFixed(1) + '%');
   const avg = arr => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
   const median = arr => {
@@ -372,6 +375,7 @@
       mode, period, periods: [], periodLabel: periodLabelText(mode, period), hasSheet: false,
       rows: [], totals: { total: 0, assessed: 0, belum: 0, proses: 0, lulus: 0, pembinaan: 0, verdict: 0 },
       byProgram: [], bySection: [], byTrainer: [], scoreBands: [], trend: { buckets: [], granularity: 'bulan' },
+      weeklyTimeline: null,
       mentor: { n: 0, dims: [] }, programOptions: [], sectionOptions: [], trainerOptions: [], queue: 0, filters: {}
     };
   }
@@ -476,6 +480,45 @@
     const sectionOptions = uniq(r => r.section).sort((a, b) => a.localeCompare(b));
     const trainerOptions = uniq(r => r.trainer).sort((a, b) => a.localeCompare(b));
 
+    let weeklyTimeline = null;
+    let dailyTimeline = null;
+    const wtYearFilter = (mode === 'year' && /^\d{4}$/.test(period)) ? period : activeYear();
+    const datedMek = filteredBase.filter(r => r.iso);
+    if (typeof window !== 'undefined' && window.LndWeeklyTimeline) {
+      weeklyTimeline = window.LndWeeklyTimeline.buildCountTimeline({
+        items: datedMek,
+        getDate: r => parseDateAny(r.iso),
+        getValues: () => [1],
+        series: [
+          { key: 'total', label: 'Jumlah Peserta Diases', color: '#1D3B2F' }
+        ],
+        unitLabel: 'peserta',
+        showPct: false,
+        yearFilter: wtYearFilter,
+        highlight: { mode, period }
+      });
+    }
+    if (typeof window !== 'undefined' && window.LndDailyTimeline) {
+      const dtFocusMonth = (mode === 'month' && /^\d{4}-\d{2}$/.test(period))
+        ? period
+        : ((mode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(period)) ? period.slice(0, 7) : '');
+      dailyTimeline = window.LndDailyTimeline.build({
+        items: datedMek,
+        getDate: r => parseDateAny(r.iso),
+        getCount: () => 1,
+        getDone: r => r.passKey === 'lulus' ? 1 : 0,
+        getUndone: r => r.passKey === 'lulus' ? 0 : 1,
+        getTopic: r => [r.program || 'Mekanikal', r.section || ''].filter(Boolean).join(' — '),
+        getTrainer: r => r.trainer || '',
+        getSource: () => 'Mekanikal',
+        getSessionKey: r => `${String(r.program || '').toLowerCase()}|${String(r.section || '').toLowerCase()}|${String(r.trainer || '').toLowerCase()}`,
+        yearFilter: wtYearFilter,
+        focusMonth: dtFocusMonth,
+        unitLabel: 'peserta',
+        splitDoneUndone: true
+      });
+    }
+
     return {
       mode, period, periods,
       periodLabel: periodLabelText(mode, period),
@@ -486,6 +529,8 @@
       queue,
       byProgram, bySection, byTrainer, scoreBands,
       trend: buildTrend(filteredBase, mode, period),
+      weeklyTimeline,
+      dailyTimeline,
       mentor,
       programOptions, sectionOptions, trainerOptions,
       generatedAt: new Date()
@@ -864,6 +909,20 @@
     setHtml('mek-trend-chart', svgTrend(model.trend.buckets, 'Tren asesmen mekanikal per ' + model.trend.granularity));
     setTxt('mek-trend-sub', `Jumlah peserta diases per ${model.trend.granularity} berdasarkan Tanggal Asesmen · ${model.periodLabel}`);
 
+    if (window.LndWeeklyTimeline) {
+      setHtml('mek-trend-weekly-chart', window.LndWeeklyTimeline.renderSvg(model.weeklyTimeline, {
+        ariaLabel: 'Timeline Lengkap Asesmen Mekanikal Per Minggu (Minggu · Bulan · Tahun)',
+        emptyText: 'Belum ada data asesmen mekanikal bertanggal untuk timeline mingguan.'
+      }));
+      setTxt('mek-trend-weekly-sub', window.LndWeeklyTimeline.summaryText(model.weeklyTimeline, { emptyText: 'Belum ada data asesmen mekanikal bertanggal.' }));
+    }
+    if (window.LndDailyTimeline && document.getElementById('mek-trend-daily-chart')) {
+      window.LndDailyTimeline.renderInto('mek-trend-daily-chart', model.dailyTimeline, {
+        title: 'Mekanikal — Peserta & Sesi Asesmen per Hari',
+        emptyText: 'Belum ada data asesmen mekanikal harian bertanggal.'
+      });
+    }
+
     const donutItems = ['lulus', 'pembinaan', 'belum'].map(k => ({
       label: PASS_META[k].label, color: PASS_META[k].color,
       value: model.rows.filter(r => r.passKey === k).length
@@ -1027,6 +1086,23 @@
       rowXml(['Per Trainer (peserta yang sudah diases)'], 'Title'), rowXml(GROUP_HEAD, 'Head'), ...groupRows(model.byTrainer).map(r => rowXml(r))
     ];
     const s3 = [rowXml(PESERTA_HEAD, 'Head'), ...sortedRows(model.rows).map((r, i) => rowXml(pesertaRow(r, i)))];
+    let sWkXml = '';
+    if (model.weeklyTimeline && model.weeklyTimeline.weeks && model.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) {
+      const wtData = window.LndWeeklyTimeline.toExcelData(model.weeklyTimeline);
+      const sWk = [
+        rowXml([`TIMELINE LENGKAP ASESMEN MEKANIKAL PER MINGGU (${model.weeklyTimeline.rangeLabel})`], 'Title'),
+        rowXml([window.LndWeeklyTimeline.summaryText(model.weeklyTimeline)]),
+        rowXml([]),
+        rowXml(wtData.headers, 'Head'),
+        ...wtData.rows.map(r => rowXml(r)),
+        rowXml(wtData.totalRow, 'Head'),
+        rowXml([]),
+        rowXml(['REKAP MATRIKS MINGGUAN (W1–W5) PER BULAN & TAHUN'], 'Title'),
+        rowXml(wtData.monthHeaders, 'Head'),
+        ...wtData.monthRows.map(r => rowXml(r))
+      ];
+      sWkXml = ws('Timeline Mingguan', sWk);
+    }
     return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
   <Styles>
@@ -1034,6 +1110,7 @@
     <Style ss:ID="Head"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#1D3B2F" ss:Pattern="Solid"/></Style>
   </Styles>
   ${ws('Ringkasan Mekanikal', s1)}
+  ${sWkXml}
   ${ws('Rekap Program & Section', s2)}
   ${ws('Data Peserta', s3)}
 </Workbook>`;
@@ -1043,7 +1120,8 @@
   window.exportMekanikalExcel = function () {
     const m = curModel();
     saveBlob(new Blob(['\uFEFF' + buildPanelExcelXml(m)], { type: 'application/vnd.ms-excel;charset=utf-8;' }), `Asesmen_Mekanikal_${isoDate(new Date())}.xls`);
-    notify(`Excel Asesmen Mekanikal (${fmtInt(m.rows.length)} peserta, 3 sheet) berhasil diunduh.`);
+    const sc = (m.weeklyTimeline && m.weeklyTimeline.weeks && m.weeklyTimeline.weeks.length) ? 4 : 3;
+    notify(`Excel Asesmen Mekanikal (${fmtInt(m.rows.length)} peserta, ${sc} sheet) berhasil diunduh.`);
   };
   window.exportMekanikalCSV = function () {
     const m = curModel();
@@ -1088,11 +1166,13 @@
     const specs = buildMekanikalPdfPages(m, m.periodLabel, { prefix: '', preserveSort: true, filterNote });
     const fileSlug = String(m.periodLabel || 'All').replace(/[^a-zA-Z0-9_-]+/g, '_');
 
+    const isLand = (function () { try { return localStorage.getItem('pani_pdf_orient') === 'landscape'; } catch (e) { return false; } })();
+    const orientLbl = isLand ? 'A4 Landscape' : 'A4 Portrait';
     if (typeof window.__openCustomPdfPreview === 'function') {
       window.__openCustomPdfPreview({
         kicker: 'LAPORAN ASESMEN KOMPETENSI MEKANIKAL',
         title: 'Laporan Asesmen Mekanikal — Pani Gold Project',
-        modalTitle: 'Pratinjau Dokumen PDF Mekanikal (A4 Portrait · Auto-Fit)',
+        modalTitle: `Pratinjau Dokumen PDF Mekanikal (${orientLbl} · Auto-Fit)`,
         label: m.periodLabel,
         metaLine: `Sheet mechanicalResult · ${filterNote}`,
         fileTitle: `Asesmen_Mekanikal_${fileSlug}`,
@@ -1114,7 +1194,7 @@
       ${sp.bodyHtml}
     </section>`).join('');
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Asesmen Mekanikal — Pani Gold Project</title><style>
-      @page{size:A4 portrait;margin:7mm}
+      @page{size:A4 ${isLand ? 'landscape' : 'portrait'};margin:4mm}
       body{font-family:IBM Plex Sans,Segoe UI,Arial,sans-serif;color:#1F2937;margin:0;padding:8px;font-size:10px;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
       .mek-print-page{page-break-after:always;break-after:page;display:flex;flex-direction:column;gap:7px}.mek-print-page:last-child{page-break-after:auto;break-after:auto}
       .pdf-sec-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;background:#FAF6EC;border:1px solid #E5D9BF;border-left:3.5px solid #B8862D;border-radius:4px}
@@ -1178,6 +1258,19 @@
     setHtml('rpt-mek-kpis', reportKpiCells(m));
     setHtml('rpt-mek-trend', svgTrend(m.trend.buckets, 'Tren asesmen mekanikal'));
     setTxt('rpt-mek-trend-sub', `Peserta diases per ${m.trend.granularity} · Lulus vs Perlu Pembinaan`);
+    if (window.LndWeeklyTimeline) {
+      setHtml('rpt-mek-trend-weekly', window.LndWeeklyTimeline.renderSvg(m.weeklyTimeline, {
+        ariaLabel: 'Timeline Lengkap Asesmen Mekanikal Per Minggu (Minggu · Bulan · Tahun)',
+        emptyText: 'Belum ada data asesmen mekanikal bertanggal untuk timeline mingguan.'
+      }));
+      setTxt('rpt-mek-trend-weekly-sub', window.LndWeeklyTimeline.summaryText(m.weeklyTimeline, { emptyText: 'Belum ada data asesmen mekanikal bertanggal.' }));
+    }
+    if (window.LndDailyTimeline && document.getElementById('rpt-mek-trend-daily')) {
+      window.LndDailyTimeline.renderInto('rpt-mek-trend-daily', m.dailyTimeline, {
+        title: 'Laporan Mekanikal — Peserta & Sesi Asesmen per Hari',
+        emptyText: 'Belum ada data asesmen mekanikal harian bertanggal.'
+      });
+    }
     const items = ['lulus', 'pembinaan', 'belum'].map(k => ({ label: PASS_META[k].label, color: PASS_META[k].color, value: m.rows.filter(r => r.passKey === k).length }));
     setHtml('rpt-mek-donut', svgDonut(items, { centerBig: fmtInt(t.total), px: 140, ariaLabel: 'Status kelulusan mekanikal' }) + (t.total ? legendHtml(items, t.total) : ''));
     setHtml('rpt-mek-program', hbars(programBarsRows(m), { labelW: 150, rightW: 78, scale: 'pct' }));
@@ -1345,7 +1438,76 @@
           return a.name.localeCompare(b.name);
         });
 
-    const pages = [pageA, pageB];
+    const pages = [pageA];
+    if (m.dailyTimeline && window.LndDailyTimeline && Array.isArray(m.dailyTimeline.months) && m.dailyTimeline.months.length) {
+      const dt = m.dailyTimeline;
+      const focusMonth = dt.months.find(x => x.monthKey === dt.defaultMonthKey) || dt.months[dt.months.length - 1];
+      if (focusMonth && focusMonth.activeDayCount > 0) {
+        const dailySvg = typeof window.LndDailyTimeline.renderStaticSvg === 'function'
+          ? window.LndDailyTimeline.renderStaticSvg(dt, focusMonth.monthKey, {
+              width: 920,
+              plotHeight: 146,
+              ariaLabel: `PDF Grafik Timeline Harian Asesmen Mekanikal ${focusMonth.fullLabel}`
+            })
+          : '';
+        const dailyTbl = typeof window.LndDailyTimeline.renderDailyRecapTableHtml === 'function'
+          ? window.LndDailyTimeline.renderDailyRecapTableHtml(dt, focusMonth.monthKey, { tableClass: 'pdf-tbl' })
+          : '';
+        pages.push({
+          tag: `${pTag('A1')} · Mekanikal — Timeline Harian (${focusMonth.shortLabel})`,
+          widths: [780, 860, 940, 1020],
+          bodyHtml: `
+            <div class="pdf-sec-banner">
+              <div>
+                <div class="pdf-sec-banner-title">${esc(pTag('A1'))} · Timeline Harian Asesmen Mekanikal — Jumlah Peserta &amp; Sesi per Hari (${esc(focusMonth.fullLabel)})</div>
+                <div class="pdf-sec-banner-sub">${fmtInt(focusMonth.activeDayCount)} hari aktif · ${fmtInt(focusMonth.sessions)} sesi · ${fmtInt(focusMonth.total)} peserta</div>
+              </div>
+              <span class="pdf-sec-banner-badge">${esc(focusMonth.fullLabel)}${focusMonth.isCurrentMonth ? ' · Berjalan' : ''}</span>
+            </div>
+            ${dailySvg ? card(`Grafik Timeline Harian Mekanikal (${focusMonth.fullLabel})`, 'Jumlah peserta & jumlah sesi asesmen per hari (tanpa Done/Undone)', dailySvg, lg([['#1D3B2F', 'Jumlah Peserta'], ['#F8ECD0', 'Jumlah Sesi/Hari (Ns)']])) : ''}
+            ${dailyTbl ? `<div class="pdf-card"><div class="pdf-card-head"><div><div class="pdf-card-title">Rekap Data Harian Asesmen Mekanikal (${esc(focusMonth.fullLabel)})</div></div></div><div class="pdf-tbl-wrap">${dailyTbl}</div></div>` : ''}`
+        });
+      }
+    }
+    if (m.weeklyTimeline && m.weeklyTimeline.weeks && m.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) {
+      const wkSvg = window.LndWeeklyTimeline.renderSvg(m.weeklyTimeline, {
+        pdf: true,
+        width: m.weeklyTimeline.weeks.length <= 65 ? 920 : 1240,
+        plotHeight: 150,
+        ariaLabel: 'PDF Timeline Lengkap Asesmen Mekanikal Per Minggu (Minggu · Bulan · Tahun)'
+      });
+      const wkSub = window.LndWeeklyTimeline.summaryText(m.weeklyTimeline);
+      const allMekMonths = Array.isArray(m.weeklyTimeline.months) ? m.weeklyTimeline.months : [];
+      const mekChunks = allMekMonths.length <= 24
+        ? [allMekMonths]
+        : [allMekMonths.slice(0, 24), ...Array.from({ length: Math.ceil((allMekMonths.length - 24) / 36) }, (_, k) => allMekMonths.slice(24 + k * 36, 24 + (k + 1) * 36))];
+      mekChunks.forEach((chunk, ci) => {
+        const isFirst = ci === 0;
+        const isLast = ci === mekChunks.length - 1;
+        const wkMatrix = window.LndWeeklyTimeline.renderRecapMatrixHtml(m.weeklyTimeline, { tableClass: 'pdf-tbl', months: chunk, showFooter: isLast });
+        const partLbl = mekChunks.length > 1 ? ` (Bag. ${ci + 1}/${mekChunks.length})` : '';
+        pages.push({
+          tag: `${pTag('A2')} · Mekanikal — Timeline Mingguan${partLbl}`,
+          widths: [760, 840, 920, 1000],
+          bodyHtml: `
+            <div class="pdf-sec-banner">
+              <div>
+                <div class="pdf-sec-banner-title">${esc(pTag('A2'))} · ${isFirst ? 'Timeline Lengkap Asesmen Mekanikal Per Minggu (Minggu · Bulan · Tahun)' : 'Lanjutan Rekap Matriks Mingguan Mekanikal'}${esc(partLbl)}</div>
+                <div class="pdf-sec-banner-sub">${esc(wkSub)}</div>
+              </div>
+              <span class="pdf-sec-banner-badge">${esc(m.weeklyTimeline.rangeLabel)}</span>
+            </div>
+            ${isFirst ? card('Grafik Timeline Mingguan Lengkap (Minggu · Bulan · Tahun)', `Jumlah peserta diases per minggu & bulan · Sorotan emas menandai periode aktif (${pLabel})`, wkSvg, lg([['#1D3B2F', 'Jumlah Peserta'], ['#F8ECD0', 'Periode Aktif']])) : ''}
+            <div class="pdf-card">
+              <div class="pdf-card-head">
+                <div><div class="pdf-card-title">Rekap Matriks Mingguan Mekanikal (W1–W5) per Bulan &amp; Tahun${esc(partLbl)}</div><div class="pdf-card-sub">W1: Tgl 1–7 · W2: Tgl 8–14 · W3: Tgl 15–21 · W4: Tgl 22–28 · W5: Tgl 29–Akhir Bulan</div></div>
+              </div>
+              <div class="pdf-tbl-wrap">${wkMatrix}</div>
+            </div>`
+        });
+      });
+    }
+    pages.push(pageB);
     const CHUNK = 20;
     const chunks = [];
     if (!orderedRows.length) {
@@ -1474,15 +1636,36 @@
       [{ v: 'Per Trainer', s: 'title' }], hdr(GROUP_HEAD), ...groupRows(m.byTrainer)
     ];
     const det = [hdr(PESERTA_HEAD), ...sortedRowsBy(m.rows, 'date', 'desc').map((r, i) => pesertaRow(r, i))];
-    return [
-      { name: 'Mekanikal Ringkasan', widths: [210, 90, 200, 90, 90, 90, 110, 90, 110], rows: sum },
-      { name: 'Mekanikal Peserta', widths: [40, 85, 150, 120, 120, 90, 90, 100, 110, 85, 140, 60, 60, 100, 70, 60, 60, 60, 60, 60, 60, 70, 300, 400], rows: det }
+    const outSheets = [
+      { name: 'Mekanikal Ringkasan', widths: [210, 90, 200, 90, 90, 90, 110, 90, 110], rows: sum }
     ];
+    if (m.weeklyTimeline && m.weeklyTimeline.weeks && m.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) {
+      const wtData = window.LndWeeklyTimeline.toExcelData(m.weeklyTimeline);
+      const wkRows = [
+        [{ v: 'Timeline Lengkap Asesmen Mekanikal Per Minggu (' + m.weeklyTimeline.rangeLabel + ')', s: 'title' }],
+        [{ v: window.LndWeeklyTimeline.summaryText(m.weeklyTimeline), s: 'sub' }],
+        [],
+        hdr(wtData.headers),
+        ...wtData.rows,
+        wtData.totalRow.map(v => ({ v, s: 'tot' })),
+        [],
+        [{ v: 'Rekap Matriks Mingguan (W1–W5) per Bulan & Tahun', s: 'title' }],
+        hdr(wtData.monthHeaders),
+        ...wtData.monthRows
+      ];
+      outSheets.push({ name: 'Mekanikal Timeline Mgg', widths: [60, 100, 115, 130, 75, 70, 85, 70, 70, 70, 70, 75], rows: wkRows });
+    }
+    outSheets.push({ name: 'Mekanikal Peserta', widths: [40, 85, 150, 120, 120, 90, 90, 100, 110, 85, 140, 60, 60, 100, 70, 60, 60, 60, 60, 60, 60, 70, 300, 400], rows: det });
+    return outSheets;
   };
   window.__mekanikalCsvLines = function (m) {
     const lines = [['=== MEKANIKAL — ASESMEN KOMPETENSI (' + m.periodLabel + ') ==='], GROUP_HEAD, ...groupRows(m.byProgram)];
     const t = m.totals;
     lines.push(['TOTAL', t.total, t.belum, t.assessed, t.lulus, t.pembinaan, t.verdict ? round1(t.passRate) : '', round1(t.avgScore), round1(t.avgProgress)], []);
+    if (m.weeklyTimeline && m.weeklyTimeline.weeks && m.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) {
+      const wtData = window.LndWeeklyTimeline.toExcelData(m.weeklyTimeline);
+      lines.push(['=== MEKANIKAL — TIMELINE LENGKAP PER MINGGU (MINGGU - BULAN - TAHUN: ' + m.weeklyTimeline.rangeLabel + ') ==='], wtData.headers, ...wtData.rows, wtData.totalRow, []);
+    }
     lines.push(['No', 'ID Peserta', 'Nama Peserta', 'Program', 'Section', 'Tanggal Asesmen', 'Trainer', 'Progres (%)', 'Skor Akhir', 'Status Kelulusan', 'Grade']);
     sortedRowsBy(m.rows, 'date', 'desc').forEach((r, i) => lines.push([i + 1, r.id, r.name, r.program, r.section, r.iso || '-', r.trainer || '-', Math.round(r.progress * 100), round1(r.score), r.passLabel, r.grade]));
     return lines;

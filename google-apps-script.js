@@ -71,7 +71,8 @@ const SCHEMA = {
       trainerName: ['trainerName', 'Trainer Name', 'Nama Trainer', 'Trainer', 'Instructor', 'Instruktur', 'Nama Pengajar'],
       completionStatus: ['completionStatus', 'Training Status', 'Completion Status', 'Status Training', 'Status Pelatihan', 'Status', 'Hasil Training', 'Training Result'],
       employeeStatus: ['employeeStatus', 'Manpower Status', 'Employee Status', 'Status Employee'],
-      trainingCategory: ['trainingCategory', 'JENIS TRAINING', 'Training Category', 'Kategori']
+      trainingCategory: ['trainingCategory', 'JENIS TRAINING', 'Training Category', 'Kategori'],
+      durationHours: ['durationHours', 'Durasi/ Jam', 'Durasi / Jam', 'Durasi (Jam)', 'Durasi Jam', 'Durasi', 'Training Duration', 'Duration']
     }
   },
   manpower: {

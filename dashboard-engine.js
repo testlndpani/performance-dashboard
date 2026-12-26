@@ -2,19 +2,76 @@
 // PANI GOLD PROJECT - L&D DASHBOARD ENGINE (SYNC, KPI, MATRIX, CSV, ADD-ONS)
 // =========================================================================
 
-  /** Normalisasi nama topik pelatihan agar variasi tanda baca/kata hubung konsisten tanpa substring longgar. */
+  /** Normalisasi fleksibel nama topik pelatihan (tanda baca, typo umum, spasi, Romawi LOTO, singkatan & ID↔EN)
+   *  dengan pemisahan tegas antara Induksi, 18 Modul Safety Mandatory, LOTO 1 vs LOTO 2, dan pelatihan lanjutan/khusus. */
   function canonicalTrainingTopic(str) {
-    return (str || '')
+    let s = (str || '')
       .toString()
       .toLowerCase()
       .replace(/\u00a0/g, ' ')
       .replace(/&/g, ' ')
-      .replace(/\([a-z]{2,5}\)/g, ' ')
       .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!s) return '';
+
+    // 1. Pisahkan tegas topik Induksi (tidak pernah dipetakan ke Safety Mandatory)
+    if (/\b(induction|induksi|orientasi|orientation)\b|^general\s+ohs(?:e)?\b/.test(s)) {
+      if (/\b(general\s+)?ohs(?:e)?\b/.test(s) && !/\b(hr|opp|hlo|adr|mining|processing|specific)\b/.test(s)) return 'general ohse induction';
+      if (/\bhr\b/.test(s)) return 'hr induction';
+      if (/\bopp\b/.test(s)) return 'induksi opp';
+      if (/\bhlo\b/.test(s)) return 'induksi hlo';
+      if (/\badr\b/.test(s)) return 'induksi adr';
+      if (/\bmining\b/.test(s)) return 'induksi mining';
+      if (/\bprocessing\b/.test(s)) return 'induksi processing';
+      if (/\bspecific\s+area\b/.test(s)) return 'induksi specific area';
+      return s.replace(/\b(and|dan|the|di|at|for|untuk)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    // 2. Normalisasi ejaan, spasi gabungan, jamak, Romawi LOTO, dan padanan kata ID <-> EN
+    s = s
+      .replace(/\blockout\b/g, 'lock out')
+      .replace(/\btagout\b/g, 'tag out')
+      .replace(/\bblindspot\b/g, 'blind spot')
+      .replace(/\bloto\s*1\b|\bloto\s+i\b/g, 'loto 1')
+      .replace(/\bloto\s*2\b|\bloto\s+ii\b/g, 'loto 2')
+      .replace(/\bgeotech(?:nik|nic)?\b/g, 'geotechnical')
+      .replace(/\bheights\b/g, 'height')
+      .replace(/\bergonomics?\b|\bergonomi\b/g, 'ergonomic')
+      .replace(/\bhazmat\b/g, 'hazardous material')
+      .replace(/\bradiation\b/g, 'radiasi')
+      .replace(/\bkimia\b/g, 'chemical')
+      .replace(/\bmsds\b|\bldkb\b|\bmaterial\s+safety\s+data\s+sheet\b/g, 'safety data sheet sds')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // 3. Pemetaan fleksibel resmi 18 Modul Safety Mandatory (semua kunci >= 6 char agar lolos guard di seluruh modul)
+    const isAdvSpec = /\b(rescue|penyelamatan|advance|advanced|ert|brigade|lead|inspector|pengawas|scaffolding|scaffolder|tot|trainer|medical|doctor|paramedic)\b/.test(s);
+    if (/^broa$|\bbaseline\s+risk\b.*\bopportunity\b|\bbroa\b/.test(s)) return 'baseline risk opportunity assessment';
+    if (!isAdvSpec && (/^bff$|\bbasic\s+fire\s*fighting\b|\bfire\s*fighting\b|\bpemadam\s+kebakaran\b/.test(s))) return 'basic fire fighting';
+    if (!isAdvSpec && (/^bfa$|\bbhd$|\bbasic\s+first\s+aid\b|\bfirst\s+aid\b|\bpertolongan\s+pertama\b|\bbantuan\s+hidup\s+dasar\b/.test(s))) return 'basic first aid';
+    if (/\bcritical\s+risk\s+management\b|\bcrm\b.*\bperiksa\b|^crm$|\bperiksa\b/.test(s)) return 'critical risk management periksa';
+    if (/\bfatigue\b.*\bfit\s+(?:to|for)\s+work\b|\bfatigue\s+management\b|\bfit\s+to\s+work\b/.test(s)) return 'fatigue management fit to work';
+    if (/\bgeotechnical\s+hazard\b|\bbahaya\s+geoteknik\b/.test(s)) return 'geotechnical hazard';
+    if (/\bhand\s+injury\b|\bcedera\s+tangan\b/.test(s)) return 'hand injury prevention';
+    if (/\bradiasi\b.*\bchemical\b|\bchemical\b.*\bradiasi\b/.test(s)) return 'hazard radiasi chemical';
+    if (/\bhazardous\s+(?:material|waste)\b|\bpengelolaan\s+(?:bahan|limbah)\s+b3\b|\blimbah\s+b3\b|\bbahan\s+b3\b/.test(s)) return 'hazardous material waste management';
+    if (/\bloto\s+1\b/.test(s)) return 'isolation lock out tag out loto 1';
+    if (/\bloto\s+2\b/.test(s)) return 'isolation lock out tag out loto 2';
+    if (/\bmanual\s+handling\b/.test(s)) return 'manual handling ergonomic';
+    if (/\bsafety\s+data\s+sheet\b|\bsds\b/.test(s)) return 'safety data sheet';
+    if (/\bspotter\b.*\bblind\s+spot\b|\bblind\s+spot\b.*\bspotter\b|^spotter$|^blind\s+spot$/.test(s)) return 'spotter blind spot';
+    if (/\btraffic\s+management\b|\bmanajemen\s+lalu\s+lintas\b/.test(s)) return 'traffic management';
+    if (!isAdvSpec && /\bconfined\s+space\b|\bruang\s+terbatas\b/.test(s)) return 'working confined space';
+    if (!isAdvSpec && (/^wah$|\bworking\s+(?:at\s+)?height\b|\bbekerja\s+(?:di\s+)?ketinggian\b/.test(s))) return 'working height';
+    if (!isAdvSpec && /\bnear\s+water\b|\bdekat\s+air\b/.test(s)) return 'working near water';
+
+    // 4. Normalisasi umum untuk topik di luar 18 Safety Mandatory & Induksi
+    return s
       .replace(/\b(and|dan|the|di|at|for|untuk)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-      .replace(/\s+(training|pelatihan)$/, '')
+      .replace(/\s+(training|pelatihan|awareness|sosialisasi)$/, '')
       .trim();
   }
 
@@ -409,8 +466,9 @@
         setMinTs(trDoneCanonDateMap, empId, canon, ts);
       }
     };
+    const normEmpIdStrict = raw => String(raw == null ? '' : raw).replace(/[\u00a0\u200B\uFEFF]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
     realisasi.forEach(r => {
-      const empId = (r.employeeId || '').toString().trim().toUpperCase();
+      const empId = normEmpIdStrict(r.employeeId);
       const isDone = isTrainingRealizationDone(r);
       const topic = cleanKey(r.competencyTrainingTopic);
 
@@ -531,7 +589,7 @@
       let unmappedWithoutPositionCount = 0;
 
       identityVerifiedList.forEach(m => {
-        const empId = (m.employeeId || '').toString().trim().toUpperCase();
+        const empId = normEmpIdStrict(m.employeeId);
         const pos = cleanKey(m.position);
         const rawDept = (m.department || '').toString().trim();
         const matchedDef = matchDepartment(rawDept);
@@ -1237,6 +1295,17 @@
       db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).put(val, key);
     } catch (e) { console.warn('Cache gagal:', e); }
   }
+  async function cacheDelete(key) {
+    try {
+      const db = await idbOpen(); if (!db) return;
+      await new Promise(res => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => res();
+        tx.onerror = () => res();
+      });
+    } catch (e) { console.warn('Hapus cache gagal:', e); }
+  }
 
   const PAYLOADS = {};      // payload ringkas per tab (untuk cache)
   window.EXCEL_DATA_RAW = {}; // data lengkap sebelum filter tahun
@@ -1560,7 +1629,17 @@
   }
 
   // Ambil satu atau beberapa tab. Timeout + 1x ulang, tanpa cache browser.
-  const BIG_KEYS = ['trainingRealization', 'jobCompetencyStandards', 'manpowerInternal', 'manpowerMitra'];
+  // Pisahkan tab besar & menengah (termasuk heRecord, trainingEvaluation, assessmentResults)
+  // agar tidak menumpuk dalam 1 panggilan batch yang rawan timeout 90 detik saat cold-cache GAS.
+  const BIG_KEYS = [
+    'trainingRealization',
+    'jobCompetencyStandards',
+    'manpowerInternal',
+    'manpowerMitra',
+    'heRecord',
+    'trainingEvaluation',
+    'assessmentResults'
+  ];
   async function fetchJson(query, force, timeoutMs, retries) {
     if (!GAS_URL || /PASTE|ISI_URL/i.test(GAS_URL)) throw new Error('GAS_URL di dashboard-core.js belum diisi.');
     let lastErr;
@@ -1592,7 +1671,16 @@
     return j;
   }
   async function fetchPaged(key, force, lim) {
-    const first = await fetchPage(key, force, 0, lim, 150000, 1);
+    const hadOldRows = Boolean(PAYLOADS[key] && Array.isArray(PAYLOADS[key].rows) && PAYLOADS[key].rows.length > 0);
+    let first = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      first = await fetchPage(key, force, 0, lim, 150000, 1);
+      const isEmptyNow = first && first.found !== false && (!first.rows || first.rows.length === 0);
+      const needImportRetry = first && (first.importPending || (isEmptyNow && hadOldRows));
+      if (!needImportRetry || attempt === 2) break;
+      console.warn(`Tab ${key} masih memuat IMPORTRANGE/kosong (percobaan ${attempt + 1}/3), mencoba ulang...`);
+      await new Promise(r => setTimeout(r, 4000));
+    }
     // Apps Script versi lama mengabaikan offset/limit dan tidak mengirim "total": pakai apa adanya
     if (first.found === false || first.importPending || typeof first.total !== 'number' || first.hasMore === false) {
       if (first && Array.isArray(first.rows)) first.total = first.rows.length;
@@ -1838,7 +1926,7 @@
     return str.length + ':' + h;
   }
   async function fetchBatch(force, keys) {
-    const j = await fetchJson('sheets=' + (keys || SHEET_KEYS).map(encodeURIComponent).join(','), force, 90000, 1);
+    const j = await fetchJson('sheets=' + (keys || SHEET_KEYS).map(encodeURIComponent).join(','), force, 120000, 1);
     if (!j.success || !j.payloads) throw new Error(j.error || 'Respons batch tidak valid');
     return j;
   }
@@ -2163,38 +2251,69 @@
     hePayload.rows = newRows;
   }
 
+  function setRefreshSpin(spinning) {
+    const btn = document.getElementById('btn-refresh-icon');
+    if (btn) btn.classList.toggle('animate-spin', Boolean(spinning));
+    document.querySelectorAll('[data-refresh-spin]').forEach(el => {
+      el.classList.toggle('animate-spin', Boolean(spinning));
+    });
+  }
+
   async function loadAll(hasCache, force, silent) {
     if (isLoading) return;
     isLoading = true;
-    const btn = document.getElementById('btn-refresh-icon');
-    if (btn && !silent) btn.classList.add('animate-spin');
+    if (!silent) setRefreshSpin(true);
     const errors = [];
     const fresh = {};
     try {
-      if (!hasCache) setLoadingUi(30, 'Membaca Google Sheets...', 'Satu permintaan untuk semua tab');
-      // Tab kecil: 1 permintaan batch. Tab besar: permintaan sendiri-sendiri, paralel,
-      // supaya satu tab yang lambat/gagal tidak menggagalkan semuanya.
+      if (!hasCache) setLoadingUi(25, 'Membaca Google Sheets...', 'Memuat tab ringan dan tab besar secara paralel terkendali');
+      // Tab ringan dipecah per kelompok kecil (maks 5 tab/batch) & tab besar/menengah dipisah sendiri,
+      // lalu dijalankan dengan batas konkurensi (maks 4 request bersamaan) agar Apps Script tidak throttle/timeout.
       const smallKeys = SHEET_KEYS.filter(k => !BIG_KEYS.includes(k));
-      const tasks = [];
-      tasks.push((async () => {
-        try {
-          const j = await fetchBatch(force, smallKeys);
-          Object.keys(j.payloads).forEach(k => { if (SHEET_KEYS.includes(k) && j.payloads[k] && j.payloads[k].success !== false) fresh[k] = j.payloads[k]; });
-          Object.keys(j.errors || {}).forEach(k => errors.push(k + ': ' + j.errors[k]));
-        } catch (e) {
-          console.warn('Batch tab kecil gagal, ambil satu per satu:', e);
-          await Promise.all(smallKeys.map(async key => {
-            try { fresh[key] = await fetchSheet(key, force); }
-            catch (e2) { errors.push(key + ': ' + e2.message); }
-          }));
+      const SMALL_BATCH_SIZE = 5;
+      const smallBatches = [];
+      for (let i = 0; i < smallKeys.length; i += SMALL_BATCH_SIZE) {
+        smallBatches.push(smallKeys.slice(i, i + SMALL_BATCH_SIZE));
+      }
+      const jobs = [];
+      smallBatches.forEach(batchKeys => {
+        jobs.push(async () => {
+          try {
+            const j = await fetchBatch(force, batchKeys);
+            Object.keys(j.payloads).forEach(k => { if (SHEET_KEYS.includes(k) && j.payloads[k] && j.payloads[k].success !== false) fresh[k] = j.payloads[k]; });
+            Object.keys(j.errors || {}).forEach(k => errors.push(k + ': ' + j.errors[k]));
+          } catch (e) {
+            console.warn('Batch tab ringan gagal (' + batchKeys.join(',') + '), ambil satu per satu:', e);
+            for (const key of batchKeys) {
+              try { fresh[key] = await fetchSheet(key, force); }
+              catch (e2) { errors.push(key + ': ' + e2.message); }
+            }
+          }
+        });
+      });
+      BIG_KEYS.forEach(key => {
+        if (!SHEET_KEYS.includes(key)) return;
+        jobs.push(async () => {
+          try { fresh[key] = await fetchSheet(key, force); }
+          catch (e) { errors.push(key + ': ' + e.message); console.warn(e); }
+        });
+      });
+
+      const MAX_CONCURRENT = 4;
+      let jobCursor = 0;
+      let jobDone = 0;
+      const runWorker = async () => {
+        while (jobCursor < jobs.length) {
+          const myJob = jobs[jobCursor++];
+          await myJob();
+          jobDone++;
+          if (!hasCache) {
+            const pct = Math.min(88, 25 + Math.round((jobDone / jobs.length) * 60));
+            setLoadingUi(pct, 'Membaca Google Sheets...', `Selesai ${jobDone} dari ${jobs.length} kelompok data`);
+          }
         }
-      })());
-      BIG_KEYS.forEach(key => tasks.push((async () => {
-        try { fresh[key] = await fetchSheet(key, force); }
-        catch (e) { errors.push(key + ': ' + e.message); console.warn(e); }
-      })()));
-      if (!hasCache) setLoadingUi(40, 'Membaca Google Sheets...', 'Tab besar dimuat paralel');
-      await Promise.all(tasks);
+      };
+      await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT, jobs.length) }, runWorker));
       if (!fresh.trainingEvaluation || fresh.trainingEvaluation.found === false) {
         try {
           const gvizEval = await fetchTrainingEvaluationGviz();
@@ -2252,9 +2371,105 @@
       }
     } finally {
       isLoading = false;
-      if (btn) btn.classList.remove('animate-spin');
+      setRefreshSpin(false);
     }
   }
+
+  async function refreshSheetGroup(keys, label) {
+    closeRefreshMenu();
+    if (isLoading) {
+      showToastNotification('Sinkronisasi sedang berjalan, mohon tunggu sebentar...');
+      return;
+    }
+    const targetKeys = (Array.isArray(keys) ? keys : [keys]).filter(k => SHEET_KEYS.includes(k));
+    if (!targetKeys.length) return loadAll(true, true);
+    isLoading = true;
+    setRefreshSpin(true);
+    const title = label || targetKeys.join(', ');
+    showToastNotification(`Menyegarkan ${title}...`);
+    const errors = [];
+    const fresh = {};
+    try {
+      await Promise.all(targetKeys.map(async key => {
+        try { fresh[key] = await fetchSheet(key, true); }
+        catch (e) { errors.push(key + ': ' + e.message); console.warn(e); }
+      }));
+      if (targetKeys.includes('trainingEvaluation') && (!fresh.trainingEvaluation || fresh.trainingEvaluation.found === false)) {
+        try {
+          const gvizEval = await fetchTrainingEvaluationGviz();
+          if (gvizEval && gvizEval.found) fresh.trainingEvaluation = gvizEval;
+        } catch (e) { console.warn('Fallback gviz trainingEvaluation gagal:', e); }
+      }
+      if (targetKeys.includes('unitList') && (!fresh.unitList || fresh.unitList.found === false)) {
+        try {
+          const gvizUnits = await fetchUnitListGviz();
+          if (gvizUnits && gvizUnits.found) fresh.unitList = gvizUnits;
+        } catch (e) { console.warn('Fallback gviz unit_List gagal:', e); }
+      }
+      if (targetKeys.includes('heRecord') && fresh.heRecord && fresh.heRecord.found !== false) {
+        try { await enrichHeRecordScoresGviz(fresh.heRecord); }
+        catch (e) { console.warn('Fallback gviz skor Pre/Post heRecord gagal:', e); }
+      }
+      const keptStale = [];
+      Object.keys(fresh).forEach(k => {
+        const old = PAYLOADS[k], nw = fresh[k];
+        const oldRows = old && Array.isArray(old.rows) ? old.rows.length : 0;
+        const newRows = nw && Array.isArray(nw.rows) ? nw.rows.length : 0;
+        if (oldRows > 0 && newRows === 0) { fresh[k] = old; keptStale.push(k); }
+      });
+      if (keptStale.length) {
+        console.warn('Tab kosong dari server, data lama dipertahankan:', keptStale.join(', '));
+        errors.push('Tab masih kosong / IMPORTRANGE sedang memuat: ' + keptStale.join(', '));
+      }
+      Object.keys(fresh).forEach(k => setPayload(k, fresh[k]));
+      window.__lastDataSyncDate = new Date();
+      window.__cachedSig = payloadSig(PAYLOADS);
+      renderNow();
+      cacheSet(CACHE_KEY, PAYLOADS);
+      markFreshness(errors);
+      if (errors.length) showToastNotification(`${title} belum lengkap (${errors.length} peringatan — data lama dipertahankan)`);
+      else showToastNotification(`${title} berhasil diperbarui dari Google Sheets`);
+    } finally {
+      isLoading = false;
+      setRefreshSpin(false);
+    }
+  }
+
+  async function hardResetCacheAndReload() {
+    closeRefreshMenu();
+    if (isLoading) {
+      showToastNotification('Sinkronisasi sedang berjalan, mohon tunggu...');
+      return;
+    }
+    showToastNotification('Menghapus cache lokal & memuat ulang seluruh data...');
+    await cacheDelete(CACHE_KEY);
+    Object.keys(PAYLOADS).forEach(k => delete PAYLOADS[k]);
+    window.__cachedSig = '';
+    await loadAll(false, true, false);
+  }
+
+  function closeRefreshMenu() {
+    const menu = document.getElementById('refresh-data-menu');
+    const trigger = document.getElementById('btn-refresh-menu-toggle');
+    if (menu) menu.classList.add('hidden');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  }
+  function toggleRefreshMenu(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    const menu = document.getElementById('refresh-data-menu');
+    const trigger = document.getElementById('btn-refresh-menu-toggle');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !willOpen);
+    if (trigger) trigger.setAttribute('aria-expanded', String(willOpen));
+  }
+  document.addEventListener('click', ev => {
+    const wrap = document.getElementById('refresh-menu-wrap');
+    if (wrap && !wrap.contains(ev.target)) closeRefreshMenu();
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') closeRefreshMenu();
+  });
 
   
   // Beri tanda jelas jika ada tab yang gagal diperbarui (data lama dipakai)
@@ -2268,7 +2483,11 @@
       upd.classList.remove('hidden', 'lg:inline'); upd.classList.add('inline');
     } else { upd.textContent = base; upd.title = ''; }
   }
-  window.refreshData = () => loadAll(true, true);
+  window.refreshData = () => { closeRefreshMenu(); return loadAll(true, true); };
+  window.refreshSheetGroup = refreshSheetGroup;
+  window.hardResetCacheAndReload = hardResetCacheAndReload;
+  window.toggleRefreshMenu = toggleRefreshMenu;
+  window.closeRefreshMenu = closeRefreshMenu;
 
   // Auto-refresh: tiap 5 menit (saat tab terlihat) dan saat tab dibuka kembali
   const AUTO_REFRESH_MS = 5 * 60 * 1000;
@@ -3076,8 +3295,8 @@
     ['#manpower-roster-tbody', 'Roster_Manpower'],
     ['#explorer-tbody', 'Data_Spreadsheet'],
     ['#mitra-company-tbody', 'Rekap_Perusahaan_Mitra'],
-    ['#mitra-he-tbody', 'Operator_HE_KIMPER_Mitra'],
-    ['#mitra-real-tbody', 'Realisasi_Pelatihan_Mitra']
+    ['#mitra-he-tbody', 'Rekap_Operator_HE_KIMPER_Mitra'],
+    ['#mitra-real-tbody', 'Rekap_Realisasi_Pelatihan_Mitra']
   ];
   const PAGED_CSV = { 'operator-table-tbody': () => renderOperatorTablePage(), 'he-training-tbody': () => renderHeTrainingTablePage(), 'he-assessment-tbody': () => renderHeAssessmentTablePage(), 'manpower-roster-tbody': () => renderManpowerRosterTable(), 'explorer-tbody': () => renderExplorerTable(), 'training-evaluation-tbody': () => renderTrainingEvaluationRowsTable(), 'mitra-he-tbody': () => window.__renderMitraTablesForCsv && window.__renderMitraTablesForCsv(), 'mitra-real-tbody': () => window.__renderMitraTablesForCsv && window.__renderMitraTablesForCsv() };
   function exportTableCSV(tableEl, name) {   // tabel berhalaman: render semua baris hasil filter, ekspor, lalu kembalikan halaman
@@ -3429,23 +3648,47 @@
     csvBtn(el, 'Refresher_Operator', H, rows.map(line));
   }
 
-  /* 4. Karyawan baru & masa kerja (hanya karyawan aktif terdeduplikasi) */
+  /* 4. Karyawan baru & masa kerja (hanya karyawan aktif terdeduplikasi; Induksi & Safety Mandatory DIPISAH) */
   function newHireSection(D) {
-    const el = shell('panel-manpower', 'ext-newhire', 'Karyawan Baru & Masa Kerja', 'Karyawan aktif masuk ≤180 hari terakhir (hireDate, cadangan additionDate) yang belum punya training induction/safety selesai. Pencocokan berdasar nama topik, bukan standar jabatan.');
+    const el = shell('panel-manpower', 'ext-newhire', 'Karyawan Baru & Masa Kerja', 'Karyawan aktif masuk ≤180 hari terakhir (hireDate, cadangan additionDate). Status Induksi dan Safety Mandatory (18 modul) dipantau terpisah.');
     if (!el) return;
     const rawMp = getActiveManpower(D);
     const activeYr = window.GLOBAL_YEAR_FILTER || 'ALL';
     const mp = (activeYr !== 'ALL' && typeof window.filterRowsByYear === 'function')
       ? window.filterRowsByYear('manpower', rawMp, activeYr)
       : rawMp;
-    const t0 = today(), done = new Map();
+    const INDUCTION_ONLY_RE = /induction|induksi|orientasi|orientation|site\s*induction|general\s*ohs(?:e)?|ohs(?:e)?\s*induction|specific\s*area/i;
+    const safetyMatrix = (typeof TRAINING_MATRIX_INTERNAL !== 'undefined' && Array.isArray(TRAINING_MATRIX_INTERNAL))
+      ? TRAINING_MATRIX_INTERNAL.filter(m => m && m.safety)
+      : [];
+    const safetyCodes = new Set(safetyMatrix.map(m => String(m.code || '').trim().toUpperCase()).filter(c => c && c !== '-'));
+    const safetyNames = new Set(safetyMatrix.map(m => String(m.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()).filter(Boolean));
+    const isIndRec = r => {
+      const cd = String(r.trainingCode || '').trim().toUpperCase();
+      if (/^(MCG|PGP)-IND-/i.test(cd)) return true;
+      return INDUCTION_ONLY_RE.test([r.competencyTrainingTopic, r.trainingTopic, r.trainingName, r.trainingCategory].join(' '));
+    };
+    const isSafetyMandRec = r => {
+      if (isIndRec(r)) return false; // Induksi BUKAN Safety Mandatory
+      const cd = String(r.trainingCode || '').trim().toUpperCase();
+      if (cd && safetyCodes.has(cd)) return true;
+      const nm = String(r.competencyTrainingTopic || r.trainingTopic || r.trainingName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      if (nm && safetyNames.has(nm)) return true;
+      if (typeof canonicalTrainingTopic === 'function') {
+        const cn = canonicalTrainingTopic(nm);
+        for (const sn of safetyNames) { if (cn && canonicalTrainingTopic(sn) === cn) return true; }
+      }
+      return /safety\s*mandatory|mandatory\s*safety/i.test(String(r.trainingCategory || '') + ' ' + String(r.competencyType || ''));
+    };
+
+    const t0 = today(), doneInd = new Set(), doneSafety = new Set();
     (D.trainingRealization || []).forEach(r => {
       const k = String(r.employeeId || '').trim().toUpperCase();
-      if (k && isDone(r)) {
-        (done.get(k) || done.set(k, []).get(k)).push(String(r.competencyTrainingTopic || ''));
-      }
+      if (!k || !isDone(r)) return;
+      if (isIndRec(r)) doneInd.add(k);
+      else if (isSafetyMandRec(r)) doneSafety.add(k);
     });
-    const RE = /induction|induksi|orientasi|safety|k3|hse|keselamatan/i, seen = new Set(), all = [];
+    const seen = new Set(), all = [];
     mp.forEach(m => {
       const id = String(m.employeeId || m.id || '').trim().toUpperCase();
       if (!id || ['-', '0', 'N/A', 'TBA', 'NONE'].includes(id) || seen.has(id)) return;
@@ -3456,10 +3699,18 @@
     if (!all.length) { el.querySelector('[data-body]').innerHTML = '<p class="text-on-surface-variant font-body-sm">hireDate/additionDate belum terisi di tab manpower aktif.</p>'; return; }
     const B = [['< 1 tahun', 0, 365], ['1–3 tahun', 365, 1095], ['3–5 tahun', 1095, 1825], ['> 5 tahun', 1825, 1e9]];
     el.querySelector('[data-stats]').innerHTML = B.map(([l, a, b]) => stat(l, all.filter(x => x.days >= a && x.days < b).length)).join('');
-    const pend = all.filter(x => x.days <= 180 && !(done.get(x.id) || []).some(tp => RE.test(tp))).sort((a, b) => a.days - b.days);
-    const H = ['Nama', 'NRP', 'Departemen', 'Jabatan', 'Tgl Masuk', 'Hari Kerja'], line = x => [x.m.employeeName, x.id, x.m.department, x.m.position, fd(x.d), x.days];
-    el.querySelector('[data-body]').innerHTML = `<p class="font-label-md mb-1"><b>${pend.length.toLocaleString('id-ID')}</b> karyawan baru aktif belum punya induction/safety selesai</p>` + tbl(H, pend.slice(0, 100).map(x => line(x).map(esc)));
-    csvBtn(el, 'Karyawan_Baru_Belum_Induction', H, pend.map(line));
+    const newHires = all.filter(x => x.days <= 180).map(x => ({
+      ...x,
+      hasInd: doneInd.has(x.id),
+      hasSafety: doneSafety.has(x.id)
+    }));
+    const pend = newHires.filter(x => !x.hasInd || !x.hasSafety).sort((a, b) => a.days - b.days);
+    const missInd = newHires.filter(x => !x.hasInd).length;
+    const missSaf = newHires.filter(x => !x.hasSafety).length;
+    const H = ['Nama', 'NRP', 'Departemen', 'Jabatan', 'Tgl Masuk', 'Hari Kerja', 'Induksi', 'Safety Mandatory'];
+    const line = x => [x.m.employeeName, x.id, x.m.department, x.m.position, fd(x.d), x.days, x.hasInd ? 'Selesai' : 'Belum', x.hasSafety ? 'Selesai' : 'Belum'];
+    el.querySelector('[data-body]').innerHTML = `<p class="font-label-md mb-1"><b>${pend.length.toLocaleString('id-ID')}</b> karyawan baru aktif perlu tindak lanjut — <span class="text-[#1D4ED8] font-semibold">Belum Induksi: ${missInd.toLocaleString('id-ID')}</span> · <span class="text-error font-semibold">Belum Safety Mandatory: ${missSaf.toLocaleString('id-ID')}</span></p>` + tbl(H, pend.slice(0, 100).map(x => line(x).map(esc)));
+    csvBtn(el, 'Karyawan_Baru_Induksi_vs_Safety', H, pend.map(line));
   }
 
   /* 5. Rekap Sesi Asesmen & Simulator (ditampilkan di tab Ringkasan) */

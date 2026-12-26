@@ -8,16 +8,39 @@ let showComplianceExtraColumns = false;
     /**
      * Compute bounded percentages: Mandatory % uses Target; Extra % & Total % share the combined pool (Target + Extra).
      */
-    function calcComplianceRates(target, done, extraDone, actualDone) {
-      const t = Number(target || 0);
-      const d = Number(done || 0);
-      const e = Number(extraDone || 0);
-      const a = actualDone != null ? Number(actualDone) : (d + e);
-      const pool = t + e;
+    /**
+     * Split rounded percentages so Done% + Pending% === 100.0% always,
+     * never exceeds [0, 100], and never displays 100.0% when pending > 0 (or 0.0% when done > 0).
+     */
+    function calcSplitPct(done, total) {
+      const t = Number(total || 0);
+      const d = Math.max(0, Math.min(t, Number(done || 0)));
+      if (!(t > 0)) return { raw: null, donePct: null, pendPct: null, doneText: '—', pendText: '—' };
+      const raw = Math.max(0, Math.min(100, (d / t) * 100));
+      let donePct = Math.round(raw * 10) / 10;
+      if (d < t && donePct >= 100) donePct = 99.9;
+      if (d > 0 && donePct <= 0) donePct = 0.1;
+      const pendPct = Math.max(0, Math.round((100 - donePct) * 10) / 10);
       return {
-        mandatoryPct: t > 0 ? (d / t) * 100 : null,
-        extraPct: pool > 0 ? (e / pool) * 100 : null,
-        actualPct: pool > 0 ? (a / pool) * 100 : null,
+        raw,
+        donePct,
+        pendPct,
+        doneText: donePct.toFixed(1) + '%',
+        pendText: pendPct.toFixed(1) + '%'
+      };
+    }
+
+    function calcComplianceRates(target, done, extraDone, actualDone) {
+      const t = Math.max(0, Number(target || 0));
+      const d = Math.max(0, Number(done || 0));
+      const e = Math.max(0, Number(extraDone || 0));
+      const a = actualDone != null ? Math.max(0, Number(actualDone)) : (d + e);
+      const pool = t + e;
+      const clamp100 = v => Math.max(0, Math.min(100, v));
+      return {
+        mandatoryPct: t > 0 ? clamp100((d / t) * 100) : null,
+        extraPct: pool > 0 ? clamp100((e / pool) * 100) : null,
+        actualPct: pool > 0 ? clamp100((a / pool) * 100) : null,
         actualDone: a,
         pool
       };
@@ -1408,6 +1431,65 @@ function heRenderMonthlyLineSvg(hostId, titleId, subId, yearSelId, rows, selecte
       ? `${yearTotal.toLocaleString('id-ID')} rekaman • ${yearHours.toLocaleString('id-ID', { maximumFractionDigits: 1 })} jam tercatat pada tahun ${activeYear}.`
       : `${yearTotal.toLocaleString('id-ID')} rekaman bertanggal pada tahun ${activeYear}.`;
   }
+  const renderHeWeekly = () => {
+    const wkHostId = hostId === 'he-train-timeline-chart'
+      ? 'he-train-timeline-weekly-chart'
+      : (hostId === 'he-assess-timeline-chart' ? 'he-assess-timeline-weekly-chart' : '');
+    const wkSubId = hostId === 'he-train-timeline-chart'
+      ? 'he-train-timeline-weekly-subtitle'
+      : (hostId === 'he-assess-timeline-chart' ? 'he-assess-timeline-weekly-subtitle' : '');
+    const wkHost = wkHostId ? document.getElementById(wkHostId) : null;
+    if (!wkHost || !window.LndWeeklyTimeline) return;
+    const isAssess = hostId === 'he-assess-timeline-chart';
+    const tl = window.LndWeeklyTimeline.buildCountTimeline({
+      items: rows || [],
+      getDate: r => parseDateSafe(r.startDate) || parseDateSafe(r.endDate) || parseDateSafe(r.refresherDate),
+      getValues: () => [1],
+      getHours: includeHours ? (r => parseHeHours(r.durationHours)) : null,
+      series: [{ key: 'total', label: isAssess ? 'Jumlah Peserta Assessment' : 'Jumlah Peserta Training HE', color: strokeColor || (isAssess ? '#2E7D62' : '#3B6694') }],
+      unitLabel: 'peserta',
+      showHours: Boolean(includeHours),
+      showPct: false,
+      yearFilter: globalYr || '',
+      highlight: activeYear ? { mode: 'year', period: activeYear } : null
+    });
+    wkHost.innerHTML = window.LndWeeklyTimeline.renderSvg(tl, {
+      ariaLabel: `Timeline Lengkap ${labelNoun} Per Minggu (Minggu · Bulan · Tahun)`,
+      emptyText: `Belum ada data ${labelNoun} bertanggal untuk timeline mingguan.`
+    });
+    const wkSub = wkSubId ? document.getElementById(wkSubId) : null;
+    if (wkSub) wkSub.textContent = window.LndWeeklyTimeline.summaryText(tl, { emptyText: `Belum ada data ${labelNoun} bertanggal.` });
+
+    const dyHostId = hostId === 'he-train-timeline-chart'
+      ? 'he-train-timeline-daily-chart'
+      : (hostId === 'he-assess-timeline-chart' ? 'he-assess-timeline-daily-chart' : '');
+    if (dyHostId && window.LndDailyTimeline && document.getElementById(dyHostId)) {
+      const dyTl = window.LndDailyTimeline.build({
+        items: rows || [],
+        getDate: r => parseDateSafe(r.startDate) || parseDateSafe(r.endDate) || parseDateSafe(r.refresherDate),
+        getCount: () => 1,
+        getDone: r => {
+          const st = String(r.status || r.refresherStatus || '').toLowerCase();
+          return (st && /(not|belum|fail|gagal|tidak)/i.test(st)) ? 0 : 1;
+        },
+        getHours: includeHours ? (r => parseHeHours(r.durationHours)) : (() => 0),
+        getTopic: r => [r.trainingType || labelNoun, r.unitName || ''].filter(Boolean).join(' — '),
+        getTrainer: r => r.trainerName || '',
+        getSource: () => labelNoun,
+        getSessionKey: r => `${String(r.trainingType || labelNoun).trim().toLowerCase()}|${String(r.trainerName || '').trim().toLowerCase()}`,
+        yearFilter: globalYr || '',
+        unitLabel: 'peserta',
+        barColor: strokeColor || (isAssess ? '#2E7D62' : '#3B6694'),
+        splitDoneUndone: true
+      });
+      window.LndDailyTimeline.renderInto(dyHostId, dyTl, {
+        title: `${labelNoun} — Jumlah Peserta & Sesi per Hari`,
+        emptyText: `Belum ada data ${labelNoun} harian bertanggal.`
+      });
+    }
+  };
+  renderHeWeekly();
+
   if (yearTotal === 0) {
     host.innerHTML = `<p class="py-8 text-center font-body-sm text-body-sm text-on-surface-variant">Belum ada data ${escHtml(labelNoun)} bertanggal di tahun ${escHtml(activeYear)}.</p>`;
     return activeYear;
@@ -2584,6 +2666,51 @@ function renderOperatorTimelineChart() {
   });
   if (subEl) {
     subEl.textContent = `${yearTotal.toLocaleString('id-ID')} operator tercatat bertanggal refresher pada tahun ${opTimelineYear} (${scopeTitle}).`;
+  }
+
+  const wkHost = document.getElementById('op-refresher-timeline-weekly-chart');
+  const wkTitleEl = document.getElementById('op-timeline-weekly-title');
+  const wkSubEl = document.getElementById('op-timeline-weekly-subtitle');
+  if (wkTitleEl) wkTitleEl.textContent = `Timeline Lengkap Refresher ${scopeTitle} Per Minggu (Minggu · Bulan · Tahun)`;
+  if (wkHost && window.LndWeeklyTimeline) {
+    const opTl = window.LndWeeklyTimeline.buildCountTimeline({
+      items: scopedOps,
+      getDate: op => heRowDate(op),
+      getValues: () => [1],
+      series: [
+        { key: 'total', label: 'Jumlah Operator', color: '#3B6694' }
+      ],
+      unitLabel: 'operator',
+      showPct: false,
+      yearFilter: globalYr || '',
+      highlight: opTimelineYear ? { mode: 'year', period: opTimelineYear } : null
+    });
+    wkHost.innerHTML = window.LndWeeklyTimeline.renderSvg(opTl, {
+      ariaLabel: `Timeline Lengkap Refresher ${scopeTitle} Per Minggu (Minggu · Bulan · Tahun)`,
+      emptyText: `Belum ada data refresher bertanggal untuk ${scopeTitle}.`
+    });
+    if (wkSubEl) wkSubEl.textContent = window.LndWeeklyTimeline.summaryText(opTl, { emptyText: `Belum ada data refresher bertanggal untuk ${scopeTitle}.` });
+  }
+  if (window.LndDailyTimeline && document.getElementById('op-refresher-timeline-daily-chart')) {
+    const opDyTl = window.LndDailyTimeline.build({
+      items: scopedOps,
+      getDate: op => heRowDate(op),
+      getCount: () => 1,
+      getDone: op => isRefresherDone(op.refresherStatus || op.status) ? 1 : 0,
+      getHours: op => parseHeHours(op.durationHours),
+      getTopic: op => `Refresh — ${op.unitName || op.departmentGroup || 'Operator'}`,
+      getTrainer: op => op.trainerName || '',
+      getSource: () => `Refresh ${scopeTitle}`,
+      getSessionKey: op => `ref|${String(op.unitName || '').trim().toLowerCase()}|${String(op.trainerName || '').trim().toLowerCase()}`,
+      yearFilter: globalYr || '',
+      unitLabel: 'operator',
+      barColor: '#3B6694',
+      splitDoneUndone: true
+    });
+    window.LndDailyTimeline.renderInto('op-refresher-timeline-daily-chart', opDyTl, {
+      title: `Refresher ${scopeTitle} — Operator & Sesi per Hari`,
+      emptyText: `Belum ada data refresher harian bertanggal untuk ${scopeTitle}.`
+    });
   }
 
   if (yearTotal === 0) {
@@ -4712,8 +4839,9 @@ function renderCompliancePanel(suffix, stats, compList, complianceMode) {
   if (elCompleted) elCompleted.textContent = totalDone.toLocaleString('id-ID');
   if (elSafetyShare) elSafetyShare.textContent = totalTarget > 0 ? `${rate}% target terpenuhi` : '0.0% target terpenuhi';
   if (elPending) elPending.textContent = pending.toLocaleString('id-ID');
+  const splitMain = calcSplitPct(totalDone, totalTarget);
   if (elPendingShare) {
-    const pendPct = totalTarget > 0 ? ((pending / totalTarget) * 100).toFixed(1) : '0.0';
+    const pendPct = splitMain.pendPct != null ? splitMain.pendPct.toFixed(1) : '0.0';
     elPendingShare.textContent = `${pendPct}% defisit kebutuhan`;
   }
   if (elManpower) elManpower.textContent = totalMp.toLocaleString('id-ID');
@@ -4745,7 +4873,7 @@ function renderCompliancePanel(suffix, stats, compList, complianceMode) {
   if (elDonutPend) elDonutPend.textContent = pending.toLocaleString('id-ID');
   const elDonutPendPct = document.getElementById('donut-safety-pend-pct' + suffix);
   if (elDonutPendPct) {
-    const pendPct = totalTarget > 0 ? (100 - parseFloat(rate)).toFixed(1) : '0.0';
+    const pendPct = splitMain.pendPct != null ? splitMain.pendPct.toFixed(1) : '0.0';
     elDonutPendPct.textContent = `${pendPct}% dari target`;
   }
   const elDonutTotal = document.getElementById('donut-safety-total' + suffix);
@@ -4940,26 +5068,35 @@ function renderExecutiveSummary(data) {
     .map(item => ({ ...item, total: item.internal + item.mitra }))
     .sort((first, second) => second.total - first.total || first.name.localeCompare(second.name, 'id'));
   const topDepartments = sortedDepartments;
+  window.__lndSummaryManpowerRows = topDepartments.map(item => ({
+    name: item.name,
+    internal: item.internal,
+    mitra: item.mitra,
+    total: item.total,
+    share: activeManpower.length ? (item.total / activeManpower.length) * 100 : 0,
+    grandTotal: activeManpower.length
+  }));
   const manpowerChart = document.getElementById('summary-manpower-chart');
   if (manpowerChart) {
     if (!activeManpower.length) {
       manpowerChart.innerHTML = '<p class="py-4 text-center font-body-sm text-body-sm text-on-surface-variant">Data manpower aktif belum tersedia.</p>';
     } else {
       const maxTotal = Math.max(...topDepartments.map(item => item.total), 1);
-      manpowerChart.innerHTML = topDepartments.map(item => {
+      manpowerChart.innerHTML = topDepartments.map((item, idx) => {
         const totalWidth = (item.total / maxTotal) * 100;
-        const internalWidth = item.total ? (item.internal / item.total) * totalWidth : 0;
-        const mitraWidth = item.total ? (item.mitra / item.total) * totalWidth : 0;
+        const internalPct = item.total ? (item.internal / item.total) * 100 : 0;
+        const mitraPct = item.total ? (item.mitra / item.total) * 100 : 0;
         const share = (item.total / activeManpower.length) * 100;
-        return `<div class="ds-clickable-row grid grid-cols-[minmax(9rem,14rem)_1fr_auto] items-center gap-x-3 font-body-sm text-body-sm" role="button" tabindex="0" onclick="jumpToEmpMatrixDept(${JSON.stringify(item.name).replace(/"/g, '&quot;')})" title="Klik untuk melihat Matriks Kompetensi ${escHtml(item.name)} (${formatCount(item.total)} personel: ${formatCount(item.internal)} Internal, ${formatCount(item.mitra)} Mitra)">
-          <span class="truncate font-medium text-on-surface" title="${escHtml(item.name)}">${escHtml(item.name)}</span>
-          <div class="h-4 overflow-hidden rounded-sm bg-surface-container" role="progressbar" aria-label="${escHtml(item.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.toFixed(1)}">
-            <div class="flex h-full overflow-hidden rounded-sm" style="width:${totalWidth.toFixed(1)}%">
-              <div class="h-full shrink-0 bg-primary" style="width:${(internalWidth / totalWidth * 100 || 0).toFixed(1)}%"></div>
-              <div class="h-full shrink-0 bg-secondary" style="width:${(mitraWidth / totalWidth * 100 || 0).toFixed(1)}%"></div>
+        return `<div class="lnd-gbar-row is-mp cursor-pointer" role="button" tabindex="0" onclick="jumpToEmpMatrixDept(${JSON.stringify(item.name).replace(/"/g, '&quot;')})" title="${escHtml(item.name)}: ${formatCount(item.total)} personel (${formatCount(item.internal)} Int · ${formatCount(item.mitra)} Mitra)">
+          <button type="button" class="lnd-eye-btn" onclick="event.stopPropagation(); if(window.openLndEyeDetail) openLndEyeDetail('manpower', ${idx})" title="Lihat detail ${escHtml(item.name)}" aria-label="Detail ${escHtml(item.name)}"><span class="material-symbols-outlined">visibility</span></button>
+          <span class="lnd-gbar-name" title="${escHtml(item.name)}">${escHtml(item.name)}</span>
+          <div class="lnd-gbar-track" role="progressbar" aria-label="${escHtml(item.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.toFixed(1)}">
+            <div class="flex h-full overflow-hidden rounded-full" style="width:${Math.max(2, totalWidth).toFixed(1)}%">
+              <div class="h-full shrink-0 bg-primary" style="width:${internalPct.toFixed(1)}%"></div>
+              <div class="h-full shrink-0 bg-secondary" style="width:${mitraPct.toFixed(1)}%"></div>
             </div>
           </div>
-          <span class="w-14 text-right font-mono text-label-sm font-medium text-on-surface">${formatCount(item.total)}</span>
+          <span class="lnd-gbar-val text-on-surface">${formatCount(item.total)}</span>
         </div>`;
       }).join('');
     }
@@ -4979,18 +5116,28 @@ function renderExecutiveSummary(data) {
   setText('summary-safety-kpi', `${safetyRate.toFixed(1)}% selesai`);
   setText('summary-safety-kpi-detail', `${formatCount(safetyTotals.done)} selesai • ${formatCount(safetyPending)} belum • ${formatCount(safetyRows.length)} modul`);
   setText('summary-safety-chart-total', `${formatCount(safetyRows.length)} modul`);
+  window.__lndSummarySafetyRows = safetyRows.map(row => ({
+    code: row.code || '',
+    title: row.title || '',
+    target: row.target || 0,
+    done: row.done || 0,
+    undone: Math.max(0, (row.target || 0) - (row.done || 0)),
+    pct: row.target ? (row.done / row.target) * 100 : 0,
+    deptBreakdown: Array.isArray(row.deptBreakdown) ? row.deptBreakdown : []
+  }));
   const safetyChart = document.getElementById('summary-safety-chart');
   if (safetyChart) {
-    safetyChart.innerHTML = safetyRows.map(row => {
+    safetyChart.innerHTML = safetyRows.map((row, idx) => {
       const percent = row.target ? (row.done / row.target) * 100 : 0;
       const color = percent >= 75 ? 'bg-success' : (percent >= 50 ? 'bg-[#C2923E]' : (percent >= 35 ? 'bg-[#C57842]' : 'bg-error'));
       const rateTextClass = percent >= 75 ? 'text-success' : (percent >= 50 ? 'text-warning' : (percent >= 35 ? 'text-[#A05A2C]' : 'text-error'));
-      return `<div class="ds-clickable-row grid grid-cols-[minmax(12rem,24rem)_1fr_auto] items-center gap-x-3 font-body-sm text-body-sm" role="button" tabindex="0" onclick="jumpToComplianceSearch(${JSON.stringify(row.title).replace(/"/g, '&quot;')})" title="Klik untuk melihat detail modul di Kepatuhan Pelatihan • ${escHtml(row.title)}: ${formatCount(row.done)} selesai dari ${formatCount(row.target)} wajib">
-        <span class="leading-tight text-on-surface break-words" title="${escHtml(row.title)}">${escHtml(row.title)}</span>
-        <div class="h-2 overflow-hidden rounded-sm bg-surface-container" role="progressbar" aria-label="${escHtml(row.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}">
-          <div class="h-full rounded-sm ${color}" style="width:${Math.min(100, percent).toFixed(1)}%"></div>
+      return `<div class="lnd-gbar-row cursor-pointer" role="button" tabindex="0" onclick="jumpToComplianceSearch(${JSON.stringify(row.title).replace(/"/g, '&quot;')})" title="${escHtml(row.title)}: ${percent.toFixed(1)}% (${formatCount(row.done)}/${formatCount(row.target)})">
+        <button type="button" class="lnd-eye-btn" onclick="event.stopPropagation(); if(window.openLndEyeDetail) openLndEyeDetail('summary-safety', ${idx})" title="Lihat detail ${escHtml(row.title)}" aria-label="Detail ${escHtml(row.title)}"><span class="material-symbols-outlined">visibility</span></button>
+        <span class="lnd-gbar-name" title="${escHtml(row.title)}">${escHtml(row.title)}</span>
+        <div class="lnd-gbar-track" role="progressbar" aria-label="${escHtml(row.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}">
+          <div class="lnd-gbar-fill ${color}" style="width:${Math.min(100, Math.max(percent > 0 ? 2 : 0, percent)).toFixed(1)}%"></div>
         </div>
-        <span class="w-12 text-right font-mono text-label-sm font-semibold ${rateTextClass}">${percent.toFixed(1)}%</span>
+        <span class="lnd-gbar-val ${rateTextClass}">${percent.toFixed(1)}%</span>
       </div>`;
     }).join('');
   }
@@ -5145,10 +5292,13 @@ function renderSummaryScheduleTimeline(scheduleRows) {
   setText('summary-schedule-total', `${formatCount(validTraining.length)} training`);
 
   const chart = document.getElementById('summary-schedule-chart');
+  const wkChart = document.getElementById('summary-schedule-weekly-chart');
   if (!validTraining.length) {
     setText('summary-schedule-current-period', '0 training');
     setText('summary-schedule-range', 'Belum tersedia');
     if (chart) chart.innerHTML = '<p class="self-center py-8 font-body-sm text-body-sm text-on-surface-variant">Belum ada training dengan tanggal mulai yang valid.</p>';
+    if (wkChart) wkChart.innerHTML = '<p class="py-6 text-center font-body-sm text-body-sm text-on-surface-variant">Belum ada training bertanggal untuk timeline mingguan.</p>';
+    setText('summary-schedule-weekly-sub', 'Belum ada training dengan tanggal mulai yang valid.');
     setText('summary-schedule-note', `${formatCount(invalidDateCount)} baris Schedule tanpa tanggal mulai valid.`);
     return;
   }
@@ -5229,6 +5379,34 @@ function renderSummaryScheduleTimeline(scheduleRows) {
         <span class="whitespace-nowrap font-label-sm text-label-sm text-on-surface-variant">${periodLabel(bin.date)}</span>
       </div>`;
     }).join('');
+  }
+  if (wkChart && window.LndWeeklyTimeline) {
+    const schedYr = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+      ? String(window.GLOBAL_YEAR_FILTER)
+      : '';
+    const schedTl = window.LndWeeklyTimeline.buildCountTimeline({
+      items: validTraining,
+      getDate: item => item.date,
+      getValues: item => {
+        const type = String(item.row.tipePelatihan || '').trim().toLowerCase();
+        if (type.includes('internal')) return [1, 0, 0];
+        if (type.includes('eksternal') || type.includes('external')) return [0, 1, 0];
+        return [0, 0, 1];
+      },
+      series: [
+        { key: 'internal', label: 'Internal', color: '#243B53' },
+        { key: 'external', label: 'Eksternal', color: '#9A7B3E' },
+        { key: 'other', label: 'Tipe lain', color: '#7B8794' }
+      ],
+      unitLabel: 'training',
+      showPct: false,
+      yearFilter: schedYr
+    });
+    wkChart.innerHTML = window.LndWeeklyTimeline.renderSvg(schedTl, {
+      ariaLabel: 'Timeline Lengkap Schedule Per Minggu (Minggu · Bulan · Tahun)',
+      emptyText: 'Belum ada data jadwal training bertanggal.'
+    });
+    setText('summary-schedule-weekly-sub', window.LndWeeklyTimeline.summaryText(schedTl, { emptyText: 'Belum ada data jadwal training bertanggal.' }));
   }
   setText('summary-schedule-note', `${bins.length.toLocaleString('id-ID')} periode ditampilkan. ${formatCount(excludedAgendaCount)} agenda di luar training dikecualikan; ${formatCount(invalidDateCount)} baris tidak dihitung karena tanggal mulai tidak valid.`);
 }
@@ -5624,28 +5802,14 @@ function renderComplianceDeptScope(scope) {
 }
 window.renderComplianceDeptScope = renderComplianceDeptScope;
 
-function renderCompletionTrend(tab) {
-  const host = document.getElementById('completion-trend-chart');
-  if (!host) return;
-  const $ = id => document.getElementById(id);
-  const fmtN = v => Number(v || 0).toLocaleString('id-ID');
-  const label = tab === 'safety' ? 'Safety Mandatory' : 'All Internal Matrix';
-  if ($('completion-trend-title')) $('completion-trend-title').textContent = `${label} Completion Trend (Cumulative %)`;
-  const sub = $('completion-trend-sub'), note = $('completion-trend-note');
-  const message = text => { host.innerHTML = `<p class="py-10 text-center font-body-sm text-body-sm text-on-surface-variant">${text}</p>`; };
-  const src = window.TRAINING_MATRIX_TREND && window.TRAINING_MATRIX_TREND[tab];
-  if (!src) { message('Menunggu data live...'); return; }
-  if (!src.target || !src.events.length) {
-    if (sub) sub.textContent = '-';
-    if (note) note.textContent = '';
-    message('Belum ada realisasi selesai bertanggal untuk dihitung.');
-    return;
-  }
+function buildLndCumulativeTrendData(src, opts) {
+  if (!src || !src.target || !Array.isArray(src.events) || !src.events.length) return null;
+  const o = opts || {};
   const first = new Date(src.events[0]);
   const now = new Date();
-  const activeYearNum = (window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
-    ? parseInt(window.GLOBAL_YEAR_FILTER, 10)
-    : null;
+  const activeYearNum = o.yearFilter
+    ? parseInt(o.yearFilter, 10)
+    : ((window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL') ? parseInt(window.GLOBAL_YEAR_FILTER, 10) : null);
   const lastMonth = (activeYearNum && Number.isFinite(activeYearNum))
     ? (activeYearNum === now.getFullYear() ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(activeYearNum, 11, 1))
     : new Date(now.getFullYear(), now.getMonth(), 1);
@@ -5657,49 +5821,171 @@ function renderCompletionTrend(tab) {
   while (cursor <= lastMonth) {
     const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1).getTime();
     while (k < src.events.length && src.events[k] < monthEnd) k++;
-    points.push({ date: new Date(cursor), count: k, pct: (k / src.target) * 100 });
+    const pct = Math.max(0, Math.min(100, (k / src.target) * 100));
+    points.push({ date: new Date(cursor), count: k, pct });
     cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
   }
-  const MAX_POINTS = 24;
-  const trimmed = points.length > MAX_POINTS;
-  const shown = trimmed ? points.slice(points.length - MAX_POINTS) : points;
+  const maxPts = Number(o.maxPoints || 24);
+  const trimmed = points.length > maxPts;
+  const shown = trimmed ? points.slice(points.length - maxPts) : points;
+  return { shown, trimmed, maxPts, target: src.target, undated: src.undated || 0, last: shown[shown.length - 1] };
+}
+
+function renderLndCumulativeTrendSvg(src, opts) {
+  const o = opts || {};
+  const data = buildLndCumulativeTrendData(src, o);
+  if (!data || !data.shown.length) return '';
+  const fmtN = v => Number(v || 0).toLocaleString('id-ID');
+  const shown = data.shown;
   const n = shown.length;
-  const W = 1000, H = 360, ml = 54, mr = 28, mt = 36, mb = 52;
+  const W = Number(o.width || 1000);
+  const H = Number(o.height || 310);
+  const ml = 56, mr = 40, mt = 34, mb = 44;
   const iw = W - ml - mr, ih = H - mt - mb;
   const xAt = i => ml + (n === 1 ? iw / 2 : (i * iw) / (n - 1));
   const yAt = pct => mt + (1 - Math.max(0, Math.min(100, pct)) / 100) * ih;
   const mon = d => d.toLocaleDateString('id-ID', { month: 'short' }).replace('.', '');
   const monLabel = (p, i) => (i === 0 || p.date.getMonth() === 0) ? `${mon(p.date)} ${String(p.date.getFullYear()).slice(-2)}` : mon(p.date);
-  const step = n > 26 ? 3 : (n > 14 ? 2 : 1);
-  let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="${label} completion trend kumulatif per bulan" xmlns="http://www.w3.org/2000/svg">`;
-  svg += '<defs><linearGradient id="dsTrendArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3B6694" stop-opacity="0.14"/><stop offset="100%" stop-color="#3B6694" stop-opacity="0.01"/></linearGradient></defs>';
+  const decimals = o.decimals == null ? 2 : Number(o.decimals);
+  const fmtP = v => Number(v || 0).toFixed(decimals) + '%';
+  const strokeClr = o.color || '#3B6694';
+  const gid = (o.idPrefix || 'dsCum') + 'Grad';
+  const step = n > 20 ? 3 : (n > 12 ? 2 : 1);
+  const lblFs = Number(o.labelFontSize || (n > 16 ? 10.5 : 11.5));
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="${escHtml(o.ariaLabel || 'Completion trend kumulatif per bulan')}" xmlns="http://www.w3.org/2000/svg">`;
+  svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${strokeClr}" stop-opacity="0.16"/><stop offset="100%" stop-color="${strokeClr}" stop-opacity="0.01"/></linearGradient></defs>`;
   for (let g = 0; g <= 100; g += 20) {
     const y = yAt(g).toFixed(1);
     svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="#E6EAF0" stroke-width="1"/>`;
-    svg += `<text x="${ml - 8}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="12" fill="#526071">${g}%</text>`;
+    svg += `<text x="${ml - 8}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="11" fill="#526071">${g}%</text>`;
   }
   svg += `<line x1="${ml}" x2="${ml}" y1="${mt}" y2="${mt + ih}" stroke="#CBD3DF" stroke-width="1"/>`;
   svg += `<line x1="${ml}" x2="${W - mr}" y1="${mt + ih}" y2="${mt + ih}" stroke="#CBD3DF" stroke-width="1"/>`;
   const polyPts = shown.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.pct).toFixed(1)}`).join(' ');
   if (n > 1) {
-    svg += `<polygon fill="url(#dsTrendArea)" points="${xAt(0).toFixed(1)},${(mt + ih).toFixed(1)} ${polyPts} ${xAt(n - 1).toFixed(1)},${(mt + ih).toFixed(1)}"/>`;
+    svg += `<polygon fill="url(#${gid})" points="${xAt(0).toFixed(1)},${(mt + ih).toFixed(1)} ${polyPts} ${xAt(n - 1).toFixed(1)},${(mt + ih).toFixed(1)}"/>`;
   }
-  svg += `<polyline fill="none" stroke="#3B6694" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${polyPts}"/>`;
+  svg += `<polyline fill="none" stroke="${strokeClr}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="${polyPts}"/>`;
+  // Pick label indices so last two points are both clearly shown when separated enough, without overlapping
+  const labelIndices = new Set();
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || i === n - 1 || (i % step === 0 && i < n - 2)) labelIndices.add(i);
+  }
+  if (n >= 2 && !labelIndices.has(n - 2)) {
+    const dxLast = Math.abs(xAt(n - 1) - xAt(n - 2));
+    if (dxLast >= 54) labelIndices.add(n - 2);
+  }
   shown.forEach((p, i) => {
-    const x = xAt(i).toFixed(1), y = yAt(p.pct).toFixed(1);
-    const tip = `${p.date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}: ${p.pct.toFixed(1)}% (${fmtN(p.count)} dari ${fmtN(src.target)})`;
-    svg += `<g class="ds-svg-hit"><title>${tip}</title><circle cx="${x}" cy="${y}" r="4.5" fill="#3B6694" stroke="#FFFFFF" stroke-width="1.5"/>`;
-    const showLabel = (i % step === 0) || i === n - 1;
-    if (showLabel) {
-      svg += `<text x="${x}" y="${(yAt(p.pct) - 12).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#1D2939">${Math.round(p.pct)}%</text>`;
-      svg += `<text x="${x}" y="${mt + ih + 22}" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="12" fill="#526071">${monLabel(p, i)}</text>`;
+    const xNum = xAt(i), yNum = yAt(p.pct);
+    const x = xNum.toFixed(1), y = yNum.toFixed(1);
+    const tip = `${p.date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}: ${fmtP(p.pct)} (${fmtN(p.count)} dari ${fmtN(data.target)})`;
+    svg += `<g class="ds-svg-hit"><title>${escHtml(tip)}</title><circle cx="${x}" cy="${y}" r="4" fill="${strokeClr}" stroke="#FFFFFF" stroke-width="1.5"/>`;
+    if (labelIndices.has(i)) {
+      const anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
+      const lx = i === 0 ? (xNum + 3).toFixed(1) : (i === n - 1 ? (xNum + 10).toFixed(1) : x);
+      let ly = yNum - 11;
+      if (i === n - 2 && n >= 2 && Math.abs(xAt(n - 1) - xNum) < 88 && Math.abs(yAt(shown[n - 1].pct) - yNum) < 16) {
+        ly = yNum + 17; // drop second-to-last label cleanly below the line when very close
+      }
+      ly = Math.max(14, Math.min(mt + ih - 6, ly));
+      svg += `<text x="${lx}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="${lblFs}" font-weight="600" fill="#1D2939">${fmtP(p.pct)}</text>`;
+      svg += `<text x="${x}" y="${mt + ih + 20}" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="11" fill="#526071">${escHtml(monLabel(p, i))}</text>`;
     }
     svg += '</g>';
   });
   svg += '</svg>';
-  host.innerHTML = svg;
+  return svg;
+}
+window.buildLndCumulativeTrendData = buildLndCumulativeTrendData;
+window.renderLndCumulativeTrendSvg = renderLndCumulativeTrendSvg;
+
+function renderCompletionTrend(tab) {
+  const host = document.getElementById('completion-trend-chart');
+  if (!host) return;
+  const $ = id => document.getElementById(id);
+  const fmtN = v => Number(v || 0).toLocaleString('id-ID');
+  const label = tab === 'safety' ? 'Safety Mandatory' : 'All Internal Matrix';
+  if ($('completion-trend-title')) $('completion-trend-title').textContent = `${label} Completion Trend (Cumulative %)`;
+  if ($('completion-trend-weekly-title')) $('completion-trend-weekly-title').textContent = `${label} — Timeline Lengkap Per Minggu (Minggu · Bulan · Tahun)`;
+  const sub = $('completion-trend-sub'), note = $('completion-trend-note');
+  const wkHost = $('completion-trend-weekly-chart'), wkSub = $('completion-trend-weekly-sub');
+  const message = text => {
+    host.innerHTML = `<p class="py-10 text-center font-body-sm text-body-sm text-on-surface-variant">${text}</p>`;
+    if (wkHost) wkHost.innerHTML = `<p class="py-6 text-center font-body-sm text-body-sm text-on-surface-variant">${text}</p>`;
+  };
+  const src = window.TRAINING_MATRIX_TREND && window.TRAINING_MATRIX_TREND[tab];
+  if (!src) { message('Menunggu data live...'); return; }
+  if (!src.target || !src.events.length) {
+    if (sub) sub.textContent = '-';
+    if (wkSub) wkSub.textContent = '-';
+    if (note) note.textContent = '';
+    message('Belum ada realisasi selesai bertanggal untuk dihitung.');
+    return;
+  }
+  const activeYearNum = (window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+    ? parseInt(window.GLOBAL_YEAR_FILTER, 10)
+    : null;
+  const trendData = buildLndCumulativeTrendData(src, { maxPoints: 24 });
+  if (!trendData || !trendData.shown.length) { message('Belum ada realisasi selesai bertanggal untuk dihitung.'); return; }
+  host.innerHTML = renderLndCumulativeTrendSvg(src, {
+    idPrefix: 'dsCompTr',
+    width: 1000,
+    height: 330,
+    decimals: 2,
+    ariaLabel: `${label} completion trend kumulatif per bulan`
+  });
+  const shown = trendData.shown, n = shown.length, trimmed = trendData.trimmed, MAX_POINTS = trendData.maxPts;
+  if (wkHost && window.LndWeeklyTimeline) {
+    const cumTl = window.LndWeeklyTimeline.buildCumulativeTimeline({
+      events: src.events,
+      target: src.target,
+      seriesLabel: `${label} %`,
+      color: '#3B6694',
+      yearFilter: (activeYearNum && Number.isFinite(activeYearNum)) ? String(activeYearNum) : ''
+    });
+    wkHost.innerHTML = window.LndWeeklyTimeline.renderSvg(cumTl, {
+      ariaLabel: `${label} Timeline Lengkap Per Minggu (Minggu · Bulan · Tahun)`,
+      emptyText: 'Belum ada realisasi selesai bertanggal untuk timeline mingguan.'
+    });
+    if (wkSub) wkSub.textContent = window.LndWeeklyTimeline.summaryText(cumTl, { emptyText: 'Belum ada data bertanggal.' });
+  }
+  if (window.LndDailyTimeline && $('completion-trend-daily-chart')) {
+    const realList = (window.EXCEL_DATA && Array.isArray(window.EXCEL_DATA.trainingRealization)) ? window.EXCEL_DATA.trainingRealization : [];
+    const safetySet = new Set((window.SUMMARY_SAFETY_LIVE_ROWS?.rows || []).map(r => String(r.title || '').trim().toLowerCase()).filter(Boolean));
+    const safetyCodes = new Set((window.SUMMARY_SAFETY_LIVE_ROWS?.rows || []).map(r => String(r.code || '').trim().toUpperCase()).filter(c => c && c !== '-'));
+    const filteredReal = tab === 'safety'
+      ? realList.filter(r => {
+          const tp = String(r.competencyTrainingTopic || '').trim().toLowerCase();
+          const cd = String(r.trainingCode || '').trim().toUpperCase();
+          if (cd && safetyCodes.has(cd)) return true;
+          if (tp && safetySet.has(tp)) return true;
+          return /broa|fire fighting|first aid|crm|fatigue|geotech|hand injury|hazard|waste|loto|manual handling|sds|spotter|traffic|confined|height|near water/i.test(tp);
+        })
+      : realList;
+    const compDyTl = window.LndDailyTimeline.build({
+      items: filteredReal,
+      getDate: r => parseDateSafe(r.trainingDate),
+      getCount: () => 1,
+      getDone: r => (typeof isTrainingRealizationDone === 'function' ? isTrainingRealizationDone(r) : true) ? 1 : 0,
+      getHours: r => (typeof thParseHours === 'function' ? (thParseHours(r.durationHours) || 0) : 0),
+      getTopic: r => r.competencyTrainingTopic || r.trainingCode || 'Pelatihan',
+      getTrainer: r => r.trainerName || '',
+      getSource: () => label,
+      getSessionKey: r => String(r.competencyTrainingTopic || r.trainingCode || 'training').trim().toLowerCase(),
+      yearFilter: (activeYearNum && Number.isFinite(activeYearNum)) ? String(activeYearNum) : '',
+      unitLabel: 'peserta',
+      barColor: '#3B6694',
+      splitDoneUndone: true
+    });
+    if ($('completion-trend-daily-title')) $('completion-trend-daily-title').textContent = `${label} — Timeline Harian: Jumlah Peserta & Sesi per Hari`;
+    window.LndDailyTimeline.renderInto('completion-trend-daily-chart', compDyTl, {
+      title: `${label} — Peserta & Sesi Training per Hari`,
+      emptyText: 'Belum ada realisasi pelatihan harian bertanggal.'
+    });
+  }
   const last = shown[n - 1];
-  if (sub) sub.textContent = `${fmtN(last.count)} dari ${fmtN(src.target)} target peserta selesai • ${last.pct.toFixed(1)}% per ${last.date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}`;
+  if (sub) sub.textContent = `${fmtN(last.count)} dari ${fmtN(src.target)} target peserta selesai • ${last.pct.toFixed(2)}% per ${last.date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}`;
   const notes = ['Dihitung dari tanggal realisasi training (Training Date): kumulatif selesai ÷ total target peserta.'];
   if (trimmed) notes.push(`Menampilkan ${MAX_POINTS} bulan terakhir; kumulatif tetap menghitung realisasi sebelumnya.`);
   if (src.undated > 0) notes.push(`${fmtN(src.undated)} pasangan selesai tanpa tanggal tidak masuk kurva.`);
@@ -5719,8 +6005,9 @@ function updateCompletionDonut(opts) {
   const lblDone = $('donut-completion-lbl-done'), lblPend = $('donut-completion-lbl-pend'), lblNone = $('donut-completion-lbl-none');
   const valDone = $('donut-completion-done-val'), valPend = $('donut-completion-pend-val'), note = $('donut-completion-note');
   const hasRate = opts.target > 0;
-  if (valDone) valDone.textContent = hasRate ? `${fmtN(opts.done)} (${opts.rate.toFixed(1)}%)` : fmtN(opts.done);
-  if (valPend) valPend.textContent = hasRate ? `${fmtN(opts.pending)} (${(100 - opts.rate).toFixed(1)}%)` : '—';
+  const sp = calcSplitPct(opts.done, opts.target);
+  if (valDone) valDone.textContent = hasRate ? `${fmtN(opts.done)} (${sp.doneText})` : fmtN(opts.done);
+  if (valPend) valPend.textContent = hasRate ? `${fmtN(opts.pending)} (${sp.pendText})` : '—';
   if (note) note.textContent = 'Mengikuti tab aktif Training Matrix.';
   if (!hasRate) {
     circDone.setAttribute('stroke-dasharray', `0 ${C}`);
@@ -5782,10 +6069,11 @@ function syncComplianceAnalyticsToTrainingMatrix(tab, rows, totals) {
   const target = totals.target || 0;
   const done = totals.done || 0;
   const pending = totals.pending || 0;
-  const rate = target > 0 ? (done / target) * 100 : null;
+  const spTab = calcSplitPct(done, target);
+  const rate = spTab.raw;
   const formatCount = value => Number(value || 0).toLocaleString('id-ID');
-  const rateText = rate == null ? '—' : `${rate.toFixed(1)}%`;
-  const restText = rate == null ? '—' : `${(100 - rate).toFixed(1)}%`;
+  const rateText = spTab.doneText;
+  const restText = spTab.pendText;
   const setText = (id, value) => {
     const element = document.getElementById(id);
     if (element) element.textContent = value;
@@ -5814,7 +6102,7 @@ function syncComplianceAnalyticsToTrainingMatrix(tab, rows, totals) {
   if (statusCircles.length >= 3) {
     const clampedRate = rate == null ? 0 : Math.max(0, Math.min(100, rate));
     statusCircles[1].setAttribute('stroke-dasharray', rate == null ? '0 238.76' : '238.76 238.76');
-    statusCircles[2].setAttribute('stroke-dasharray', rate == null ? '0 238.76' : `${((clampedRate / 100) * 238.76).toFixed(1)} 238.76`);
+    statusCircles[2].setAttribute('stroke-dasharray', rate == null ? '0 238.76' : `${((clampedRate / 100) * 238.76).toFixed(2)} 238.76`);
   }
 
   const departmentTitle = document.getElementById('training-matrix-dept-title');
@@ -8710,6 +8998,1318 @@ window.filterComplianceByDept = function (deptName) {
   showToastNotification(same ? 'Filter departemen direset' : `Tabel Audit difilter: ${q}`);
 };
 
+// =========================================================================
+// SHARED ENGINE: TIMELINE LENGKAP PER MINGGU (KELOMPOK MINGGU · BULAN · TAHUN)
+// Dipakai lintas seluruh panel (Kepatuhan, Operator/HE, Ringkasan Eksekutif,
+// Laporan & Ekspor, Mitra Kontraktor, dan Mekanikal) beserta ekspor PDF/Excel/CSV.
+// =========================================================================
+(function initLndWeeklyTimelineEngine() {
+  const MON_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const FONT_FAM = 'IBM Plex Sans, system-ui, sans-serif';
+  let uidCounter = 1;
+
+  const pad2 = n => (n < 10 ? '0' : '') + n;
+  const isoDate = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const fmtInt = n => Math.round(Number(n || 0)).toLocaleString('id-ID');
+  const fmtHrs = n => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  const esc = v => (typeof escHtml === 'function'
+    ? escHtml(v)
+    : String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+
+  function safeDate(raw) {
+    if (!raw) return null;
+    if (raw instanceof Date) {
+      if (isNaN(raw)) return null;
+      const y = raw.getFullYear();
+      if (y < 2015 || y > 2040) return null;
+      return new Date(y, raw.getMonth(), raw.getDate());
+    }
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      const d = new Date(raw);
+      if (isNaN(d)) return null;
+      const y = d.getFullYear();
+      if (y < 2015 || y > 2040) return null;
+      return new Date(y, d.getMonth(), d.getDate());
+    }
+    if (typeof parseDateSafe === 'function') {
+      const d = parseDateSafe(raw);
+      if (d && !isNaN(d)) {
+        const y = d.getFullYear();
+        if (y >= 2015 && y <= 2040) return new Date(y, d.getMonth(), d.getDate());
+      }
+    }
+    const s = String(raw).trim();
+    const m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+    if (m) {
+      const y = +m[1];
+      if (y >= 2015 && y <= 2040) return new Date(y, +m[2] - 1, +m[3]);
+    }
+    return null;
+  }
+
+  function resolveMonthSpan(minDate, maxDate, yearFilter, opts) {
+    const o = opts || {};
+    const now = new Date();
+    let startY, startM, endY, endM;
+    const yf = (yearFilter && /^\d{4}$/.test(String(yearFilter))) ? parseInt(String(yearFilter), 10) : null;
+    if (yf) {
+      startY = yf;
+      startM = 1;
+      endY = yf;
+      if (o.capCurrentMonth && yf === now.getFullYear()) {
+        endM = Math.max(now.getMonth() + 1, maxDate && maxDate.getFullYear() === yf ? maxDate.getMonth() + 1 : 1);
+      } else {
+        endM = 12;
+      }
+    } else if (minDate && maxDate) {
+      startY = minDate.getFullYear();
+      startM = minDate.getMonth() + 1;
+      endY = maxDate.getFullYear();
+      endM = maxDate.getMonth() + 1;
+      if (o.extendToCurrentMonth) {
+        const curY = now.getFullYear(), curM = now.getMonth() + 1;
+        if (curY > endY || (curY === endY && curM > endM)) {
+          endY = curY;
+          endM = curM;
+        }
+      }
+      if (o.completeCurrentYear) {
+        const rawMonths = (endY - startY) * 12 + (endM - startM) + 1;
+        if (rawMonths > 12 && endY === now.getFullYear() && endM < 12) {
+          endM = 12;
+        }
+      }
+    } else {
+      return null;
+    }
+
+    const totalMonths = (endY - startY) * 12 + (endM - startM) + 1;
+    let trimmed = false;
+    const maxMonths = o.maxMonths || 60;
+    if (totalMonths > maxMonths) {
+      trimmed = true;
+      const shift = totalMonths - maxMonths;
+      const startTotal = startY * 12 + (startM - 1) + shift;
+      startY = Math.floor(startTotal / 12);
+      startM = (startTotal % 12) + 1;
+    }
+    return { startY, startM, endY, endM, trimmed };
+  }
+
+  function buildSkeleton(span, seriesLen, highlight) {
+    const weeks = [];
+    const weekMap = new Map();
+    const months = [];
+    const years = [];
+    let curY = span.startY, curM = span.startM;
+    let activeYearObj = null;
+
+    const now = new Date();
+    const curCalYear = now.getFullYear();
+    const curCalMonth = now.getMonth() + 1;
+    const curCalWeekNum = Math.min(5, Math.floor((now.getDate() - 1) / 7) + 1);
+    const curCalMonthKey = `${curCalYear}-${pad2(curCalMonth)}`;
+    const curCalWeekKey = `${curCalMonthKey}-W${curCalWeekNum}`;
+
+    let hlMode = '', hlStart = '', hlEnd = '', hlMonth = '', hlYear = '';
+    if (highlight && highlight.mode && highlight.mode !== 'all' && highlight.period) {
+      hlMode = highlight.mode;
+      const p = String(highlight.period);
+      if (hlMode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(p)) {
+        const parts = p.split('-').map(Number);
+        const s = new Date(parts[0], parts[1] - 1, parts[2]);
+        const e = new Date(parts[0], parts[1] - 1, parts[2] + 6);
+        hlStart = isoDate(s);
+        hlEnd = isoDate(e);
+      } else if (hlMode === 'month' && /^\d{4}-\d{2}$/.test(p)) {
+        hlMonth = p;
+      } else if (hlMode === 'year' && /^\d{4}$/.test(p)) {
+        hlYear = p;
+      }
+    }
+
+    while (curY < span.endY || (curY === span.endY && curM <= span.endM)) {
+      const mKey = `${curY}-${pad2(curM)}`;
+      const lastDay = new Date(curY, curM, 0).getDate();
+      const mStartIdx = weeks.length;
+      const mIsHl = hlMode === 'month' && hlMonth === mKey;
+
+      if (!activeYearObj || activeYearObj.year !== curY) {
+        if (activeYearObj) {
+          activeYearObj.endIdx = weeks.length - 1;
+          activeYearObj.weekCount = activeYearObj.endIdx - activeYearObj.startIdx + 1;
+        }
+        activeYearObj = {
+          year: curY,
+          label: String(curY),
+          startIdx: weeks.length,
+          endIdx: weeks.length,
+          weekCount: 0,
+          monthCount: 0,
+          vals: new Array(seriesLen).fill(0),
+          total: 0,
+          pct: 0,
+          hours: 0,
+          added: 0,
+          isCurrentYear: curY === curCalYear,
+          isHighlighted: hlMode === 'year' && hlYear === String(curY)
+        };
+        years.push(activeYearObj);
+      }
+
+      const monthObj = {
+        year: curY,
+        month: curM,
+        monthKey: mKey,
+        shortLabel: MON_SHORT[curM - 1],
+        fullLabel: `${MON_NAMES[curM - 1]} ${curY}`,
+        startIdx: mStartIdx,
+        endIdx: mStartIdx,
+        weekCount: 0,
+        weeks: [],
+        vals: new Array(seriesLen).fill(0),
+        total: 0,
+        pct: 0,
+        hours: 0,
+        added: 0,
+        isCurrentMonth: mKey === curCalMonthKey,
+        isHighlighted: mIsHl
+      };
+
+      for (let w = 1; w <= 5; w++) {
+        const d1 = (w - 1) * 7 + 1;
+        if (d1 > lastDay) break;
+        const d2 = w === 5 ? lastDay : Math.min(lastDay, d1 + 6);
+        const startIso = `${curY}-${pad2(curM)}-${pad2(d1)}`;
+        const endIso = `${curY}-${pad2(curM)}-${pad2(d2)}`;
+        const endTs = new Date(curY, curM - 1, d2, 23, 59, 59, 999).getTime();
+        const startTs = new Date(curY, curM - 1, d1, 0, 0, 0, 0).getTime();
+        const key = `${mKey}-W${w}`;
+        const wIsHl = mIsHl || (hlMode === 'week' && hlStart && hlEnd && startIso <= hlEnd && endIso >= hlStart);
+        const wObj = {
+          index: weeks.length,
+          key,
+          year: curY,
+          month: curM,
+          monthKey: mKey,
+          weekNum: w,
+          d1, d2,
+          startIso, endIso,
+          startTs, endTs,
+          shortLabel: `W${w}`,
+          dateRangeLabel: `${d1}–${d2} ${MON_SHORT[curM - 1]} ${curY}`,
+          fullLabel: `${MON_NAMES[curM - 1]} ${curY} · Minggu ${w} (${d1}–${d2} ${MON_SHORT[curM - 1]})`,
+          vals: new Array(seriesLen).fill(0),
+          total: 0,
+          pct: 0,
+          hours: 0,
+          added: 0,
+          isCurrentWeek: key === curCalWeekKey,
+          isHighlighted: wIsHl
+        };
+        weeks.push(wObj);
+        monthObj.weeks.push(wObj);
+        weekMap.set(key, wObj);
+      }
+
+      monthObj.endIdx = weeks.length - 1;
+      monthObj.weekCount = monthObj.endIdx - monthObj.startIdx + 1;
+      months.push(monthObj);
+      activeYearObj.monthCount++;
+
+      curM++;
+      if (curM > 12) { curM = 1; curY++; }
+    }
+
+    if (activeYearObj) {
+      activeYearObj.endIdx = weeks.length - 1;
+      activeYearObj.weekCount = activeYearObj.endIdx - activeYearObj.startIdx + 1;
+    }
+
+    // Pastikan tahun yang memuat minggu/bulan aktif ikut disorot, dan saat default (tanpa filter spesifik)
+    // otomatis sorot TAHUN BERJALAN & MINGGU BERJALAN agar fokus tampilan langsung di periode sekarang.
+    const anyWeekHl = weeks.some(w => w.isHighlighted);
+    const anyYearHl = years.some(y => y.isHighlighted);
+
+    if (anyWeekHl) {
+      const hlYears = new Set(weeks.filter(w => w.isHighlighted).map(w => w.year));
+      years.forEach(yr => { if (hlYears.has(yr.year)) yr.isHighlighted = true; });
+    } else if (anyYearHl) {
+      // Mode tahun terpilih: jika tahun berjalan sedang disorot, ikut sorot minggu berjalan di dalamnya
+      const curW = weekMap.get(curCalWeekKey);
+      const curYrObj = years.find(y => y.year === curCalYear && y.isHighlighted);
+      if (curYrObj && curW) {
+        curW.isHighlighted = true;
+      }
+    } else if (years.length) {
+      // Default: sorot tahun berjalan + minggu berjalan (fallback ke tahun & minggu terakhir jika di luar rentang)
+      const targetYr = years.find(y => y.year === curCalYear) || years[years.length - 1];
+      targetYr.isHighlighted = true;
+      const curW = weekMap.get(curCalWeekKey);
+      if (curW && curW.year === targetYr.year) {
+        curW.isHighlighted = true;
+      } else if (weeks[targetYr.endIdx]) {
+        weeks[targetYr.endIdx].isHighlighted = true;
+      }
+    }
+
+    return { weeks, weekMap, months, years };
+  }
+
+  function buildCountTimeline(opts) {
+    const o = opts || {};
+    const series = Array.isArray(o.series) && o.series.length
+      ? o.series
+      : [{ key: 'total', label: 'Jumlah', color: '#3B6694' }];
+    const items = Array.isArray(o.items) ? o.items : [];
+    const getDate = typeof o.getDate === 'function' ? o.getDate : (it => it && it.date);
+    const getValues = typeof o.getValues === 'function' ? o.getValues : (() => [1]);
+    const getHours = typeof o.getHours === 'function' ? o.getHours : null;
+    const yf = o.yearFilter && o.yearFilter !== 'ALL' ? String(o.yearFilter) : '';
+
+    const parsedItems = [];
+    let minDate = null, maxDate = null;
+    for (let i = 0; i < items.length; i++) {
+      const d = safeDate(getDate(items[i]));
+      if (!d) continue;
+      if (yf && String(d.getFullYear()) !== yf) continue;
+      const vals = getValues(items[i]);
+      if (!vals || !vals.length) continue;
+      let rowSum = 0;
+      for (let s = 0; s < series.length; s++) rowSum += Number(vals[s] || 0);
+      if (rowSum <= 0) continue;
+      const hrs = getHours ? Number(getHours(items[i]) || 0) : 0;
+      if (!minDate || d < minDate) minDate = d;
+      if (!maxDate || d > maxDate) maxDate = d;
+      parsedItems.push({ d, vals, hrs });
+    }
+
+    const span = resolveMonthSpan(minDate, maxDate, yf, { maxMonths: o.maxMonths || 60, completeCurrentYear: true });
+    if (!span) {
+      return {
+        kind: 'count',
+        series,
+        unitLabel: o.unitLabel || 'rekaman',
+        showHours: Boolean(o.showHours),
+        showPct: o.showPct !== false && series.length >= 2,
+        pctSeriesIndex: o.pctSeriesIndex || 0,
+        pctDenomIndices: o.pctDenomIndices || null,
+        weeks: [], months: [], years: [],
+        totals: { vals: new Array(series.length).fill(0), total: 0, pct: 0, hours: 0 },
+        rangeLabel: 'Belum ada data bertanggal',
+        trimmed: false
+      };
+    }
+
+    const sk = buildSkeleton(span, series.length, o.highlight);
+    const { weeks, weekMap, months, years } = sk;
+
+    for (let i = 0; i < parsedItems.length; i++) {
+      const it = parsedItems[i];
+      const y = it.d.getFullYear(), m = it.d.getMonth() + 1, day = it.d.getDate();
+      const w = Math.min(5, Math.floor((day - 1) / 7) + 1);
+      const bucket = weekMap.get(`${y}-${pad2(m)}-W${w}`);
+      if (!bucket) continue;
+      for (let s = 0; s < series.length; s++) {
+        bucket.vals[s] += Number(it.vals[s] || 0);
+      }
+      bucket.hours += it.hrs;
+    }
+
+    const pctIdx = o.pctSeriesIndex || 0;
+    const calcBucketPct = vals => {
+      if (Array.isArray(o.pctDenomIndices) && o.pctDenomIndices.length) {
+        const denom = o.pctDenomIndices.reduce((a, idx) => a + Number(vals[idx] || 0), 0);
+        return denom > 0 ? (Number(vals[pctIdx] || 0) / denom) * 100 : 0;
+      }
+      const tot = vals.reduce((a, v) => a + v, 0);
+      return tot > 0 ? (Number(vals[pctIdx] || 0) / tot) * 100 : 0;
+    };
+
+    weeks.forEach(w => {
+      w.total = w.vals.reduce((a, v) => a + v, 0);
+      w.pct = calcBucketPct(w.vals);
+    });
+
+    months.forEach(m => {
+      for (let i = m.startIdx; i <= m.endIdx; i++) {
+        const w = weeks[i];
+        for (let s = 0; s < series.length; s++) m.vals[s] += w.vals[s];
+        m.hours += w.hours;
+      }
+      m.total = m.vals.reduce((a, v) => a + v, 0);
+      m.pct = calcBucketPct(m.vals);
+    });
+
+    const grandVals = new Array(series.length).fill(0);
+    let grandHours = 0;
+    years.forEach(yr => {
+      for (let i = yr.startIdx; i <= yr.endIdx; i++) {
+        const w = weeks[i];
+        for (let s = 0; s < series.length; s++) yr.vals[s] += w.vals[s];
+        yr.hours += w.hours;
+      }
+      yr.total = yr.vals.reduce((a, v) => a + v, 0);
+      yr.pct = calcBucketPct(yr.vals);
+      for (let s = 0; s < series.length; s++) grandVals[s] += yr.vals[s];
+      grandHours += yr.hours;
+    });
+
+    const grandTotal = grandVals.reduce((a, v) => a + v, 0);
+    const firstM = months[0], lastM = months[months.length - 1];
+    const rangeLabel = firstM && lastM
+      ? (firstM.monthKey === lastM.monthKey ? firstM.fullLabel : `${MON_SHORT[firstM.month - 1]} ${firstM.year} – ${MON_SHORT[lastM.month - 1]} ${lastM.year}`)
+      : '—';
+
+    return {
+      kind: 'count',
+      series,
+      unitLabel: o.unitLabel || 'rekaman',
+      showHours: Boolean(o.showHours),
+      showPct: o.showPct !== false && series.length >= 2,
+      pctLabel: o.pctLabel || (series[pctIdx] ? `% ${series[pctIdx].label}` : '%'),
+      pctSeriesIndex: pctIdx,
+      pctDenomIndices: o.pctDenomIndices || null,
+      weeks, months, years,
+      totals: { vals: grandVals, total: grandTotal, pct: calcBucketPct(grandVals), hours: grandHours },
+      rangeLabel,
+      trimmed: span.trimmed
+    };
+  }
+
+  function buildCumulativeTimeline(opts) {
+    const o = opts || {};
+    const target = Number(o.target || 0);
+    const rawEvents = Array.isArray(o.events) ? o.events : [];
+    const validTs = rawEvents
+      .map(t => (t instanceof Date ? t.getTime() : Number(t)))
+      .filter(t => Number.isFinite(t))
+      .filter(t => { const y = new Date(t).getFullYear(); return y >= 2015 && y <= 2040; })
+      .sort((a, b) => a - b);
+
+    const series = [{ key: 'pct', label: o.seriesLabel || 'Completion %', color: o.color || '#3B6694' }];
+    if (!target || !validTs.length) {
+      return {
+        kind: 'cumulative',
+        series,
+        target,
+        unitLabel: 'target',
+        weeks: [], months: [], years: [],
+        totals: { vals: [0], total: 0, pct: 0, added: 0, target },
+        rangeLabel: 'Belum ada data bertanggal',
+        trimmed: false
+      };
+    }
+
+    const yf = o.yearFilter && o.yearFilter !== 'ALL' ? String(o.yearFilter) : '';
+    const minDate = new Date(validTs[0]);
+    const maxDate = new Date(validTs[validTs.length - 1]);
+    const span = resolveMonthSpan(minDate, maxDate, yf, {
+      capCurrentMonth: true,
+      extendToCurrentMonth: !yf,
+      maxMonths: o.maxMonths || 36
+    });
+    if (!span) {
+      return {
+        kind: 'cumulative', series, target, unitLabel: 'target',
+        weeks: [], months: [], years: [],
+        totals: { vals: [0], total: 0, pct: 0, added: 0, target },
+        rangeLabel: '—', trimmed: false
+      };
+    }
+
+    const sk = buildSkeleton(span, 1, o.highlight);
+    const { weeks, months, years } = sk;
+
+    let k = 0;
+    const firstStartTs = weeks.length ? weeks[0].startTs : 0;
+    while (k < validTs.length && validTs[k] < firstStartTs) k++;
+    let prevK = k;
+
+    weeks.forEach(w => {
+      while (k < validTs.length && validTs[k] <= w.endTs) k++;
+      const added = k - prevK;
+      prevK = k;
+      w.total = k;
+      w.added = added;
+      w.pct = target > 0 ? Math.min(100, (k / target) * 100) : 0;
+      w.vals[0] = w.pct;
+    });
+
+    months.forEach(m => {
+      const lastW = weeks[m.endIdx];
+      let added = 0;
+      for (let i = m.startIdx; i <= m.endIdx; i++) added += weeks[i].added;
+      m.added = added;
+      m.total = lastW ? lastW.total : 0;
+      m.pct = lastW ? lastW.pct : 0;
+      m.vals[0] = m.pct;
+    });
+
+    years.forEach(yr => {
+      const lastW = weeks[yr.endIdx];
+      let added = 0;
+      for (let i = yr.startIdx; i <= yr.endIdx; i++) added += weeks[i].added;
+      yr.added = added;
+      yr.total = lastW ? lastW.total : 0;
+      yr.pct = lastW ? lastW.pct : 0;
+      yr.vals[0] = yr.pct;
+    });
+
+    const lastW = weeks[weeks.length - 1];
+    const firstM = months[0], lastM = months[months.length - 1];
+    const rangeLabel = firstM && lastM
+      ? (firstM.monthKey === lastM.monthKey ? firstM.fullLabel : `${MON_SHORT[firstM.month - 1]} ${firstM.year} – ${MON_SHORT[lastM.month - 1]} ${lastM.year}`)
+      : '—';
+
+    return {
+      kind: 'cumulative',
+      series,
+      target,
+      unitLabel: 'target',
+      weeks, months, years,
+      totals: {
+        vals: [lastW ? lastW.pct : 0],
+        total: lastW ? lastW.total : 0,
+        pct: lastW ? lastW.pct : 0,
+        added: weeks.reduce((a, w) => a + w.added, 0),
+        target
+      },
+      rangeLabel,
+      trimmed: span.trimmed
+    };
+  }
+
+  const MOUNT_SPECS = new Map();
+  let mountSeq = 1;
+  let isRefitting = false;
+
+  function pruneMountSpecs() {
+    if (typeof document === 'undefined' || MOUNT_SPECS.size < 24) return;
+    for (const id of MOUNT_SPECS.keys()) {
+      if (!document.querySelector(`[data-wt-id="${id}"]`)) {
+        MOUNT_SPECS.delete(id);
+      }
+    }
+  }
+
+  function estimateViewportWidth(ml) {
+    let baseW = 1180;
+    if (typeof document !== 'undefined') {
+      const visPanel = document.querySelector('main section[role="tabpanel"]:not(.hidden)');
+      const mainEl = document.querySelector('main');
+      const measured = (visPanel && visPanel.clientWidth) || (mainEl && mainEl.clientWidth) || (typeof window !== 'undefined' && window.innerWidth ? window.innerWidth - 48 : 0);
+      if (measured > 320) baseW = measured - 56;
+    } else if (typeof window !== 'undefined' && window.innerWidth) {
+      baseW = window.innerWidth - 96;
+    }
+    return Math.max(760, Math.min(1440, Math.floor(baseW - ml)));
+  }
+
+  function getBoxCw(box) {
+    if (!box) return 0;
+    if (typeof box.getBoundingClientRect === 'function') {
+      const r = box.getBoundingClientRect();
+      if (r && r.width > 0) return Math.floor(r.width);
+    }
+    return Math.floor(box.clientWidth || 0);
+  }
+
+  function buildTimelineMarkup(tl, opts, targetCw) {
+    const o = opts || {};
+    const weeks = tl.weeks, months = tl.months, years = tl.years, series = tl.series;
+    const N = weeks.length;
+    const isPdf = Boolean(o.pdf);
+    const isCum = tl.kind === 'cumulative';
+    const uid = 'wt' + (uidCounter++);
+
+    const ml = o.ml || 50;
+    const mt = o.mt || (isPdf ? 20 : 24);
+    const ih = o.plotHeight || (isPdf ? 132 : 172);
+    const hWeek = 20, hMonth = 28, hYear = 24;
+    const mb = hWeek + hMonth + hYear + 6;
+    const baseY = mt + ih;
+    const H = baseY + mb;
+
+    const minSlotW = o.minSlotW || 13.5;
+    const wLeft = new Array(N);
+    const wWidth = new Array(N);
+    const yrPos = [];
+    let plotSvgW, gridRight, xOff, usePinnedAxis, pageW = 0, needsScroll = false;
+
+    if (isPdf) {
+      const mr = o.mr || 14;
+      const targetPdfW = o.width || (N <= 65 ? 920 : Math.min(1380, ml + mr + N * 12.5));
+      const W = Math.max(820, Math.round(targetPdfW));
+      const iw = W - ml - mr;
+      const uniSlot = iw / N;
+      usePinnedAxis = false;
+      xOff = ml;
+      plotSvgW = W;
+      gridRight = W - mr;
+      for (let i = 0; i < N; i++) {
+        wLeft[i] = xOff + i * uniSlot;
+        wWidth[i] = uniSlot;
+      }
+      years.forEach(yr => {
+        const xs = wLeft[yr.startIdx];
+        const xe = wLeft[yr.endIdx] + wWidth[yr.endIdx];
+        yrPos.push({ year: yr.year, label: yr.label, xStart: xs, xEnd: xe, xWidth: xe - xs, monthCount: yr.monthCount, weekCount: yr.weekCount, isCurrentYear: yr.isCurrentYear, isHighlighted: yr.isHighlighted });
+      });
+    } else {
+      usePinnedAxis = true;
+      xOff = 0;
+      pageW = Math.max(300, Math.floor(targetCw || estimateViewportWidth(ml)));
+      const baseSlotW = Math.max(minSlotW, pageW / 59);
+      const fitAllInOne = months.length <= 12;
+
+      if (fitAllInOne) {
+        const uniSlot = Math.max(minSlotW, pageW / N);
+        const totalW = (N * uniSlot <= pageW + 0.5) ? pageW : Math.round(N * uniSlot);
+        const exactSlot = totalW / N;
+        for (let i = 0; i < N; i++) {
+          wLeft[i] = i * exactSlot;
+          wWidth[i] = exactSlot;
+        }
+        years.forEach(yr => {
+          const xs = wLeft[yr.startIdx];
+          const xe = wLeft[yr.endIdx] + wWidth[yr.endIdx];
+          yrPos.push({ year: yr.year, label: yr.label, xStart: xs, xEnd: xe, xWidth: xe - xs, monthCount: yr.monthCount, weekCount: yr.weekCount, isCurrentYear: yr.isCurrentYear, isHighlighted: yr.isHighlighted });
+        });
+        plotSvgW = Math.round(totalW);
+      } else {
+        // Multi-tahun: setiap tahun penuh (12 bulan, baik 59 maupun 60 minggu kabisat)
+        // dibuat PAS 100% lebar viewport (pageW) agar tahun dan minggu tidak pernah terpotong!
+        let curX = 0;
+        years.forEach(yr => {
+          const yrW = yr.monthCount >= 12
+            ? Math.max(Math.round(yr.weekCount * minSlotW), pageW)
+            : Math.max(Math.round(yr.weekCount * minSlotW), Math.round(yr.weekCount * baseSlotW));
+          const yrSlot = yrW / yr.weekCount;
+          for (let k = 0; k < yr.weekCount; k++) {
+            const idx = yr.startIdx + k;
+            wLeft[idx] = curX + k * yrSlot;
+            wWidth[idx] = yrSlot;
+          }
+          yrPos.push({ year: yr.year, label: yr.label, xStart: curX, xEnd: curX + yrW, xWidth: yrW, monthCount: yr.monthCount, weekCount: yr.weekCount, isCurrentYear: yr.isCurrentYear, isHighlighted: yr.isHighlighted });
+          curX += yrW;
+        });
+        plotSvgW = Math.round(curX);
+      }
+      gridRight = plotSvgW - 0.5;
+      needsScroll = plotSvgW > pageW + 1;
+    }
+
+    const xLeft = idx => wLeft[idx];
+    const xCenter = idx => wLeft[idx] + wWidth[idx] / 2;
+
+    let yMax, yStep;
+    if (isCum) {
+      yMax = 100;
+      yStep = 20;
+    } else {
+      const maxVal = Math.max(...weeks.map(w => w.total), 1);
+      yStep = maxVal <= 5 ? 1 : maxVal <= 12 ? 2 : maxVal <= 25 ? 5 : maxVal <= 60 ? 10
+        : maxVal <= 150 ? 25 : maxVal <= 400 ? 50 : Math.ceil(maxVal / 5 / 50) * 50;
+      yMax = Math.max(yStep * 2, Math.ceil((maxVal * 1.18) / yStep) * yStep);
+    }
+    const yAt = v => mt + (1 - Math.max(0, Math.min(yMax, v)) / yMax) * ih;
+
+    const yWeekTop = baseY;
+    const yMonthTop = baseY + hWeek;
+    const yYearTop = baseY + hWeek + hMonth;
+    const yBottom = yYearTop + hYear;
+
+    // Hitung koordinat fokus scroll (tahun & minggu berjalan / periode aktif)
+    const focusYearIdx = years.findIndex(y => y.isHighlighted);
+    const focusYear = focusYearIdx >= 0 ? years[focusYearIdx] : years[years.length - 1];
+    const focusYearPos = focusYearIdx >= 0 ? yrPos[focusYearIdx] : yrPos[yrPos.length - 1];
+    const hlWeeks = weeks.filter(w => w.isHighlighted);
+    const focusWeek = hlWeeks.length ? hlWeeks[hlWeeks.length - 1] : (weeks[focusYear.endIdx] || weeks[weeks.length - 1]);
+    const focusStartX = focusYearPos.xStart;
+    const focusEndX = focusYearPos.xEnd;
+    const focusWeekX = xCenter(focusWeek.index);
+
+    const plotStyle = isPdf
+      ? 'width:100%;height:auto;display:block'
+      : `width:${plotSvgW}px;min-width:${plotSvgW}px;height:${H}px;display:block`;
+
+    let svg = `<svg viewBox="0 0 ${plotSvgW} ${H}" style="${plotStyle}" role="img" aria-label="${esc(o.ariaLabel || 'Timeline Lengkap Per Minggu (Minggu · Bulan · Tahun)')}" xmlns="http://www.w3.org/2000/svg">`;
+
+    // Defs (gradient untuk kumulatif)
+    if (isCum) {
+      const clr = series[0].color || '#3B6694';
+      svg += `<defs><linearGradient id="${uid}Area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${clr}" stop-opacity="0.18"/><stop offset="100%" stop-color="${clr}" stop-opacity="0.01"/></linearGradient></defs>`;
+    }
+
+    // 1. Alternating subtle month shading di plot area & band bulan
+    months.forEach((m, mi) => {
+      const mx = wLeft[m.startIdx];
+      const mw = (wLeft[m.endIdx] + wWidth[m.endIdx]) - mx;
+      const alt = mi % 2 === 1;
+      const bgPlot = m.isHighlighted ? 'rgba(184,134,45,0.09)' : (alt ? '#FAF8F4' : '#FFFFFF');
+      svg += `<rect x="${mx.toFixed(1)}" y="${mt}" width="${mw.toFixed(1)}" height="${ih}" fill="${bgPlot}"/>`;
+      if (m.isHighlighted) {
+        svg += `<rect x="${mx.toFixed(1)}" y="${mt}" width="${mw.toFixed(1)}" height="2.5" fill="#B8862D"/>`;
+      }
+    });
+
+    // Highlight individual active/current week
+    weeks.forEach(w => {
+      if (!w.isHighlighted) return;
+      const wx = wLeft[w.index];
+      const sw = wWidth[w.index];
+      svg += `<rect x="${wx.toFixed(1)}" y="${mt}" width="${sw.toFixed(1)}" height="${ih}" fill="rgba(184,134,45,0.16)"/>`;
+      svg += `<rect x="${wx.toFixed(1)}" y="${mt}" width="${sw.toFixed(1)}" height="3" fill="#B8862D"/>`;
+    });
+
+    // 2. Horizontal gridlines (+ Y-axis labels bila single SVG PDF)
+    for (let g = 0; g <= yMax; g += yStep) {
+      const y = yAt(g).toFixed(1);
+      const isZero = g === 0;
+      svg += `<line x1="${xOff}" x2="${gridRight.toFixed(1)}" y1="${y}" y2="${y}" stroke="${isZero ? '#B8AFA0' : '#ECE8E0'}" stroke-width="${isZero ? '1.2' : '0.9'}"${isZero ? '' : ' stroke-dasharray="3 3"'}/>`;
+      if (!usePinnedAxis) {
+        svg += `<text x="${ml - 7}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${isPdf ? 9.5 : 10.5}" fill="#6B7280">${isCum ? (g + '%') : fmtInt(g)}</text>`;
+      }
+    }
+
+    // 3. Vertical Month & Year separators inside plot area
+    months.forEach((m, mi) => {
+      if (mi === 0) return;
+      const x = wLeft[m.startIdx].toFixed(1);
+      const isYearStart = m.year !== months[mi - 1].year;
+      svg += `<line x1="${x}" x2="${x}" y1="${mt}" y2="${baseY}" stroke="${isYearStart ? '#A8997E' : '#E2DDD3'}" stroke-width="${isYearStart ? '1.4' : '0.85'}"${isYearStart ? '' : ' stroke-dasharray="2 2"'}/>`;
+    });
+
+    // Left vertical Y-axis spine (PDF) + right frame
+    if (!usePinnedAxis) {
+      svg += `<line x1="${ml}" x2="${ml}" y1="${mt}" y2="${yBottom}" stroke="#CFC8BA" stroke-width="1"/>`;
+    }
+    svg += `<line x1="${gridRight.toFixed(1)}" x2="${gridRight.toFixed(1)}" y1="${mt}" y2="${yBottom}" stroke="#E2DDD3" stroke-width="1"/>`;
+
+    // 4. Data Bars OR Cumulative Area-Line
+    if (isCum) {
+      const clr = series[0].color || '#3B6694';
+      const pts = weeks.map(w => ({ x: xCenter(w.index), y: yAt(w.pct), sw: wWidth[w.index], w }));
+      const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      if (pts.length > 1) {
+        svg += `<polygon fill="url(#${uid}Area)" points="${pts[0].x.toFixed(1)},${baseY.toFixed(1)} ${poly} ${pts[pts.length - 1].x.toFixed(1)},${baseY.toFixed(1)}"/>`;
+        svg += `<polyline fill="none" stroke="${clr}" stroke-width="${isPdf ? 2 : 2.3}" stroke-linejoin="round" stroke-linecap="round" points="${poly}"/>`;
+      }
+      const monthEndSet = new Set(months.map(m => m.endIdx));
+      pts.forEach(p => {
+        const w = p.w;
+        const sw = p.sw;
+        const dotR = sw >= 18 ? 3.2 : (sw >= 12 ? 2.5 : 1.9);
+        const isMonthEnd = monthEndSet.has(w.index);
+        const curTag = w.isCurrentWeek ? ' [Minggu Berjalan]' : '';
+        const tip = `${w.fullLabel}${curTag}: Kumulatif ${w.pct.toFixed(1)}% (${fmtInt(w.total)}/${fmtInt(tl.target)} target)${w.added > 0 ? ` · +${fmtInt(w.added)} selesai di minggu ini` : ''}`;
+        svg += `<g><title>${esc(tip)}</title>`;
+        svg += `<rect x="${xLeft(w.index).toFixed(1)}" y="${mt}" width="${sw.toFixed(1)}" height="${ih + hWeek}" fill="transparent"/>`;
+        svg += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isMonthEnd || w.isHighlighted ? (dotR + 0.8).toFixed(1) : dotR.toFixed(1)}" fill="${w.isHighlighted ? '#B8862D' : clr}" stroke="#FFFFFF" stroke-width="1.2"/>`;
+        if ((isMonthEnd && (sw >= 10 || w.index === N - 1)) || N <= 20 || w.isHighlighted) {
+          const ly = Math.max(mt - 4, p.y - 8);
+          svg += `<text x="${p.x.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="${isPdf ? 8.5 : 9.2}" font-weight="${w.isHighlighted ? '700' : '600'}" fill="${w.isHighlighted ? '#8A5F0F' : '#1D2939'}">${Math.round(w.pct)}%</text>`;
+        }
+        svg += '</g>';
+      });
+    } else {
+      weeks.forEach(w => {
+        const sw = wWidth[w.index];
+        const barW = Math.max(4, Math.min(28, sw * 0.68));
+        const cx = xCenter(w.index);
+        const bx = cx - barW / 2;
+        const parts = series.map((s, si) => `${s.label} ${fmtInt(w.vals[si])}`);
+        const pctPart = tl.showPct && w.total > 0 ? ` (${w.pct.toFixed(1)}%)` : '';
+        const hrsPart = tl.showHours && w.hours > 0 ? ` · ${fmtHrs(w.hours)} jam` : '';
+        const mParent = months.find(m => m.monthKey === w.monthKey);
+        const mInfo = mParent ? ` | Total ${mParent.shortLabel} ${mParent.year}: ${fmtInt(mParent.total)}` : '';
+        const curTag = w.isCurrentWeek ? ' [Minggu Berjalan]' : '';
+        const tip = `${w.fullLabel}${curTag}: Total ${fmtInt(w.total)} ${tl.unitLabel}${pctPart}${series.length > 1 ? ' · ' + parts.join(' · ') : ''}${hrsPart}${mInfo}`;
+
+        svg += `<g><title>${esc(tip)}</title>`;
+        svg += `<rect x="${xLeft(w.index).toFixed(1)}" y="${mt}" width="${sw.toFixed(1)}" height="${ih + hWeek}" fill="transparent"/>`;
+        if (w.total <= 0) {
+          svg += `<rect x="${bx.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="${w.isHighlighted ? '#B8862D' : '#E2DDD3'}"/>`;
+        } else {
+          let cursor = baseY;
+          let drewPrev = false;
+          for (let si = 0; si < series.length; si++) {
+            const v = w.vals[si];
+            if (!(v > 0)) continue;
+            const rawH = (v / yMax) * ih;
+            const segH = Math.max(2.5, rawH);
+            cursor -= segH;
+            const segFill = (series.length === 1 && w.isHighlighted) ? '#B8862D' : series[si].color;
+            svg += `<rect x="${bx.toFixed(1)}" y="${cursor.toFixed(1)}" width="${barW.toFixed(1)}" height="${segH.toFixed(1)}" rx="1.8" fill="${segFill}"/>`;
+            if (drewPrev) {
+              svg += `<line x1="${bx.toFixed(1)}" x2="${(bx + barW).toFixed(1)}" y1="${(cursor + segH).toFixed(1)}" y2="${(cursor + segH).toFixed(1)}" stroke="#FFFFFF" stroke-width="0.9"/>`;
+            }
+            drewPrev = true;
+          }
+          if (sw >= 13 && w.total > 0) {
+            const valTxt = fmtInt(w.total);
+            const len = valTxt.length;
+            let topFont;
+            if (sw >= 22) topFont = len >= 5 ? 8.5 : 9.5;
+            else if (sw >= 18) topFont = len >= 5 ? 7.6 : (len >= 4 ? 8.2 : 9.0);
+            else if (sw >= 15) topFont = len >= 5 ? 6.8 : (len >= 4 ? 7.4 : 8.2);
+            else topFont = len >= 5 ? 6.2 : (len >= 4 ? 6.8 : 7.5);
+            const ly = Math.max(11, cursor - 4);
+            svg += `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="${topFont}" font-weight="${w.isHighlighted ? '700' : '600'}" fill="${w.isHighlighted ? '#8A5F0F' : '#1F2937'}">${valTxt}</text>`;
+          }
+        }
+        svg += '</g>';
+      });
+    }
+
+    // 5. THREE-TIER GROUPED X-AXIS BANDS: MINGGU -> BULAN -> TAHUN
+    if (!usePinnedAxis) {
+      svg += `<rect x="0" y="${yWeekTop}" width="${ml}" height="${hWeek}" fill="#F8F6F1"/>`;
+      svg += `<rect x="0" y="${yMonthTop}" width="${ml}" height="${hMonth}" fill="#F4F0E8"/>`;
+      svg += `<rect x="0" y="${yYearTop}" width="${ml}" height="${hYear}" fill="#EAE3D4"/>`;
+      svg += `<text x="${ml - 7}" y="${(yWeekTop + hWeek / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#57534E">MINGGU</text>`;
+      svg += `<text x="${ml - 7}" y="${(yMonthTop + hMonth / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#2B190B">BULAN</text>`;
+      svg += `<text x="${ml - 7}" y="${(yYearTop + hYear / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#2B190B">TAHUN</text>`;
+    }
+
+    // Tier 1: Minggu cells
+    weeks.forEach(w => {
+      const wx = wLeft[w.index];
+      const sw = wWidth[w.index];
+      const cx = xCenter(w.index);
+      const wkFont = sw >= 18 ? 9.5 : (sw >= 15 ? 8.4 : 7.4);
+      const lbl = sw < 12.5 ? String(w.weekNum) : w.shortLabel;
+      if (w.isHighlighted) {
+        svg += `<rect x="${wx.toFixed(1)}" y="${yWeekTop}" width="${sw.toFixed(1)}" height="${hWeek}" fill="#F8E7BF"/>`;
+        svg += `<rect x="${(wx + 0.5).toFixed(1)}" y="${(yWeekTop + 0.5).toFixed(1)}" width="${Math.max(1, sw - 1).toFixed(1)}" height="${(hWeek - 1).toFixed(1)}" fill="none" stroke="#B8862D" stroke-width="1"/>`;
+      }
+      if (sw >= 9.2) {
+        svg += `<text x="${cx.toFixed(1)}" y="${(yWeekTop + hWeek / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${wkFont}" font-weight="${w.isHighlighted ? '700' : '500'}" fill="${w.isHighlighted ? '#7A5208' : '#4B5563'}">${lbl}</text>`;
+      } else if (w.weekNum === 1 || w.weekNum === 3) {
+        svg += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${yWeekTop + 4}" y2="${yWeekTop + hWeek - 4}" stroke="${w.isHighlighted ? '#B8862D' : '#D5CEC0'}" stroke-width="0.8"/>`;
+      }
+    });
+
+    // Tier 2: Bulan merged bands
+    months.forEach((m, mi) => {
+      const mx = wLeft[m.startIdx];
+      const mw = (wLeft[m.endIdx] + wWidth[m.endIdx]) - mx;
+      const mcx = mx + mw / 2;
+      const hasHlWeek = m.weeks.some(w => w.isHighlighted);
+      const bg = m.isHighlighted ? '#F8ECD0' : (hasHlWeek ? '#FBF5E6' : (mi % 2 === 1 ? '#F7F4EC' : '#FDFCFA'));
+      const mTip = isCum
+        ? `${m.fullLabel}: Akhir bulan ${m.pct.toFixed(1)}% (${fmtInt(m.total)}/${fmtInt(tl.target)} target · +${fmtInt(m.added)} di bulan ini)`
+        : `${m.fullLabel}: Total ${fmtInt(m.total)} ${tl.unitLabel}${tl.showPct && m.total > 0 ? ` (${m.pct.toFixed(1)}%)` : ''}${tl.showHours && m.hours > 0 ? ` · ${fmtHrs(m.hours)} jam` : ''}`;
+      svg += `<g><title>${esc(mTip)}</title>`;
+      svg += `<rect x="${mx.toFixed(1)}" y="${yMonthTop}" width="${mw.toFixed(1)}" height="${hMonth}" fill="${bg}"/>`;
+      if (mi > 0) {
+        svg += `<line x1="${mx.toFixed(1)}" x2="${mx.toFixed(1)}" y1="${yWeekTop}" y2="${yYearTop}" stroke="#D5CEC0" stroke-width="1"/>`;
+      }
+      const mFont = mw >= 56 ? 10.5 : (mw >= 38 ? 9.5 : 8.2);
+      const subTxt = isCum ? `${Math.round(m.pct)}%` : fmtInt(m.total);
+      const mActive = m.isHighlighted || hasHlWeek;
+      if (mw >= 34) {
+        svg += `<text x="${mcx.toFixed(1)}" y="${(yMonthTop + 10.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${mFont}" font-weight="700" fill="${mActive ? '#8A5F0F' : '#2B190B'}">${esc(m.shortLabel)}</text>`;
+        svg += `<text x="${mcx.toFixed(1)}" y="${(yMonthTop + 21.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${mw >= 48 ? 8.8 : 7.8}" font-weight="${m.total > 0 ? '600' : '400'}" fill="${mActive ? '#8A5F0F' : (m.total > 0 ? '#57534E' : '#9CA3AF')}">${esc(subTxt)}</text>`;
+      } else {
+        svg += `<text x="${mcx.toFixed(1)}" y="${(yMonthTop + hMonth / 2).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8" font-weight="700" fill="#2B190B">${esc(m.shortLabel.slice(0, 3))}</text>`;
+      }
+      svg += '</g>';
+    });
+
+    // Tier 3: Tahun merged bands
+    years.forEach((yr, yi) => {
+      const yp = yrPos[yi];
+      const yx = yp.xStart;
+      const yw = yp.xWidth;
+      const ycx = yx + yw / 2;
+      const bg = yr.isHighlighted ? '#EFE2BE' : (yi % 2 === 1 ? '#E7E0D0' : '#F0EBE0');
+      const curYrTag = yr.isCurrentYear ? ' [Tahun Berjalan]' : '';
+      const yrTip = isCum
+        ? `Tahun ${yr.label}${curYrTag} (${yr.monthCount} bulan, ${yr.weekCount} minggu): Capaian akhir ${yr.pct.toFixed(1)}% (${fmtInt(yr.total)}/${fmtInt(tl.target)}) · +${fmtInt(yr.added)} di tahun ini`
+        : `Tahun ${yr.label}${curYrTag} (${yr.monthCount} bulan, ${yr.weekCount} minggu): Total ${fmtInt(yr.total)} ${tl.unitLabel}${tl.showPct && yr.total > 0 ? ` (${yr.pct.toFixed(1)}%)` : ''}${tl.showHours && yr.hours > 0 ? ` · ${fmtHrs(yr.hours)} jam` : ''}`;
+      svg += `<g><title>${esc(yrTip)}</title>`;
+      svg += `<rect x="${yx.toFixed(1)}" y="${yYearTop}" width="${yw.toFixed(1)}" height="${hYear}" fill="${bg}"/>`;
+      if (yr.isHighlighted) {
+        svg += `<rect x="${yx.toFixed(1)}" y="${yYearTop}" width="${yw.toFixed(1)}" height="2" fill="#B8862D"/>`;
+      }
+      if (yi > 0) {
+        svg += `<line x1="${yx.toFixed(1)}" x2="${yx.toFixed(1)}" y1="${yWeekTop}" y2="${yBottom}" stroke="#A8997E" stroke-width="1.5"/>`;
+      }
+      let yrText = yr.label;
+      if (yw >= 310) {
+        yrText = isCum
+          ? `TAHUN ${yr.label} · Capaian ${yr.pct.toFixed(1)}% (${yr.monthCount} Bln / ${yr.weekCount} Mgg)`
+          : `TAHUN ${yr.label} · Total ${fmtInt(yr.total)} ${tl.unitLabel} (${yr.monthCount} Bln / ${yr.weekCount} Mgg)`;
+      } else if (yw >= 165) {
+        yrText = isCum ? `${yr.label} · ${yr.pct.toFixed(1)}% (${yr.monthCount} Bln)` : `${yr.label} · ${fmtInt(yr.total)} pst (${yr.monthCount} Bln)`;
+      } else if (yw >= 85) {
+        yrText = isCum ? `${yr.label} · ${yr.pct.toFixed(1)}%` : `${yr.label} · ${fmtInt(yr.total)}`;
+      }
+      svg += `<text x="${ycx.toFixed(1)}" y="${(yYearTop + hYear / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${yw >= 165 ? 10 : 9.2}" font-weight="700" fill="${yr.isHighlighted ? '#5E3D06' : '#2B190B'}">${esc(yrText)}</text>`;
+      svg += '</g>';
+    });
+
+    // Horizontal tier borders
+    svg += `<line x1="0" x2="${gridRight.toFixed(1)}" y1="${yWeekTop}" y2="${yWeekTop}" stroke="#B8AFA0" stroke-width="1.2"/>`;
+    svg += `<line x1="0" x2="${gridRight.toFixed(1)}" y1="${yMonthTop}" y2="${yMonthTop}" stroke="#D5CEC0" stroke-width="1"/>`;
+    svg += `<line x1="0" x2="${gridRight.toFixed(1)}" y1="${yYearTop}" y2="${yYearTop}" stroke="#B8AFA0" stroke-width="1.2"/>`;
+    svg += `<line x1="0" x2="${gridRight.toFixed(1)}" y1="${yBottom}" y2="${yBottom}" stroke="#B8AFA0" stroke-width="1.2"/>`;
+    if (!usePinnedAxis) {
+      svg += `<line x1="0" x2="0" y1="${yWeekTop}" y2="${yBottom}" stroke="#CFC8BA" stroke-width="1"/>`;
+    }
+    svg += '</svg>';
+
+    if (isPdf) return { innerHtml: svg, renderedCw: 0 };
+
+    // Pinned left Y-axis + MINGGU/BULAN/TAHUN headers agar selalu terbaca saat scroll ke tahun berjalan/sebelumnya
+    let axisSvg = `<svg viewBox="0 0 ${ml} ${H}" style="width:${ml}px;height:${H}px;display:block" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">`;
+    axisSvg += `<rect x="0" y="0" width="${ml}" height="${baseY}" fill="#FFFFFF"/>`;
+    for (let g = 0; g <= yMax; g += yStep) {
+      const y = yAt(g).toFixed(1);
+      axisSvg += `<text x="${ml - 7}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="10.5" fill="#6B7280">${isCum ? (g + '%') : fmtInt(g)}</text>`;
+    }
+    axisSvg += `<rect x="0" y="${yWeekTop}" width="${ml}" height="${hWeek}" fill="#F8F6F1"/>`;
+    axisSvg += `<rect x="0" y="${yMonthTop}" width="${ml}" height="${hMonth}" fill="#F4F0E8"/>`;
+    axisSvg += `<rect x="0" y="${yYearTop}" width="${ml}" height="${hYear}" fill="#EAE3D4"/>`;
+    axisSvg += `<text x="${ml - 7}" y="${(yWeekTop + hWeek / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#57534E">MINGGU</text>`;
+    axisSvg += `<text x="${ml - 7}" y="${(yMonthTop + hMonth / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#2B190B">BULAN</text>`;
+    axisSvg += `<text x="${ml - 7}" y="${(yYearTop + hYear / 2).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#2B190B">TAHUN</text>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${yWeekTop}" y2="${yWeekTop}" stroke="#B8AFA0" stroke-width="1.2"/>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${yMonthTop}" y2="${yMonthTop}" stroke="#D5CEC0" stroke-width="1"/>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${yYearTop}" y2="${yYearTop}" stroke="#B8AFA0" stroke-width="1.2"/>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${yBottom}" y2="${yBottom}" stroke="#B8AFA0" stroke-width="1.2"/>`;
+    axisSvg += `<line x1="0" x2="0" y1="${yWeekTop}" y2="${yBottom}" stroke="#CFC8BA" stroke-width="1"/>`;
+    axisSvg += `<line x1="${ml - 0.5}" x2="${ml - 0.5}" y1="${mt}" y2="${yBottom}" stroke="#CFC8BA" stroke-width="1"/>`;
+    axisSvg += '</svg>';
+
+    // Navigasi cepat lompat antar tahun (pas 1 tahun penuh per layar) bila timeline multi-tahun & scrollable
+    let navBarHtml = '';
+    if (needsScroll && years.length > 1) {
+      const yrBtns = yrPos.map(yp => {
+        const isFocus = yp.year === focusYearPos.year;
+        const btnCls = isFocus
+          ? 'background:#EFE2BE;border-color:#B8862D;color:#5E3D06;font-weight:700'
+          : 'background:#FAF8F4;border-color:#DDD6C8;color:#4B5563;font-weight:500';
+        return `<button type="button" data-wt-year="${yp.year}" data-wt-jump-start="${yp.xStart.toFixed(1)}" data-wt-jump-end="${yp.xEnd.toFixed(1)}" data-wt-months="${yp.monthCount}" onclick="window.LndWeeklyTimeline && window.LndWeeklyTimeline.jumpToYear(this)" style="${btnCls};border:1px solid;border-radius:4px;padding:1.5px 7px;font-size:10.5px;cursor:pointer;line-height:1.4;white-space:nowrap">${esc(yp.label)}${yp.isCurrentYear ? ' • Berjalan' : ''}</button>`;
+      }).join('');
+      const stepStyle = 'background:#FAF8F4;border:1px solid #DDD6C8;color:#4B5563;border-radius:4px;padding:1.5px 6px;font-size:11px;font-weight:700;cursor:pointer;line-height:1.35';
+      navBarHtml = `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;font-size:11px;color:#6B7280">
+        <span>Tampilan pas 1 tahun · Geser kiri untuk tahun sebelumnya · Fokus: <b style="color:#5E3D06">${esc(focusWeek.fullLabel)}</b></span>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px">
+          <button type="button" title="Tahun sebelumnya" onclick="window.LndWeeklyTimeline && window.LndWeeklyTimeline.stepYear(this,-1)" style="${stepStyle}">‹</button>
+          ${yrBtns}
+          <button type="button" title="Tahun berikutnya" onclick="window.LndWeeklyTimeline && window.LndWeeklyTimeline.stepYear(this,1)" style="${stepStyle}">›</button>
+        </div>
+      </div>`;
+    }
+
+    // Track scroll-snap halus per batas tahun bila layar cukup lebar memuat 1 tahun utuh
+    const snapEnabled = needsScroll && years.length > 1 && pageW >= Math.ceil(60 * minSlotW);
+    let snapTrackHtml = '';
+    if (snapEnabled) {
+      const segs = yrPos.map(yp => `<div style="flex:0 0 ${Math.round(yp.xWidth)}px;scroll-snap-align:start"></div>`).join('');
+      snapTrackHtml = `<div aria-hidden="true" style="display:flex;width:${plotSvgW}px;height:1px;margin-bottom:-1px;opacity:0;pointer-events:none">${segs}</div>`;
+    }
+    const yearsMetaJson = esc(JSON.stringify(yrPos.map(yp => [yp.year, Math.round(yp.xStart), Math.round(yp.xEnd)])));
+    const bodyStyle = `flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden${snapEnabled ? ';scroll-snap-type:x proximity' : ''}`;
+
+    const innerHtml = `${navBarHtml}
+      <div class="wt-scroll-shell" style="display:flex;align-items:stretch;width:100%;max-width:100%">
+        <div style="flex:0 0 ${ml}px;width:${ml}px;background:#FFFFFF;z-index:2;box-shadow:2px 0 4px rgba(43,25,11,.05)">${axisSvg}</div>
+        <div class="wt-scroll-body" data-wt-scroll-box="1" data-wt-focus-year="${focusYearPos.year}" data-wt-focus-start="${focusStartX.toFixed(1)}" data-wt-focus-end="${focusEndX.toFixed(1)}" data-wt-focus-months="${focusYearPos.monthCount}" data-wt-focus-x="${focusWeekX.toFixed(1)}" data-wt-years="${yearsMetaJson}" style="${bodyStyle}">${snapTrackHtml}${svg}</div>
+      </div>`;
+    return { innerHtml, renderedCw: pageW };
+  }
+
+  function renderSvg(tl, opts) {
+    const o = opts || {};
+    if (!tl || !Array.isArray(tl.weeks) || !tl.weeks.length) {
+      return `<p class="py-6 text-center text-xs text-[#6B7280]">${esc(o.emptyText || 'Belum ada data bertanggal untuk timeline mingguan.')}</p>`;
+    }
+    if (o.pdf) {
+      return buildTimelineMarkup(tl, o, 0).innerHtml;
+    }
+    const ml = o.ml || 50;
+    const initCw = o._exactCw || estimateViewportWidth(ml);
+    const built = buildTimelineMarkup(tl, o, initCw);
+    const wtId = 'wtm-' + (mountSeq++);
+    pruneMountSpecs();
+    MOUNT_SPECS.set(wtId, { tl, opts: Object.assign({}, o), renderedCw: built.renderedCw, ml, refitCount: 0 });
+    scheduleSyncScroll();
+    return `<div class="wt-scroll-wrap" data-wt-id="${wtId}" data-wt-cw="${built.renderedCw}" style="width:100%">${built.innerHtml}</div>`;
+  }
+
+  function setYearPillHighlight(wrap, activeYear) {
+    if (!wrap || !wrap.querySelectorAll || !activeYear) return;
+    const yStr = String(activeYear);
+    wrap.querySelectorAll('[data-wt-year]').forEach(b => {
+      const on = b.getAttribute('data-wt-year') === yStr;
+      b.style.background = on ? '#EFE2BE' : '#FAF8F4';
+      b.style.borderColor = on ? '#B8862D' : '#DDD6C8';
+      b.style.color = on ? '#5E3D06' : '#4B5563';
+      b.style.fontWeight = on ? '700' : '500';
+    });
+  }
+
+  function wirePassiveScrollSync(box) {
+    if (!box || !box.addEventListener || (box.dataset && box.dataset.wtScrollWired === '1')) return;
+    if (box.dataset) box.dataset.wtScrollWired = '1';
+    let rafId = 0;
+    box.addEventListener('scroll', () => {
+      if (rafId) return;
+      const run = () => {
+        rafId = 0;
+        const raw = box.getAttribute && box.getAttribute('data-wt-years');
+        if (!raw) return;
+        let list;
+        try { list = JSON.parse(raw); } catch (e) { return; }
+        if (!Array.isArray(list) || list.length < 2) return;
+        const cw = getBoxCw(box);
+        const mid = (box.scrollLeft || 0) + cw / 2;
+        let hit = list[list.length - 1][0];
+        for (let i = 0; i < list.length; i++) {
+          if (mid >= list[i][1] && mid <= list[i][2]) { hit = list[i][0]; break; }
+        }
+        if (box.dataset) box.dataset.wtActiveYear = String(hit);
+        const wrap = box.closest && box.closest('.wt-scroll-wrap');
+        if (wrap) setYearPillHighlight(wrap, hit);
+      };
+      if (typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(run);
+      else run();
+    }, { passive: true });
+  }
+
+  let scrollSyncTimer = null;
+  let resizeRefitTimer = null;
+
+  function computeYearScrollLeft(yStart, yEnd, yMonths, cw, sw, focusX) {
+    const maxLeft = Math.max(0, sw - cw);
+    if (maxLeft <= 1) return 0;
+    const yearW = Math.max(0, yEnd - yStart);
+    let target;
+    if (yMonths >= 12 && yearW <= cw + 2) {
+      // Pas tepat di tepi kiri Jan W1 hingga tepi kanan Des W5 (1 tahun penuh tanpa terpotong)
+      target = yStart;
+    } else if (yearW <= cw + 2) {
+      target = (yEnd >= sw - 4) ? (sw - cw) : yStart;
+    } else {
+      const fx = Number.isFinite(focusX) ? focusX : yEnd;
+      target = fx - cw * 0.72;
+      if (fx + 40 > target + cw) target = fx + 40 - cw;
+      if (target < yStart) target = yStart;
+      if (target > yEnd - cw) target = Math.max(yStart, yEnd - cw);
+    }
+    return Math.max(0, Math.min(maxLeft, Math.round(target)));
+  }
+
+  function applyScrollBoxFocus(box, force) {
+    if (!box) return;
+    wirePassiveScrollSync(box);
+    if (!force && box.dataset && box.dataset.wtScrolled === '1') return;
+    const cw = getBoxCw(box);
+    const sw = box.scrollWidth || 0;
+    if (cw <= 0) return;
+    if (sw <= cw + 1) {
+      box.scrollLeft = 0;
+      if (box.dataset) box.dataset.wtScrolled = '1';
+      return;
+    }
+    const fStart = parseFloat((box.dataset && box.dataset.wtFocusStart) || '0');
+    const fEnd = parseFloat((box.dataset && box.dataset.wtFocusEnd) || String(sw));
+    const fMonths = parseInt((box.dataset && box.dataset.wtFocusMonths) || '12', 10);
+    const fX = parseFloat((box.dataset && box.dataset.wtFocusX) || String(fEnd));
+    const fYear = (box.dataset && box.dataset.wtFocusYear) || '';
+    box.scrollLeft = computeYearScrollLeft(fStart, fEnd, fMonths, cw, sw, fX);
+    if (box.dataset) {
+      box.dataset.wtScrolled = '1';
+      if (fYear) box.dataset.wtActiveYear = fYear;
+    }
+    const wrap = box.closest && box.closest('.wt-scroll-wrap');
+    if (wrap && fYear) setYearPillHighlight(wrap, fYear);
+  }
+
+  function syncScroll(root, force) {
+    if (typeof document === 'undefined' && (!root || !root.querySelectorAll)) return;
+    const scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('[data-wt-scroll-box="1"]').forEach(box => {
+      const actualCw = getBoxCw(box);
+      if (actualCw <= 0) return;
+
+      const wrap = box.closest && box.closest('.wt-scroll-wrap');
+      const wtId = wrap && wrap.getAttribute && wrap.getAttribute('data-wt-id');
+      const spec = wtId ? MOUNT_SPECS.get(wtId) : null;
+
+      if (spec && Math.abs(actualCw - spec.renderedCw) >= 2 && (force || spec.refitCount < 4)) {
+        const wasScrolled = Boolean(box.dataset && box.dataset.wtScrolled === '1');
+        const prevYear = (box.dataset && box.dataset.wtActiveYear) || '';
+        spec.renderedCw = actualCw;
+        spec.refitCount = (spec.refitCount || 0) + 1;
+        const rebuilt = buildTimelineMarkup(spec.tl, spec.opts, actualCw);
+        isRefitting = true;
+        try {
+          if (wrap.setAttribute) wrap.setAttribute('data-wt-cw', String(actualCw));
+          wrap.innerHTML = rebuilt.innerHtml;
+        } finally {
+          isRefitting = false;
+        }
+        const newBox = wrap.querySelector && wrap.querySelector('[data-wt-scroll-box="1"]');
+        if (!newBox) return;
+        if (wasScrolled && prevYear) {
+          const btn = wrap.querySelector && wrap.querySelector(`[data-wt-year="${prevYear}"]`);
+          if (btn) {
+            const yStart = parseFloat(btn.getAttribute('data-wt-jump-start') || '0');
+            const yEnd = parseFloat(btn.getAttribute('data-wt-jump-end') || '0');
+            const yMonths = parseInt(btn.getAttribute('data-wt-months') || '12', 10);
+            const swNew = newBox.scrollWidth || actualCw;
+            newBox.scrollLeft = computeYearScrollLeft(yStart, yEnd, yMonths, actualCw, swNew, yEnd);
+            if (newBox.dataset) {
+              newBox.dataset.wtScrolled = '1';
+              newBox.dataset.wtActiveYear = prevYear;
+            }
+            setYearPillHighlight(wrap, prevYear);
+            wirePassiveScrollSync(newBox);
+            return;
+          }
+        }
+        applyScrollBoxFocus(newBox, true);
+        return;
+      }
+
+      applyScrollBoxFocus(box, force);
+    });
+  }
+
+  function scheduleSyncScroll() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (isRefitting || scrollSyncTimer) return;
+    const run = () => {
+      scrollSyncTimer = null;
+      syncScroll(document, false);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      scrollSyncTimer = requestAnimationFrame(() => requestAnimationFrame(run));
+    } else {
+      scrollSyncTimer = setTimeout(run, 30);
+    }
+  }
+
+  function jumpToYear(btn) {
+    if (!btn || !btn.closest) return;
+    const wrap = btn.closest('.wt-scroll-wrap');
+    const box = wrap && wrap.querySelector('[data-wt-scroll-box="1"]');
+    if (!box) return;
+    const yStart = parseFloat(btn.getAttribute('data-wt-jump-start') || '0');
+    const yEnd = parseFloat(btn.getAttribute('data-wt-jump-end') || '0');
+    const yMonths = parseInt(btn.getAttribute('data-wt-months') || '12', 10);
+    const yrVal = btn.getAttribute('data-wt-year') || '';
+    const cw = getBoxCw(box);
+    const sw = box.scrollWidth || 0;
+    const left = computeYearScrollLeft(yStart, yEnd, yMonths, cw, sw, yEnd);
+    if (typeof box.scrollTo === 'function') {
+      box.scrollTo({ left, behavior: (typeof motionBehavior === 'function' ? motionBehavior() : 'smooth') });
+    } else {
+      box.scrollLeft = left;
+    }
+    if (box.dataset) {
+      box.dataset.wtScrolled = '1';
+      if (yrVal) box.dataset.wtActiveYear = yrVal;
+    }
+    if (yrVal) setYearPillHighlight(wrap, yrVal);
+  }
+
+  function stepYear(btn, dir) {
+    if (!btn || !btn.closest) return;
+    const wrap = btn.closest('.wt-scroll-wrap');
+    const box = wrap && wrap.querySelector('[data-wt-scroll-box="1"]');
+    if (!wrap || !box) return;
+    const btns = Array.from(wrap.querySelectorAll('[data-wt-year]'));
+    if (!btns.length) return;
+    const curYr = (box.dataset && box.dataset.wtActiveYear) || (box.dataset && box.dataset.wtFocusYear) || '';
+    let idx = btns.findIndex(b => b.getAttribute('data-wt-year') === curYr);
+    if (idx < 0) idx = btns.length - 1;
+    const nextIdx = Math.max(0, Math.min(btns.length - 1, idx + (Number(dir) || 0)));
+    jumpToYear(btns[nextIdx]);
+  }
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.addEventListener('dash:tabchange', () => scheduleSyncScroll());
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeRefitTimer);
+      resizeRefitTimer = setTimeout(() => {
+        MOUNT_SPECS.forEach(s => { s.refitCount = 0; });
+        syncScroll(document, false);
+      }, 110);
+    }, { passive: true });
+    const wireScrollObserver = () => {
+      const main = document.querySelector('main');
+      if (!main || typeof MutationObserver !== 'function') return;
+      const obs = new MutationObserver(() => {
+        if (!isRefitting) scheduleSyncScroll();
+      });
+      obs.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireScrollObserver);
+    else wireScrollObserver();
+  }
+
+  function summaryText(tl, opts) {
+    const o = opts || {};
+    if (!tl || !tl.weeks || !tl.weeks.length) return o.emptyText || 'Belum ada data bertanggal.';
+    const spanPart = `${fmtInt(tl.weeks.length)} minggu · ${fmtInt(tl.months.length)} bulan · ${fmtInt(tl.years.length)} tahun (${tl.rangeLabel})`;
+    if (tl.kind === 'cumulative') {
+      return `${spanPart} · Capaian akhir ${tl.totals.pct.toFixed(1)}% (${fmtInt(tl.totals.total)}/${fmtInt(tl.target)} target).`;
+    }
+    const parts = [spanPart, `Total ${fmtInt(tl.totals.total)} ${tl.unitLabel}`];
+    if (tl.series.length >= 2) {
+      tl.series.forEach((s, i) => {
+        if (i === 0 && tl.showPct && tl.totals.total > 0) {
+          parts.push(`${s.label} ${fmtInt(tl.totals.vals[i])} (${tl.totals.pct.toFixed(1)}%)`);
+        } else if (tl.totals.vals[i] > 0 || i < 2) {
+          parts.push(`${s.label} ${fmtInt(tl.totals.vals[i])}`);
+        }
+      });
+    }
+    if (tl.showHours && tl.totals.hours > 0) parts.push(`${fmtHrs(tl.totals.hours)} jam`);
+    return parts.join(' · ') + '.';
+  }
+
+  // Tabel matriks ringkas (Tahun | Bulan | W1 | W2 | W3 | W4 | W5 | Total | Detail) untuk PDF
+  function renderRecapMatrixHtml(tl, opts) {
+    const o = opts || {};
+    if (!tl || !tl.months || !tl.months.length) {
+      return '<div class="mute" style="text-align:center;padding:8px">Belum ada data mingguan bertanggal.</div>';
+    }
+    const isCum = tl.kind === 'cumulative';
+    const hasTwo = !isCum && tl.series.length >= 2;
+    const showExtraCol = isCum || hasTwo || Boolean(tl.showHours);
+    const s0 = tl.series[0], s1 = tl.series[1];
+    const fmtCell = w => {
+      if (!w) return '<span class="mute">—</span>';
+      if (isCum) return `${w.pct.toFixed(1)}%`;
+      if (w.total <= 0) return '<span class="mute">0</span>';
+      return fmtInt(w.total);
+    };
+    const monthList = Array.isArray(o.months) ? o.months : tl.months;
+    const showFooter = o.showFooter !== false;
+    const rowsHtml = monthList.map((m, idx) => {
+      const showYear = idx === 0 || m.year !== monthList[idx - 1].year;
+      const byW = {};
+      m.weeks.forEach(w => { byW[w.weekNum] = w; });
+      const detailCol = isCum
+        ? `<b>${m.pct.toFixed(1)}%</b> <span class="mute">(+${fmtInt(m.added)})</span>`
+        : (hasTwo
+          ? `<span class="done">${fmtInt(m.vals[0])}</span> / <span class="undone">${fmtInt(m.vals[1])}</span>${m.total > 0 && tl.showPct ? ` <span class="mute">(${m.pct.toFixed(0)}%)</span>` : ''}`
+          : `${fmtHrs(m.hours)}j`);
+      return `<tr${m.isHighlighted ? ' style="background:#FBF6EA"' : ''}>
+        <td style="font-weight:700;color:#2B190B">${showYear ? esc(m.year) : ''}</td>
+        <td style="font-weight:600">${esc(MON_NAMES[m.month - 1])}</td>
+        <td class="num">${fmtCell(byW[1])}</td>
+        <td class="num">${fmtCell(byW[2])}</td>
+        <td class="num">${fmtCell(byW[3])}</td>
+        <td class="num">${fmtCell(byW[4])}</td>
+        <td class="num">${fmtCell(byW[5])}</td>
+        <td class="num" style="font-weight:700">${isCum ? (m.pct.toFixed(1) + '%') : fmtInt(m.total)}</td>
+        ${showExtraCol ? `<td class="num">${detailCol}</td>` : ''}
+      </tr>`;
+    }).join('');
+
+    const footDetail = isCum
+      ? `${tl.totals.pct.toFixed(1)}% (${fmtInt(tl.totals.total)}/${fmtInt(tl.target)})`
+      : (hasTwo
+        ? `${fmtInt(tl.totals.vals[0])} / ${fmtInt(tl.totals.vals[1])}${tl.totals.total > 0 && tl.showPct ? ` (${tl.totals.pct.toFixed(1)}%)` : ''}`
+        : `${fmtHrs(tl.totals.hours)}j`);
+
+    const lastColTitle = isCum ? 'Capaian (+Bln)' : (hasTwo ? `${s0.label} / ${s1.label}` : 'Jam');
+    const tblCls = o.tableClass || 'pdf-tbl';
+    const footHtml = showFooter ? `<tfoot><tr class="tot-row">
+        <td colspan="7">Total Lengkap (${fmtInt(tl.years.length)} Tahun · ${fmtInt(tl.months.length)} Bulan · ${fmtInt(tl.weeks.length)} Minggu)</td>
+        <td class="num">${isCum ? (tl.totals.pct.toFixed(1) + '%') : fmtInt(tl.totals.total)}</td>
+        ${showExtraCol ? `<td class="num">${footDetail}</td>` : ''}
+      </tr></tfoot>` : '';
+    return `<table class="${esc(tblCls)}">
+      <thead><tr>
+        <th style="width:48px">Tahun</th>
+        <th>Bulan</th>
+        <th class="num">W1 (1–7)</th>
+        <th class="num">W2 (8–14)</th>
+        <th class="num">W3 (15–21)</th>
+        <th class="num">W4 (22–28)</th>
+        <th class="num">W5 (29–Akhir)</th>
+        <th class="num">Total Bln</th>
+        ${showExtraCol ? `<th class="num">${esc(lastColTitle)}</th>` : ''}
+      </tr></thead>
+      <tbody>${rowsHtml}</tbody>
+      ${footHtml}
+    </table>`;
+  }
+
+  function toExcelData(tl, opts) {
+    const o = opts || {};
+    const round1 = n => Math.round(Number(n || 0) * 10) / 10;
+    const series = (tl && tl.series) || [];
+    const showHours = Boolean(tl && tl.showHours);
+    const showPct = Boolean(tl && tl.showPct);
+    const totalHdr = o.totalLabel || (series.length === 1 && series[0].label ? series[0].label : 'Total');
+    const headers = ['Tahun', 'Bulan', 'Minggu', 'Rentang Tanggal', totalHdr];
+    if (series.length > 1) series.forEach(s => headers.push(s.label));
+    if (showPct) headers.push(tl.pctLabel || '%');
+    if (showHours) headers.push(o.hoursLabel || 'Jam');
+
+    const rows = (tl && tl.weeks || []).map(w => {
+      const r = [w.year, MON_NAMES[w.month - 1], `Minggu ${w.weekNum} (${w.shortLabel})`, w.dateRangeLabel, w.total];
+      if (series.length > 1) series.forEach((_, si) => r.push(w.vals[si]));
+      if (showPct) r.push(w.total > 0 ? round1(w.pct) : 0);
+      if (showHours) r.push(round1(w.hours));
+      return r;
+    });
+
+    const totalRow = [
+      'TOTAL',
+      `${(tl && tl.months ? tl.months.length : 0)} Bulan`,
+      `${(tl && tl.weeks ? tl.weeks.length : 0)} Minggu`,
+      (tl && tl.rangeLabel) || '-',
+      tl ? tl.totals.total : 0
+    ];
+    if (series.length > 1) series.forEach((_, si) => totalRow.push(tl ? tl.totals.vals[si] : 0));
+    if (showPct) totalRow.push(tl && tl.totals.total > 0 ? round1(tl.totals.pct) : 0);
+    if (showHours) totalRow.push(tl ? round1(tl.totals.hours) : 0);
+
+    const monthHeaders = ['Tahun', 'Bulan', 'W1 (1–7)', 'W2 (8–14)', 'W3 (15–21)', 'W4 (22–28)', 'W5 (29–Akhir)', 'Total Bulan'];
+    if (series.length > 1) series.forEach(s => monthHeaders.push(s.label));
+    if (showPct) monthHeaders.push(tl.pctLabel || '%');
+    if (showHours) monthHeaders.push(o.hoursLabel || 'Jam');
+
+    const monthRows = (tl && tl.months || []).map(m => {
+      const byW = {};
+      m.weeks.forEach(w => { byW[w.weekNum] = w.total; });
+      const r = [m.year, MON_NAMES[m.month - 1], byW[1] || 0, byW[2] || 0, byW[3] || 0, byW[4] || 0, byW[5] != null ? byW[5] : '', m.total];
+      if (series.length > 1) series.forEach((_, si) => r.push(m.vals[si]));
+      if (showPct) r.push(m.total > 0 ? round1(m.pct) : 0);
+      if (showHours) r.push(round1(m.hours));
+      return r;
+    });
+
+    return { headers, rows, totalRow, monthHeaders, monthRows };
+  }
+
+  window.LndWeeklyTimeline = {
+    MON_NAMES,
+    MON_SHORT,
+    buildCountTimeline,
+    buildCumulativeTimeline,
+    renderSvg,
+    summaryText,
+    renderRecapMatrixHtml,
+    toExcelData,
+    syncScroll,
+    jumpToYear,
+    stepYear
+  };
+})();
+
 (function initDashboardInteractivity() {
   const setup = () => {
     // 1. Tooltip mengambang instan untuk seluruh elemen SVG dengan <title>
@@ -8816,4 +10416,826 @@ window.filterComplianceByDept = function (deptName) {
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
   else setup();
+})();
+
+// =========================================================================
+// TIMELINE HARIAN KHUSUS: JUMLAH PESERTA & SESI TRAINING PER HARI
+// Menampilkan rincian per hari (Peserta + Jumlah Sesi), fokus otomatis ke
+// BULAN BERJALAN terlebih dahulu, bisa pilih bulan maupun scroll horizontal,
+// klik batang hari untuk melihat rincian topik & trainer hari tersebut.
+// =========================================================================
+(function () {
+  'use strict';
+
+  const MON_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const DAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const DAY_FULL = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const FONT_FAM = 'IBM Plex Sans, system-ui, sans-serif';
+
+  const pad2 = n => (n < 10 ? '0' : '') + n;
+  const isoOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const fmtInt = n => Math.round(Number(n || 0)).toLocaleString('id-ID');
+  const fmtHrs = n => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  const esc = v => (typeof escHtml === 'function'
+    ? escHtml(v)
+    : String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+
+  function safeDate(raw) {
+    if (!raw) return null;
+    if (raw instanceof Date) {
+      if (isNaN(raw)) return null;
+      const y = raw.getFullYear();
+      return (y >= 2015 && y <= 2040) ? new Date(y, raw.getMonth(), raw.getDate()) : null;
+    }
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      const d = new Date(raw);
+      if (isNaN(d)) return null;
+      const y = d.getFullYear();
+      return (y >= 2015 && y <= 2040) ? new Date(y, d.getMonth(), d.getDate()) : null;
+    }
+    if (typeof parseDateSafe === 'function') {
+      const d = parseDateSafe(raw);
+      if (d && !isNaN(d)) {
+        const y = d.getFullYear();
+        if (y >= 2015 && y <= 2040) return new Date(y, d.getMonth(), d.getDate());
+      }
+    }
+    const m = String(raw).trim().match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+    if (m) {
+      const y = +m[1];
+      if (y >= 2015 && y <= 2040) return new Date(y, +m[2] - 1, +m[3]);
+    }
+    return null;
+  }
+
+  const INSTANCES = {};
+  const MODE_PREFS = {}; // per hostId: 'active' (hari ada sesi) | 'all' (kalender 1-31)
+  const SELECTED_MONTH = {}; // per hostId: user-jumped YYYY-MM (cleared if focusMonth changes)
+  let seqId = 1;
+
+  function build(opts) {
+    const o = opts || {};
+    const items = Array.isArray(o.items) ? o.items : [];
+    const getDate = o.getDate || (it => it && it.date);
+    const getCount = o.getCount || (it => (it && it.count != null ? Number(it.count) : 1));
+    const getDone = o.getDone || (it => (it && it.done != null ? Number(it.done) : getCount(it)));
+    const getUndone = o.getUndone || (it => (it && it.undone != null ? Number(it.undone) : Math.max(0, getCount(it) - getDone(it))));
+    const getHours = o.getHours || (it => (it && it.hours != null ? Number(it.hours) : 0));
+    const getTopic = o.getTopic || (it => (it && (it.topic || it.label || it.training || it.unit)) || 'Pelatihan');
+    const getTrainer = o.getTrainer || (it => (it && it.trainer) || '');
+    const getSource = o.getSource || (it => (it && it.source) || '');
+    const getSessionKey = o.getSessionKey || (it => `${String(getTopic(it) || '').trim().toLowerCase()}|${String(getSource(it) || '').trim().toLowerCase()}`);
+
+    const yf = (o.yearFilter && /^\d{4}$/.test(String(o.yearFilter))) ? parseInt(String(o.yearFilter), 10) : null;
+    const now = new Date();
+    const todayIso = isoOf(now);
+    const curMonthKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+
+    const dayMap = new Map();
+    const monthSet = new Set();
+
+    items.forEach(it => {
+      const dt = safeDate(getDate(it));
+      if (!dt) return;
+      if (yf && dt.getFullYear() !== yf) return;
+      const iso = isoOf(dt);
+      const mKey = iso.slice(0, 7);
+      const cnt = Number(getCount(it) || 0);
+      if (cnt <= 0) return;
+      const dn = Math.max(0, Number(getDone(it) || 0));
+      const ud = Math.max(0, Number(getUndone(it) || 0));
+      const hrs = Math.max(0, Number(getHours(it) || 0));
+      const topic = String(getTopic(it) || 'Pelatihan').trim() || 'Pelatihan';
+      const trainer = String(getTrainer(it) || '').trim();
+      const source = String(getSource(it) || '').trim();
+      const sKey = String(getSessionKey(it) || `${topic.toLowerCase()}|${source.toLowerCase()}`);
+
+      monthSet.add(mKey);
+      let dayObj = dayMap.get(iso);
+      if (!dayObj) {
+        dayObj = {
+          iso,
+          monthKey: mKey,
+          year: dt.getFullYear(),
+          month: dt.getMonth() + 1,
+          day: dt.getDate(),
+          dow: dt.getDay(),
+          dayShort: DAY_SHORT[dt.getDay()],
+          fullDateLabel: `${DAY_FULL[dt.getDay()]}, ${dt.getDate()} ${MON_NAMES[dt.getMonth()]} ${dt.getFullYear()}`,
+          isToday: iso === todayIso,
+          total: 0,
+          done: 0,
+          undone: 0,
+          hours: 0,
+          sessionMap: new Map()
+        };
+        dayMap.set(iso, dayObj);
+      }
+      dayObj.total += cnt;
+      dayObj.done += dn;
+      dayObj.undone += ud;
+      dayObj.hours += hrs;
+
+      let sObj = dayObj.sessionMap.get(sKey);
+      if (!sObj) {
+        sObj = { key: sKey, topic, trainers: new Set(), source, total: 0, done: 0, undone: 0, hours: 0 };
+        dayObj.sessionMap.set(sKey, sObj);
+      }
+      if (trainer) sObj.trainers.add(trainer);
+      sObj.total += cnt;
+      sObj.done += dn;
+      sObj.undone += ud;
+      sObj.hours += hrs;
+    });
+
+    // Pastikan Bulan Berjalan ikut tersedia bila cocok dengan filter tahun
+    if (!yf || yf === now.getFullYear()) {
+      if (dayMap.size > 0) monthSet.add(curMonthKey);
+    }
+    const focusParam = (o.focusMonth && /^\d{4}-\d{2}$/.test(String(o.focusMonth))) ? String(o.focusMonth) : '';
+    if (focusParam && (!yf || Number(focusParam.slice(0, 4)) === yf)) {
+      if (dayMap.size > 0) monthSet.add(focusParam);
+    }
+
+    const sortedMonthKeys = Array.from(monthSet).sort();
+    const months = sortedMonthKeys.map(mKey => {
+      const [y, m] = mKey.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      const activeDays = [];
+      const allDays = [];
+      let total = 0, done = 0, undone = 0, sessions = 0, hours = 0;
+
+      for (let d = 1; d <= lastDay; d++) {
+        const iso = `${y}-${pad2(m)}-${pad2(d)}`;
+        const existing = dayMap.get(iso);
+        if (existing) {
+          const sessionList = Array.from(existing.sessionMap.values())
+            .map(s => ({
+              topic: s.topic,
+              trainer: Array.from(s.trainers).join(', '),
+              source: s.source,
+              total: s.total,
+              done: s.done,
+              undone: s.undone,
+              hours: s.hours
+            }))
+            .sort((a, b) => b.total - a.total || a.topic.localeCompare(b.topic, 'id'));
+          const finalized = {
+            iso: existing.iso,
+            monthKey: mKey,
+            year: y,
+            month: m,
+            day: d,
+            dow: existing.dow,
+            dayShort: existing.dayShort,
+            fullDateLabel: existing.fullDateLabel,
+            isToday: existing.isToday,
+            total: existing.total,
+            done: existing.done,
+            undone: existing.undone,
+            hours: existing.hours,
+            sessions: sessionList.length,
+            sessionList
+          };
+          activeDays.push(finalized);
+          allDays.push(finalized);
+          total += finalized.total;
+          done += finalized.done;
+          undone += finalized.undone;
+          sessions += finalized.sessions;
+          hours += finalized.hours;
+        } else {
+          const dt = new Date(y, m - 1, d);
+          allDays.push({
+            iso,
+            monthKey: mKey,
+            year: y,
+            month: m,
+            day: d,
+            dow: dt.getDay(),
+            dayShort: DAY_SHORT[dt.getDay()],
+            fullDateLabel: `${DAY_FULL[dt.getDay()]}, ${d} ${MON_NAMES[m - 1]} ${y}`,
+            isToday: iso === todayIso,
+            total: 0,
+            done: 0,
+            undone: 0,
+            hours: 0,
+            sessions: 0,
+            sessionList: []
+          });
+        }
+      }
+
+      return {
+        monthKey: mKey,
+        year: y,
+        month: m,
+        shortLabel: `${MON_SHORT[m - 1]} ${String(y).slice(-2)}`,
+        fullLabel: `${MON_NAMES[m - 1]} ${y}`,
+        isCurrentMonth: mKey === curMonthKey,
+        activeDays,
+        allDays,
+        activeDayCount: activeDays.length,
+        total,
+        done,
+        undone,
+        sessions,
+        hours
+      };
+    });
+
+    // Prioritas fokus awal:
+    // 1. Jika bulan spesifik dipilih (mode Monthly) -> tampilkan bulan itu
+    // 2. Jika tidak -> PASTIKAN BULAN BERJALAN DULU (curMonthKey) jika ada dalam daftar bulan!
+    // 3. Fallback -> bulan terakhir yang memiliki data
+    let defaultMonthKey = '';
+    if (focusParam && months.some(m => m.monthKey === focusParam)) {
+      defaultMonthKey = focusParam;
+    } else if (months.some(m => m.monthKey === curMonthKey)) {
+      defaultMonthKey = curMonthKey;
+    } else if (months.length) {
+      const withData = months.filter(m => m.activeDayCount > 0);
+      defaultMonthKey = (withData.length ? withData[withData.length - 1] : months[months.length - 1]).monthKey;
+    }
+
+    const totalParticipants = months.reduce((s, m) => s + m.total, 0);
+    const totalSessions = months.reduce((s, m) => s + m.sessions, 0);
+    const totalActiveDays = months.reduce((s, m) => s + m.activeDayCount, 0);
+
+    return {
+      months,
+      dayByIso: new Map(months.flatMap(m => m.activeDays.map(d => [d.iso, d]))),
+      curMonthKey,
+      defaultMonthKey,
+      totalParticipants,
+      totalSessions,
+      totalActiveDays,
+      unitLabel: o.unitLabel || 'peserta',
+      barColor: o.barColor || '#1D3B2F',
+      splitDoneUndone: false,
+      highlightWeekStart: o.highlightWeekStart || '',
+      highlightWeekEnd: o.highlightWeekEnd || ''
+    };
+  }
+
+  function niceAxis(maxVal) {
+    const raw = Math.max(1, maxVal);
+    const rough = raw / 3;
+    const pow = Math.pow(10, Math.floor(Math.log10(rough)));
+    const mult = rough / pow;
+    const step = (mult <= 1 ? 1 : mult <= 2 ? 2 : mult <= 5 ? 5 : 10) * pow;
+    const yMax = Math.max(step * 3, Math.ceil((raw * 1.12) / step) * step);
+    return { yMax, step };
+  }
+
+  function renderInto(hostId, tl, opts) {
+    const host = typeof hostId === 'string' ? document.getElementById(hostId) : hostId;
+    if (!host) return;
+    const id = host.id || ('lnd_daily_' + (seqId++));
+    const o = opts || {};
+
+    if (!tl || !tl.months || !tl.months.length || tl.totalActiveDays === 0) {
+      host.innerHTML = `<p class="py-6 text-center font-body-sm text-xs text-[#6B7280]">${esc(o.emptyText || 'Belum ada data harian bertanggal untuk ditampilkan.')}</p>`;
+      return;
+    }
+
+    // Preserve user mode toggle; reset selected month when defaultMonthKey changes (e.g., user changed period filter)
+    const prevInst = INSTANCES[id];
+    const mode = MODE_PREFS[id] || 'active'; // 'active' (hari ada sesi) | 'all' (1-31)
+    let focusKey = tl.defaultMonthKey;
+    if (prevInst && prevInst.defaultMonthKey === tl.defaultMonthKey && SELECTED_MONTH[id] && tl.months.some(m => m.monthKey === SELECTED_MONTH[id])) {
+      focusKey = SELECTED_MONTH[id];
+    } else {
+      SELECTED_MONTH[id] = focusKey;
+    }
+
+    INSTANCES[id] = { id, hostId: id, tl, opts: o, defaultMonthKey: tl.defaultMonthKey };
+
+    // Build flat day columns across all months (in 'active' mode, keep 1 placeholder slot for an empty current month so user still sees Bulan Berjalan!)
+    const cols = [];
+    const monthBounds = [];
+    tl.months.forEach(m => {
+      const list = mode === 'all' ? m.allDays : (m.activeDays.length ? m.activeDays : (m.monthKey === focusKey || m.isCurrentMonth ? [{
+        iso: `${m.monthKey}-00`, monthKey: m.monthKey, year: m.year, month: m.month, day: 0, dayShort: '—',
+        fullDateLabel: `${m.fullLabel} (Belum ada sesi)`, isToday: false, isEmptyMonth: true,
+        total: 0, done: 0, undone: 0, hours: 0, sessions: 0, sessionList: []
+      }] : []));
+      if (!list.length) return;
+      const startIdx = cols.length;
+      list.forEach(d => cols.push(d));
+      const endIdx = cols.length - 1;
+      monthBounds.push({ m, startIdx, endIdx, count: endIdx - startIdx + 1 });
+    });
+
+    if (!cols.length) {
+      host.innerHTML = `<p class="py-6 text-center font-body-sm text-xs text-[#6B7280]">${esc(o.emptyText || 'Belum ada data harian.')}</p>`;
+      return;
+    }
+
+    const focusBound = monthBounds.find(b => b.m.monthKey === focusKey) || monthBounds[monthBounds.length - 1];
+    const hostW = Math.max(640, (host.clientWidth || 980) - 54);
+    const minSlot = mode === 'all' ? 32 : 44;
+    // Scale focused month comfortably to fit cleanly without squishing; scroll smoothly to earlier months
+    const focusCols = Math.max(1, focusBound.count);
+    const idealSlot = Math.min(62, Math.max(minSlot, Math.floor(hostW / Math.max(focusCols, mode === 'all' ? 28 : 14))));
+    const slotW = idealSlot;
+    const ml = 50;
+    const plotW = Math.max(hostW, cols.length * slotW);
+
+    const mt = 24, ih = 134, baseY = mt + ih;
+    const hSesi = 22, hDay = 22, hMonth = 28;
+    const ySesi = baseY;
+    const yDay = ySesi + hSesi;
+    const yMonth = yDay + hDay;
+    const H = yMonth + hMonth + 2;
+
+    const maxP = Math.max(1, ...cols.map(c => c.total || 0));
+    const { yMax, step } = niceAxis(maxP);
+    const yAt = v => mt + (1 - Math.max(0, Math.min(yMax, v)) / yMax) * ih;
+    const barW = Math.min(26, Math.max(12, slotW * 0.56));
+
+    // Plot SVG
+    let svg = `<svg viewBox="0 0 ${plotW} ${H}" style="width:${plotW}px;height:${H}px;display:block" role="img" aria-label="${esc(o.ariaLabel || 'Timeline Harian Peserta dan Sesi Training')}" xmlns="http://www.w3.org/2000/svg">`;
+
+    // Horizontal grid lines
+    for (let g = 0; g <= yMax; g += step) {
+      const y = yAt(g).toFixed(1);
+      svg += `<line x1="0" x2="${plotW}" y1="${y}" y2="${y}" stroke="${g === 0 ? '#B8AFA0' : '#ECE8E0'}" stroke-width="${g === 0 ? '1.1' : '1'}"/>`;
+    }
+
+    // Subtle alternating month backdrops in plot area + vertical month separators
+    monthBounds.forEach((b, bi) => {
+      const mx = b.startIdx * slotW;
+      const mw = b.count * slotW;
+      const isFocus = b.m.monthKey === focusBound.m.monthKey;
+      if (isFocus) {
+        svg += `<rect x="${mx}" y="${mt}" width="${mw}" height="${ih}" fill="#FBF7EB" opacity="0.72"/>`;
+      } else if (bi % 2 === 1) {
+        svg += `<rect x="${mx}" y="${mt}" width="${mw}" height="${ih}" fill="#FAF9F5" opacity="0.65"/>`;
+      }
+      if (bi > 0) {
+        svg += `<line x1="${mx}" x2="${mx}" y1="${mt}" y2="${yMonth + hMonth}" stroke="#C9C0B0" stroke-width="1.2" stroke-dasharray="3,2"/>`;
+      }
+    });
+
+    // Day bars + SESI row + TANGGAL row
+    cols.forEach((d, i) => {
+      const x0 = i * slotW;
+      const cx = x0 + slotW / 2;
+      const hasData = d.total > 0 && !d.isEmptyMonth;
+      const inHlWeek = Boolean(tl.highlightWeekStart && tl.highlightWeekEnd && d.iso >= tl.highlightWeekStart && d.iso <= tl.highlightWeekEnd);
+
+      const tip = d.isEmptyMonth
+        ? `${d.fullDateLabel}`
+        : hasData
+          ? `${d.fullDateLabel} • ${fmtInt(d.total)} ${tl.unitLabel} (${fmtInt(d.sessions)} sesi${d.hours > 0 ? ' · ' + fmtHrs(d.hours) + ' jam' : ''}) — Klik untuk rincian sesi hari ini`
+          : `${d.fullDateLabel} • Tidak ada sesi training`;
+
+      const clickAttr = hasData
+        ? ` class="ds-svg-hit" onclick="window.LndDailyTimeline && window.LndDailyTimeline.openDay('${esc(id)}','${esc(d.iso)}')"`
+        : '';
+
+      svg += `<g${clickAttr}><title>${esc(tip)}</title>`;
+
+      if (hasData) {
+        // Clickable transparent column hit area
+        svg += `<rect x="${x0}" y="${mt}" width="${slotW}" height="${yMonth - mt}" fill="transparent"/>`;
+        const totH = Math.max(3, (d.total / yMax) * ih);
+        const bx = cx - barW / 2;
+        if (tl.splitDoneUndone && d.undone > 0) {
+          const doneH = (d.done / d.total) * totH;
+          const undH = totH - doneH;
+          if (doneH > 0) {
+            svg += `<rect x="${bx.toFixed(1)}" y="${(baseY - doneH).toFixed(1)}" width="${barW.toFixed(1)}" height="${doneH.toFixed(1)}" rx="2" fill="#15803D"/>`;
+          }
+          if (undH > 0) {
+            svg += `<rect x="${bx.toFixed(1)}" y="${(baseY - totH).toFixed(1)}" width="${barW.toFixed(1)}" height="${undH.toFixed(1)}" rx="2" fill="#C83232"/>`;
+          }
+        } else {
+          svg += `<rect x="${bx.toFixed(1)}" y="${(baseY - totH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totH.toFixed(1)}" rx="2.5" fill="${d.isToday ? '#8A5F0F' : tl.barColor}"/>`;
+        }
+        // Jumlah Peserta di atas batang
+        svg += `<text x="${cx.toFixed(1)}" y="${Math.max(12, baseY - totH - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="10" font-weight="700" fill="#1D3B2F">${fmtInt(d.total)}</text>`;
+
+        // Tier 1: SESI (jumlah sesi per hari)
+        svg += `<rect x="${(x0 + 3).toFixed(1)}" y="${(ySesi + 3).toFixed(1)}" width="${(slotW - 6).toFixed(1)}" height="${hSesi - 6}" rx="4" fill="#F8ECD0" stroke="#DFC994" stroke-width="0.75"/>`;
+        svg += `<text x="${cx.toFixed(1)}" y="${(ySesi + hSesi / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="9.5" font-weight="700" fill="#7A5208">${fmtInt(d.sessions)}s</text>`;
+      } else {
+        svg += `<text x="${cx.toFixed(1)}" y="${(ySesi + hSesi / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="9" fill="#CBD5E1">${d.isEmptyMonth ? '0 sesi' : '·'}</text>`;
+      }
+
+      // Tier 2: TANGGAL
+      if (d.isToday || inHlWeek) {
+        svg += `<rect x="${(x0 + 1).toFixed(1)}" y="${yDay + 1}" width="${(slotW - 2).toFixed(1)}" height="${hDay - 2}" rx="3" fill="${d.isToday ? '#DCFCE7' : '#FEF3C7'}"/>`;
+      }
+      const dLabel = d.isEmptyMonth ? '—' : (slotW >= 40 ? `${d.dayShort} ${d.day}` : String(d.day));
+      svg += `<text x="${cx.toFixed(1)}" y="${(yDay + hDay / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${slotW >= 40 ? '9.5' : '9'}" font-weight="${hasData || d.isToday ? '600' : '400'}" fill="${d.isToday ? '#14532D' : (hasData ? '#1F2937' : '#9CA3AF')}">${esc(dLabel)}</text>`;
+      svg += '</g>';
+    });
+
+    // Tier 3: BULAN merged bands
+    monthBounds.forEach((b, bi) => {
+      const mx = b.startIdx * slotW;
+      const mw = b.count * slotW;
+      const mcx = mx + mw / 2;
+      const isFocus = b.m.monthKey === focusBound.m.monthKey;
+      const bg = isFocus ? '#EFE2BE' : (bi % 2 === 1 ? '#ECE7DC' : '#F4F1E8');
+      svg += `<rect x="${mx}" y="${yMonth}" width="${mw}" height="${hMonth}" fill="${bg}"/>`;
+      if (isFocus) svg += `<rect x="${mx}" y="${yMonth}" width="${mw}" height="2" fill="#B8862D"/>`;
+      let mTxt = b.m.shortLabel;
+      if (mw >= 210) {
+        mTxt = `${b.m.fullLabel}${b.m.isCurrentMonth ? ' (Berjalan)' : ''} · ${fmtInt(b.m.activeDayCount)} hari · ${fmtInt(b.m.sessions)} sesi · ${fmtInt(b.m.total)} ${tl.unitLabel}`;
+      } else if (mw >= 115) {
+        mTxt = `${b.m.shortLabel} · ${fmtInt(b.m.sessions)}s · ${fmtInt(b.m.total)}`;
+      }
+      svg += `<text x="${mcx.toFixed(1)}" y="${(yMonth + hMonth / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="10" font-weight="700" fill="${isFocus ? '#5E3D06' : '#2B190B'}">${esc(mTxt)}</text>`;
+    });
+
+    // Tier border lines
+    svg += `<line x1="0" x2="${plotW}" y1="${ySesi}" y2="${ySesi}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    svg += `<line x1="0" x2="${plotW}" y1="${yDay}" y2="${yDay}" stroke="#DDD6C8" stroke-width="1"/>`;
+    svg += `<line x1="0" x2="${plotW}" y1="${yMonth}" y2="${yMonth}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    svg += `<line x1="0" x2="${plotW}" y1="${yMonth + hMonth}" y2="${yMonth + hMonth}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    svg += '</svg>';
+
+    // Pinned left Y-axis SVG
+    let axisSvg = `<svg viewBox="0 0 ${ml} ${H}" style="width:${ml}px;height:${H}px;display:block" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">`;
+    axisSvg += `<rect x="0" y="0" width="${ml}" height="${baseY}" fill="#FFFFFF"/>`;
+    for (let g = 0; g <= yMax; g += step) {
+      const y = yAt(g).toFixed(1);
+      axisSvg += `<text x="${ml - 7}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="10" fill="#6B7280">${fmtInt(g)}</text>`;
+    }
+    axisSvg += `<rect x="0" y="${ySesi}" width="${ml}" height="${hSesi}" fill="#FBF5E6"/>`;
+    axisSvg += `<rect x="0" y="${yDay}" width="${ml}" height="${hDay}" fill="#F8F6F1"/>`;
+    axisSvg += `<rect x="0" y="${yMonth}" width="${ml}" height="${hMonth}" fill="#EAE3D4"/>`;
+    axisSvg += `<text x="${ml - 6}" y="${(ySesi + hSesi / 2 + 0.5).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#7A5208">SESI</text>`;
+    axisSvg += `<text x="${ml - 6}" y="${(yDay + hDay / 2 + 0.5).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#4B5563">TGL</text>`;
+    axisSvg += `<text x="${ml - 6}" y="${(yMonth + hMonth / 2 + 0.5).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#2B190B">BULAN</text>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${ySesi}" y2="${ySesi}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${yDay}" y2="${yDay}" stroke="#DDD6C8" stroke-width="1"/>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${yMonth}" y2="${yMonth}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    axisSvg += `<line x1="0" x2="${ml}" y1="${yMonth + hMonth}" y2="${yMonth + hMonth}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    axisSvg += `<line x1="${ml - 0.5}" x2="${ml - 0.5}" y1="${mt}" y2="${yMonth + hMonth}" stroke="#CFC8BA" stroke-width="1"/>`;
+    axisSvg += '</svg>';
+
+    // Month meta for jump & scroll tracking
+    const monthsMeta = monthBounds.map(b => ({
+      key: b.m.monthKey,
+      label: b.m.fullLabel,
+      shortLabel: b.m.shortLabel,
+      isCur: b.m.isCurrentMonth,
+      xStart: b.startIdx * slotW,
+      xEnd: (b.endIdx + 1) * slotW,
+      days: b.m.activeDayCount,
+      sessions: b.m.sessions,
+      total: b.m.total
+    }));
+    INSTANCES[id].monthsMeta = monthsMeta;
+
+    const fm = focusBound.m;
+    const focusStartX = focusBound.startIdx * slotW;
+    const focusEndX = (focusBound.endIdx + 1) * slotW;
+    const monthOptions = monthsMeta.map(mm =>
+      `<option value="${esc(mm.key)}"${mm.key === fm.monthKey ? ' selected' : ''}>${esc(mm.label)}${mm.isCur ? ' (Berjalan)' : ''} — ${fmtInt(mm.sessions)} sesi · ${fmtInt(mm.total)}</option>`
+    ).join('');
+    const hasCurBtn = monthsMeta.some(mm => mm.isCur);
+    const curBtnHtml = hasCurBtn
+      ? `<button type="button" onclick="window.LndDailyTimeline && window.LndDailyTimeline.jumpMonth('${esc(id)}','${esc(tl.curMonthKey)}')" class="px-2 py-1 rounded border text-[10.5px] font-semibold cursor-pointer ${fm.isCurrentMonth ? 'bg-[#EFE2BE] border-[#B8862D] text-[#5E3D06]' : 'bg-[#FAF8F4] border-[#DDD6C8] text-[#4B5563] hover:bg-[#F3F1EC]'}" title="Fokus ke Bulan Berjalan">Bulan Berjalan</button>`
+      : '';
+
+    const showTbl = Boolean(o.showTable !== false && TABLE_PREFS[id]);
+    const dataBtnCls = showTbl
+      ? 'bg-[#EFE2BE] border-[#B8862D] text-[#5E3D06]'
+      : 'bg-[#FAF8F4] border-[#DDD6C8] text-[#1D3B2F] hover:bg-[#F3F1EC]';
+    const navHtml = `<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[11px]">
+      <div class="flex flex-wrap items-center gap-1.5 text-[#4B5563]" data-dt-summary="${esc(id)}">
+        <span class="px-2 py-0.5 rounded bg-[#EFE2BE] border border-[#D8BE7A] font-bold text-[#5E3D06]">${esc(fm.fullLabel)}${fm.isCurrentMonth ? ' · Berjalan' : ''}</span>
+        <span class="font-semibold text-[#1D3B2F] tabular-nums">${fmtInt(fm.activeDayCount)} hari</span>
+        <span>·</span>
+        <span class="font-bold text-[#8A5F0F] tabular-nums">${fmtInt(fm.sessions)} sesi</span>
+        <span>·</span>
+        <span class="font-bold text-[#1D3B2F] tabular-nums">${fmtInt(fm.total)} ${esc(tl.unitLabel)}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <div class="lnd-card-seg" role="group" aria-label="Mode hari timeline">
+          <button type="button" class="lnd-card-seg-btn${mode === 'active' ? ' is-active' : ''}" onclick="window.LndDailyTimeline && window.LndDailyTimeline.setMode('${esc(id)}','active')">Ada Sesi</button>
+          <button type="button" class="lnd-card-seg-btn${mode === 'all' ? ' is-active' : ''}" onclick="window.LndDailyTimeline && window.LndDailyTimeline.setMode('${esc(id)}','all')">1–31</button>
+        </div>
+        <button type="button" data-dt-table-btn="${esc(id)}" aria-pressed="${String(showTbl)}" onclick="window.LndDailyTimeline && window.LndDailyTimeline.toggleTable('${esc(id)}')" class="inline-flex items-center gap-1 px-2 py-1 rounded border text-[10.5px] font-semibold cursor-pointer ${dataBtnCls}" title="Tampilkan atau sembunyikan tabel data harian">
+          <span class="material-symbols-outlined text-[13px]">table_rows</span>
+          <span>Data</span>
+        </button>
+        ${curBtnHtml}
+        <div class="inline-flex items-center gap-1">
+          <button type="button" title="Bulan sebelumnya" onclick="window.LndDailyTimeline && window.LndDailyTimeline.stepMonth('${esc(id)}',-1)" class="w-6 h-6 rounded border border-[#DDD6C8] bg-[#FAF8F4] hover:bg-[#F3F1EC] text-[#4B5563] font-bold flex items-center justify-center cursor-pointer">‹</button>
+          <select data-dt-month-select="${esc(id)}" onchange="window.LndDailyTimeline && window.LndDailyTimeline.jumpMonth('${esc(id)}',this.value)" aria-label="Pilih bulan timeline harian" class="h-6 px-1.5 rounded border border-[#DDD6C8] bg-white text-[11px] font-semibold text-[#1D3B2F] min-w-[215px] max-w-[300px] cursor-pointer">${monthOptions}</select>
+          <button type="button" title="Bulan berikutnya" onclick="window.LndDailyTimeline && window.LndDailyTimeline.stepMonth('${esc(id)}',1)" class="w-6 h-6 rounded border border-[#DDD6C8] bg-[#FAF8F4] hover:bg-[#F3F1EC] text-[#4B5563] font-bold flex items-center justify-center cursor-pointer">›</button>
+        </div>
+      </div>
+    </div>`;
+
+    const tblHtml = `<div data-dt-table-wrap="${esc(id)}" data-dt-month-key="${esc(fm.monthKey)}" class="${showTbl ? '' : 'hidden '}mt-2 rounded border border-[#E7E2D6] overflow-x-auto">${renderDailyTableHtml(fm, tl)}</div>`;
+
+    host.innerHTML = `${navHtml}
+      <div style="display:flex;align-items:stretch;width:100%;max-width:100%;border:1px solid #E7E2D6;border-radius:7px;overflow:hidden;background:#FFFFFF">
+        <div style="flex:0 0 ${ml}px;width:${ml}px;background:#FFFFFF;z-index:2;box-shadow:2px 0 4px rgba(43,25,11,.05)">${axisSvg}</div>
+        <div data-dt-scroll="${esc(id)}" data-dt-focus-start="${focusStartX}" data-dt-focus-end="${focusEndX}" style="flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden">${svg}</div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mt-1 text-[10px] text-[#6B7280]">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs" style="background:${esc(tl.barColor)}"></span>Jumlah ${esc(tl.unitLabel)}</span>
+          <span class="inline-flex items-center gap-1"><span class="px-1 rounded bg-[#F8ECD0] border border-[#DFC994] text-[9px] font-bold text-[#7A5208]">Ns</span>Jumlah sesi/hari</span>
+        </div>
+        <span>Geser kiri/kanan untuk bulan lain · Klik batang hari untuk lihat rincian sesi &amp; topik</span>
+      </div>${tblHtml}`;
+
+    // Wire smooth horizontal scroll -> update month dropdown & summary pill automatically
+    const box = host.querySelector(`[data-dt-scroll="${id}"]`);
+    if (box) {
+      let rafScroll = 0;
+      box.addEventListener('scroll', () => {
+        if (rafScroll) return;
+        rafScroll = requestAnimationFrame(() => {
+          rafScroll = 0;
+          const centerX = box.scrollLeft + box.clientWidth * 0.5;
+          const hit = monthsMeta.find(mm => centerX >= mm.xStart && centerX <= mm.xEnd);
+          if (!hit) return;
+          const sel = host.querySelector(`[data-dt-month-select="${id}"]`);
+          if (sel && sel.value !== hit.key) sel.value = hit.key;
+          const sum = host.querySelector(`[data-dt-summary="${id}"]`);
+          if (sum) {
+            sum.innerHTML = `<span class="px-2 py-0.5 rounded bg-[#EFE2BE] border border-[#D8BE7A] font-bold text-[#5E3D06]">${esc(hit.label)}${hit.isCur ? ' · Berjalan' : ''}</span>
+              <span class="font-semibold text-[#1D3B2F] tabular-nums">${fmtInt(hit.days)} hari</span><span>·</span>
+              <span class="font-bold text-[#8A5F0F] tabular-nums">${fmtInt(hit.sessions)} sesi</span><span>·</span>
+              <span class="font-bold text-[#1D3B2F] tabular-nums">${fmtInt(hit.total)} ${esc(tl.unitLabel)}</span>`;
+          }
+          const wrap = host.querySelector(`[data-dt-table-wrap="${id}"]`);
+          if (wrap && wrap.getAttribute('data-dt-month-key') !== hit.key) {
+            const mObj = (tl.months || []).find(x => x.monthKey === hit.key);
+            if (mObj) {
+              wrap.innerHTML = renderDailyTableHtml(mObj, tl);
+              wrap.setAttribute('data-dt-month-key', hit.key);
+            }
+          }
+        });
+      }, { passive: true });
+    }
+
+    // Auto-scroll to Bulan Berjalan immediately when a hidden tab/sub-tab becomes visible
+    if (box && typeof IntersectionObserver !== 'undefined') {
+      const obs = new IntersectionObserver(entries => {
+        if (entries.some(e => e.isIntersecting) && box.clientWidth > 0) {
+          if (box.dataset.dtPositioned !== '1') scrollBoxToFocus(box, false);
+          obs.disconnect();
+        }
+      }, { threshold: 0.05 });
+      obs.observe(box);
+    }
+
+    syncScroll(host, true);
+  }
+
+  function scrollBoxToFocus(box, smooth) {
+    if (!box || box.clientWidth <= 0) return;
+    const xStart = parseFloat(box.getAttribute('data-dt-focus-start') || '0');
+    const xEnd = parseFloat(box.getAttribute('data-dt-focus-end') || '0');
+    const spanW = Math.max(0, xEnd - xStart);
+    const maxScroll = Math.max(0, box.scrollWidth - box.clientWidth);
+    const target = spanW <= box.clientWidth
+      ? Math.max(0, Math.min(maxScroll, xEnd - box.clientWidth))
+      : Math.max(0, Math.min(maxScroll, xStart));
+    try {
+      box.scrollTo({ left: target, behavior: smooth ? 'smooth' : 'auto' });
+    } catch (e) {
+      box.scrollLeft = target;
+    }
+    box.dataset.dtPositioned = '1';
+  }
+
+  function syncScroll(root, force) {
+    const scope = root && root.querySelectorAll ? root : document;
+    requestAnimationFrame(() => {
+      scope.querySelectorAll('[data-dt-scroll]').forEach(box => {
+        if (box.clientWidth <= 0) return;
+        if (!force && box.dataset.dtPositioned === '1') return;
+        scrollBoxToFocus(box, false);
+      });
+    });
+  }
+
+  const TABLE_PREFS = {
+    'rpt-trend-daily-chart': true,
+    'rpt-mek-trend-daily': true,
+    'mitra-trend-daily-chart': true
+  };
+  function renderDailyTableHtml(monthObj, tl, opts) {
+    const o = opts || {};
+    const cls = o.tableClass || 'w-full text-left text-xs';
+    const days = (monthObj && monthObj.activeDays) || [];
+    if (!days.length) return '<div class="p-3 text-center text-[11px] text-[#6B7280]">Belum ada sesi training pada bulan ini.</div>';
+    const rows = days.map(d => {
+      const topics = (d.sessionList || []).slice(0, 4).map(s => `${s.topic} (${fmtInt(s.total)})`).join(' · ')
+        + ((d.sessionList || []).length > 4 ? ` +${d.sessionList.length - 4}` : '');
+      return `<tr>
+        <td class="py-1.5 px-2 font-semibold whitespace-nowrap">${esc(d.dayShort)}, ${d.day} ${esc(MON_SHORT[d.month - 1])} ${d.year}</td>
+        <td class="py-1.5 px-2 num text-right font-mono font-bold text-[#8A5F0F]">${fmtInt(d.sessions)}</td>
+        <td class="py-1.5 px-2 num text-right font-mono font-bold text-[#1D3B2F]">${fmtInt(d.total)}</td>
+        <td class="py-1.5 px-2 num text-right font-mono text-[#4B5563]">${d.hours > 0 ? fmtHrs(d.hours) + 'j' : '—'}</td>
+        <td class="py-1.5 px-2 text-[#4B5563]">${esc(topics)}</td>
+      </tr>`;
+    }).join('');
+    return `<table class="${esc(cls)}">
+      <thead class="bg-[#F6F4EC] text-[10px] uppercase text-[#4B5563]">
+        <tr><th class="py-1.5 px-2">Tanggal</th><th class="py-1.5 px-2 num text-right">Sesi</th><th class="py-1.5 px-2 num text-right">${esc(tl.unitLabel || 'Peserta')}</th><th class="py-1.5 px-2 num text-right">Jam</th><th class="py-1.5 px-2">Topik / Sesi Hari Ini</th></tr>
+      </thead>
+      <tbody class="divide-y divide-[#F1EEE6]">${rows}</tbody>
+      <tfoot class="bg-[#F5F2EA] font-bold text-[#1D3B2F] border-t border-[#DED7C6]">
+        <tr><td class="py-1.5 px-2">Total ${esc(monthObj.fullLabel)} (${fmtInt(days.length)} hari)</td><td class="py-1.5 px-2 num text-right font-mono">${fmtInt(monthObj.sessions)}</td><td class="py-1.5 px-2 num text-right font-mono">${fmtInt(monthObj.total)}</td><td class="py-1.5 px-2 num text-right font-mono">${monthObj.hours > 0 ? fmtHrs(monthObj.hours) + 'j' : '—'}</td><td></td></tr>
+      </tfoot>
+    </table>`;
+  }
+
+  function toggleTable(id) {
+    TABLE_PREFS[id] = !TABLE_PREFS[id];
+    const on = Boolean(TABLE_PREFS[id]);
+    const wrap = document.querySelector(`[data-dt-table-wrap="${id}"]`);
+    if (wrap) wrap.classList.toggle('hidden', !on);
+    const btn = document.querySelector(`[data-dt-table-btn="${id}"]`);
+    if (btn) {
+      btn.classList.toggle('bg-[#EFE2BE]', on);
+      btn.classList.toggle('border-[#B8862D]', on);
+      btn.classList.toggle('text-[#5E3D06]', on);
+      btn.classList.toggle('bg-[#FAF8F4]', !on);
+      btn.classList.toggle('border-[#DDD6C8]', !on);
+      btn.classList.toggle('text-[#1D3B2F]', !on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  function renderStaticSvg(tl, monthKey, opts) {
+    if (!tl || !tl.months || !tl.months.length) return '';
+    const o = opts || {};
+    const m = tl.months.find(x => x.monthKey === (monthKey || tl.defaultMonthKey)) || tl.months[tl.months.length - 1];
+    if (!m) return '';
+    const mode = o.mode === 'all' ? 'all' : 'active';
+    const cols = mode === 'all' ? (m.allDays || []) : (m.activeDays || []);
+    if (!cols.length) return '';
+
+    const ml = 46, mr = 12, mt = 24;
+    const ih = Number(o.plotHeight || 138);
+    const baseY = mt + ih;
+    const hSesi = 22, hDay = 22, hMonth = 26;
+    const ySesi = baseY;
+    const yDay = ySesi + hSesi;
+    const yMonth = yDay + hDay;
+    const H = yMonth + hMonth + 2;
+
+    const minW = Number(o.width || 900);
+    const plotW = Math.max(minW - ml - mr, cols.length * (mode === 'all' ? 28 : 42));
+    const W = ml + plotW + mr;
+    const slotW = plotW / cols.length;
+    const barW = Math.min(30, Math.max(10, slotW * 0.56));
+    const barColor = o.barColor || tl.barColor || '#1D3B2F';
+    const unitLbl = tl.unitLabel || 'peserta';
+
+    const maxP = Math.max(1, ...cols.map(c => c.total || 0));
+    const { yMax, step } = niceAxis(maxP);
+    const yAt = v => mt + (1 - Math.max(0, Math.min(yMax, v)) / yMax) * ih;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="${esc(o.ariaLabel || ('Grafik Timeline Harian ' + m.fullLabel))}" xmlns="http://www.w3.org/2000/svg">`;
+    svg += `<rect x="0" y="0" width="${W}" height="${H}" rx="4" fill="#FFFFFF" stroke="#E7E2D6" stroke-width="1"/>`;
+    // Soft highlight plot backdrop
+    svg += `<rect x="${ml}" y="${mt}" width="${plotW}" height="${ih}" fill="#FBF7EB" opacity="0.55"/>`;
+
+    // Horizontal grid & Y-axis labels
+    for (let g = 0; g <= yMax; g += step) {
+      const y = yAt(g).toFixed(1);
+      svg += `<line x1="${ml}" x2="${ml + plotW}" y1="${y}" y2="${y}" stroke="${g === 0 ? '#B8AFA0' : '#EAE4D8'}" stroke-width="${g === 0 ? '1.1' : '1'}"/>`;
+      svg += `<text x="${ml - 7}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="9.5" fill="#6B7280">${fmtInt(g)}</text>`;
+    }
+
+    // Bars + SESI + TGL
+    cols.forEach((d, i) => {
+      const x0 = ml + i * slotW;
+      const cx = x0 + slotW / 2;
+      const hasData = d.total > 0 && !d.isEmptyMonth;
+      const inHlWeek = Boolean(tl.highlightWeekStart && tl.highlightWeekEnd && d.iso >= tl.highlightWeekStart && d.iso <= tl.highlightWeekEnd);
+
+      if (hasData) {
+        const totH = Math.max(3, (d.total / yMax) * ih);
+        const bx = cx - barW / 2;
+        svg += `<rect x="${bx.toFixed(1)}" y="${(baseY - totH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totH.toFixed(1)}" rx="2.5" fill="${d.isToday ? '#8A5F0F' : barColor}"/>`;
+        svg += `<text x="${cx.toFixed(1)}" y="${Math.max(12, baseY - totH - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="${slotW >= 34 ? '9.5' : '8.5'}" font-weight="700" fill="#1D3B2F">${fmtInt(d.total)}</text>`;
+
+        const pillPad = slotW >= 30 ? 3 : 1.5;
+        const pillW = Math.max(14, slotW - pillPad * 2);
+        svg += `<rect x="${(x0 + (slotW - pillW) / 2).toFixed(1)}" y="${(ySesi + 3).toFixed(1)}" width="${pillW.toFixed(1)}" height="${hSesi - 6}" rx="3.5" fill="#F8ECD0" stroke="#DFC994" stroke-width="0.75"/>`;
+        svg += `<text x="${cx.toFixed(1)}" y="${(ySesi + hSesi / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${slotW >= 32 ? '9' : '8'}" font-weight="700" fill="#7A5208">${fmtInt(d.sessions)}s</text>`;
+      } else {
+        svg += `<text x="${cx.toFixed(1)}" y="${(ySesi + hSesi / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" fill="#CBD5E1">·</text>`;
+      }
+
+      if (d.isToday || inHlWeek) {
+        svg += `<rect x="${(x0 + 1).toFixed(1)}" y="${yDay + 1}" width="${Math.max(4, slotW - 2).toFixed(1)}" height="${hDay - 2}" rx="2.5" fill="${d.isToday ? '#DCFCE7' : '#FEF3C7'}"/>`;
+      }
+      const dLabel = d.isEmptyMonth ? '—' : (slotW >= 42 ? `${d.dayShort} ${d.day}` : String(d.day));
+      svg += `<text x="${cx.toFixed(1)}" y="${(yDay + hDay / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${slotW >= 42 ? '9' : '8.5'}" font-weight="${hasData || d.isToday ? '600' : '400'}" fill="${d.isToday ? '#14532D' : (hasData ? '#1F2937' : '#9CA3AF')}">${esc(dLabel)}</text>`;
+    });
+
+    // Left axis tier labels
+    svg += `<rect x="1" y="${ySesi}" width="${ml - 1}" height="${hSesi}" fill="#FBF5E6"/>`;
+    svg += `<rect x="1" y="${yDay}" width="${ml - 1}" height="${hDay}" fill="#F8F6F1"/>`;
+    svg += `<rect x="1" y="${yMonth}" width="${ml - 1}" height="${hMonth}" fill="#EAE3D4"/>`;
+    svg += `<text x="${ml - 6}" y="${(ySesi + hSesi / 2 + 0.5).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#7A5208">SESI</text>`;
+    svg += `<text x="${ml - 6}" y="${(yDay + hDay / 2 + 0.5).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#4B5563">TGL</text>`;
+    svg += `<text x="${ml - 6}" y="${(yMonth + hMonth / 2 + 0.5).toFixed(1)}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="8.5" font-weight="700" fill="#2B190B">BULAN</text>`;
+
+    // Bottom month summary band
+    svg += `<rect x="${ml}" y="${yMonth}" width="${plotW}" height="${hMonth}" fill="#EFE2BE"/>`;
+    svg += `<rect x="${ml}" y="${yMonth}" width="${plotW}" height="2" fill="#B8862D"/>`;
+    const mBandTxt = `${m.fullLabel}${m.isCurrentMonth ? ' (Berjalan)' : ''} · ${fmtInt(m.activeDayCount)} hari aktif · ${fmtInt(m.sessions)} sesi · ${fmtInt(m.total)} ${unitLbl}${m.hours > 0 ? ' · ' + fmtHrs(m.hours) + ' jam' : ''}`;
+    svg += `<text x="${(ml + plotW / 2).toFixed(1)}" y="${(yMonth + hMonth / 2 + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="9.5" font-weight="700" fill="#5E3D06">${esc(mBandTxt)}</text>`;
+
+    // Structural dividers
+    svg += `<line x1="${ml}" x2="${ml}" y1="${mt}" y2="${yMonth + hMonth}" stroke="#CFC8BA" stroke-width="1"/>`;
+    svg += `<line x1="1" x2="${ml + plotW}" y1="${ySesi}" y2="${ySesi}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    svg += `<line x1="1" x2="${ml + plotW}" y1="${yDay}" y2="${yDay}" stroke="#DDD6C8" stroke-width="1"/>`;
+    svg += `<line x1="1" x2="${ml + plotW}" y1="${yMonth}" y2="${yMonth}" stroke="#B8AFA0" stroke-width="1.1"/>`;
+    svg += '</svg>';
+    return svg;
+  }
+
+  function renderDailyRecapTableHtml(tl, monthKey, opts) {
+    if (!tl || !tl.months || !tl.months.length) return '';
+    const m = tl.months.find(x => x.monthKey === (monthKey || tl.defaultMonthKey)) || tl.months[tl.months.length - 1];
+    return renderDailyTableHtml(m, tl, opts);
+  }
+
+  function toExcelRows(tl) {
+    if (!tl || !tl.months || !tl.months.length) return [];
+    const rows = [['Tanggal', 'Hari', 'Bulan', 'Jumlah Sesi', `Jumlah ${tl.unitLabel || 'Peserta'}`, 'Jam Belajar', 'Rincian Sesi / Topik']];
+    tl.months.forEach(m => {
+      (m.activeDays || []).forEach(d => {
+        const topics = (d.sessionList || []).map(s => `${s.topic} (${s.total})`).join('; ');
+        rows.push([d.iso, d.dayShort, m.fullLabel, d.sessions, d.total, Math.round(d.hours * 10) / 10, topics]);
+      });
+    });
+    return rows;
+  }
+
+  function setMode(id, nextMode) {
+    const inst = INSTANCES[id];
+    if (!inst) return;
+    MODE_PREFS[id] = nextMode === 'all' ? 'all' : 'active';
+    renderInto(id, inst.tl, inst.opts);
+  }
+
+  function jumpMonth(id, monthKey) {
+    const inst = INSTANCES[id];
+    if (!inst || !monthKey) return;
+    SELECTED_MONTH[id] = monthKey;
+    renderInto(id, inst.tl, inst.opts);
+    const box = document.querySelector(`[data-dt-scroll="${id}"]`);
+    if (box) requestAnimationFrame(() => scrollBoxToFocus(box, true));
+  }
+
+  function stepMonth(id, delta) {
+    const inst = INSTANCES[id];
+    if (!inst || !inst.monthsMeta || !inst.monthsMeta.length) return;
+    const sel = document.querySelector(`[data-dt-month-select="${id}"]`);
+    const cur = (sel && sel.value) || SELECTED_MONTH[id] || inst.defaultMonthKey;
+    const idx = inst.monthsMeta.findIndex(m => m.key === cur);
+    const nextIdx = Math.max(0, Math.min(inst.monthsMeta.length - 1, (idx === -1 ? inst.monthsMeta.length - 1 : idx) + Number(delta || 0)));
+    jumpMonth(id, inst.monthsMeta[nextIdx].key);
+  }
+
+  function openDay(id, iso) {
+    const inst = INSTANCES[id];
+    if (!inst || !inst.tl) return;
+    const dayObj = inst.tl.dayByIso.get(iso);
+    if (!dayObj) return;
+    if (typeof window.openLndEyeDetail === 'function') {
+      window.openLndEyeDetail('daily-day', { day: dayObj, unitLabel: inst.tl.unitLabel, title: inst.opts && inst.opts.title });
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('dash:tabchange', () => syncScroll(document, false));
+    window.addEventListener('resize', () => syncScroll(document, false));
+  }
+
+  window.LndDailyTimeline = {
+    build,
+    renderInto,
+    syncScroll,
+    setMode,
+    toggleTable,
+    renderStaticSvg,
+    renderDailyRecapTableHtml,
+    toExcelRows,
+    jumpMonth,
+    stepMonth,
+    openDay
+  };
 })();

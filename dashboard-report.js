@@ -17,11 +17,13 @@
     trainerPerson: 'all',  // 'all' | '<canonTrainerKey>'
     trainerHeType: 'all',  // 'all' | 'he_only' | 'hetype:<heTypeKey>'
     showScorecardBreakdown: false,
+    pdfOrientation: 'portrait', // 'portrait' | 'landscape'
     sections: {
       compliance: true,
       operator: true,
       trainer: true,
-      mekanikal: true
+      mekanikal: true,
+      mitra: true
     }
   };
 
@@ -51,6 +53,9 @@
     showBreakdown: false,
     showDetailRows: true,
     showMonthlyPanel: true,
+    monthlyMetric: 'sessions', // 'sessions' | 'hours' | 'employees' | 'compliance' | 'assessments'
+    safetyDetailTab: 'modules', // 'modules' | 'depts'
+    indDetailTab: 'topics',     // 'topics' | 'depts'
     focusGroup: ''         // '' | 'safety' | 'induction' | 'he' | 'other'
   };
 
@@ -94,7 +99,7 @@
   const NO_EVAL_RE = /belum\s*ada\s*eval|no\s*eval|tanpa\s*eval/i;
   const HE_SCOPE_RE = /\b(heavy\s*equipment|alat\s*berat|he\s*training|kimper|excavator|bulldozer|dozer|dump\s*truck|articulated|\badt\b|motor\s*grader|grader|wheel\s*loader|compactor|mobile\s*crane|overhead\s*crane|tower\s*crane|crane\s*operator|forklift|telehandler|manhaul|water\s*truck|fuel\s*truck|service\s*truck|drill\s*rig|hauling\s*truck|backhoe|skid\s*steer|sio\s*(operator|alat|crane|forklift|rigger))\b/i;
   const OPP_SCOPE_RE = /\bopp\b|operator\s*preparation(\s*program)?|operational\s*preparation/i;
-  const INDUCTION_SCOPE_RE = /induction|induksi|orientasi|orientation|site\s*induction|general\s*ohse/i;
+  const INDUCTION_SCOPE_RE = /induction|induksi|orientasi|orientation|site\s*induction|general\s*ohs(?:e)?|ohs(?:e)?\s*induction|specific\s*area/i;
   const CDP_SCOPE_RE = /\bcdp\b|career\s*development(\s*program)?|competency\s*development(\s*program)?|capability\s*development(\s*program)?|community\s*development\s*program/i;
   const PROC_SCOPE_RE = /\b(processing|process\s*plant|plant\s*operation|heap\s*leach|leaching|\bcil\b|\bcic\b|\badr\b|crusher|crushing|milling|grinding|smelting|elution|cyanide|sianida|icmc|reagent|tailing|metallurg|refinery|gold\s*room|fixed\s*plant|assay|laboratory)\b/i;
   const FALLBACK_SAFETY_MANDATORY = [
@@ -229,9 +234,41 @@
     return 'Perlu Perhatian (< 4,00)';
   }
 
+  function canonicalInductionTopic(rawLbl) {
+    const s = cleanText(rawLbl);
+    if (!s) return { label: s, hoursKey: '' };
+    const low = normKey(s);
+    if (/^general\s+ohs(?:e)?\s+induction$/.test(low) || /^ohs(?:e)?\s+induction$/.test(low)) {
+      return { label: 'General OHSE Induction', hoursKey: 'general ohse induction' };
+    }
+    if (/^hr\s+induction$/.test(low)) {
+      return { label: 'HR Induction', hoursKey: 'hr induction' };
+    }
+    if (/^(?:specific\s+induction|induksi)\s+mining$|^mining\s+(?:specific\s+)?induction$/.test(low)) {
+      return { label: 'Induksi Mining (Specific)', hoursKey: 'induksi mining' };
+    }
+    if (/^(?:specific\s+induction|induksi)\s+processing$|^processing\s+(?:specific\s+)?induction$/.test(low)) {
+      return { label: 'Induksi Processing (Specific)', hoursKey: 'induksi processing' };
+    }
+    if (/^(?:specific\s+induction|induksi)\s+adr$|^adr\s+(?:specific\s+)?induction$/.test(low)) {
+      return { label: 'Induksi ADR (Specific)', hoursKey: 'induksi adr' };
+    }
+    if (/^(?:specific\s+induction|induksi)\s+opp$|^opp\s+(?:specific\s+)?induction$/.test(low)) {
+      return { label: 'Induksi OPP (Specific)', hoursKey: 'induksi opp' };
+    }
+    if (/^(?:specific\s+induction|induksi)\s+hlo$|^hlo\s+(?:specific\s+)?induction$/.test(low)) {
+      return { label: 'Induksi HLO (Specific)', hoursKey: 'induksi hlo' };
+    }
+    return { label: s, hoursKey: low };
+  }
+
+  function isInductionTraining(code, trainingLabel, rawTopic, trainingCategory, competencyType) {
+    if (/^(MCG|PGP)-IND-/i.test(String(code || '').trim())) return true;
+    return INDUCTION_SCOPE_RE.test([trainingLabel, rawTopic, trainingCategory, competencyType].join(' '));
+  }
+
   function classifyProgramScope(info) {
-    if (INDUCTION_SCOPE_RE.test([info.trainingLabel, info.rawTopic, info.trainingCategory, info.competencyType].join(' '))
-      || /^(MCG|PGP)-IND-/i.test(String(info.code || '').trim())) {
+    if (isInductionTraining(info.code, info.trainingLabel, info.rawTopic, info.trainingCategory, info.competencyType)) {
       return { mainScope: 'induction', subScope: 'induction', subLabel: 'Induksi (Induction)' };
     }
     if (info.isSafetyMandatory) {
@@ -379,6 +416,11 @@
     if (!s || s === '-') return null;
     let m = s.match(/^(\d{1,3}):(\d{2})(?::(\d{2}))?$/);
     if (m) return ((+m[1]) + (+m[2]) / 60 + (m[3] ? (+m[3]) / 3600 : 0)) || null;
+    m = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:j|jam|h|hr|hrs|hour|hours)\s+(\d+(?:[.,]\d+)?)\s*(?:m|mnt|menit|min|mins|minute|minutes)$/);
+    if (m) {
+      const hrs = parseFloat(m[1].replace(',', '.')) + parseFloat(m[2].replace(',', '.')) / 60;
+      return hrs > 0 ? hrs : null;
+    }
     m = s.match(/^(\d+(?:[.,]\d+)?)\s*([a-z]*)\.?$/);
     if (!m) return null;
     const n = parseFloat(m[1].replace(',', '.'));
@@ -408,7 +450,7 @@
   function calcPct(done, total) {
     const t = Number(total || 0);
     const d = Number(done || 0);
-    return t > 0 ? (d / t) * 100 : 0;
+    return t > 0 ? Math.max(0, Math.min(100, (d / t) * 100)) : 0;
   }
 
   function fmtPct(pct, hasTotal) {
@@ -795,8 +837,11 @@
     // Perkaya kode & nama dari competencyList yang merujuk ke 18 modul Safety Mandatory
     compRaw.forEach(c => {
       const label = cleanText(c.competencyName);
-      const keys = [normKey(label), topicEvalKey(label), canonTopicKey(label)].filter(Boolean);
       const codes = ['paniCompetencyCode', 'mdkaCompetencyCode'].map(f => cleanText(c[f]).toUpperCase()).filter(Boolean);
+      // Induksi BUKAN bagian dari Safety Mandatory — jangan pernah masukkan ke katalog 18 modul Safety Mandatory
+      if (isInductionTraining(codes[0] || '', label, label, cleanText(c.competencyType), cleanText(c.trainingType))) return;
+      if (codes.some(cd => /^(MCG|PGP)-IND-/i.test(cd))) return;
+      const keys = [normKey(label), topicEvalKey(label), canonTopicKey(label)].filter(Boolean);
       const isSafety = codes.some(cd => safetyCodeSet.has(cd)) || keys.some(k => safetyTopicSet.has(k));
       if (isSafety) {
         codes.forEach(cd => safetyCodeSet.add(cd));
@@ -805,6 +850,8 @@
     });
 
     const isSafetyMandatoryTraining = (code, trainingLabel, rawTopic, trainingCategory, competencyType) => {
+      // Penegasan domain: Induksi berbeda dengan Safety Mandatory!
+      if (isInductionTraining(code, trainingLabel, rawTopic, trainingCategory, competencyType)) return false;
       if (code && safetyCodeSet.has(code)) return true;
       const checkKeys = [
         normKey(trainingLabel), topicEvalKey(trainingLabel), canonTopicKey(trainingLabel),
@@ -868,7 +915,8 @@
       const mk = iso ? iso.slice(0, 7) : '';
       const wk = dt ? isoDate(mondayOf(dt)) : '';
       if (personKey) {
-        const dedupe = [trainerKey, iso, personKey, trainingKey].join('|');
+        const dedupePerson = empIdComp || empNameNorm || personKey;
+        const dedupe = [trainerKey, iso, dedupePerson, trainingKey].join('|');
         if (realSeen.has(dedupe)) return;
         realSeen.add(dedupe);
       }
@@ -880,14 +928,18 @@
         isDone = statusKind === 'done' || (statusKind === 'unmarked' && Boolean(personKey && hasTraining && dt));
       }
 
-      let hours = code ? hoursByCode.get(code) : undefined;
-      if (hours == null && resolvedTopic) hours = hoursByName.get(resolvedTopic);
-      if (hours == null && topicBase && nameByBase.has(topicBase)) hours = hoursByName.get(nameByBase.get(topicBase));
-      if (hours == null) hours = parseHoursAny(r.durationHours || r.trainingDuration || r.duration) || 0;
-
-      const trainingLabel = (code && labelByCode.get(code))
+      const baseTrainingLabel = (code && labelByCode.get(code))
         || (resolvedTopic && labelByName.get(resolvedTopic))
         || topic || code || 'Topik belum diisi';
+      const indCanon = canonicalInductionTopic(baseTrainingLabel);
+      const trainingLabel = indCanon.label || baseTrainingLabel;
+
+      let hours = code ? hoursByCode.get(code) : undefined;
+      if (hours == null && resolvedTopic) hours = hoursByName.get(resolvedTopic);
+      if (hours == null && indCanon.hoursKey) hours = hoursByName.get(indCanon.hoursKey);
+      if (hours == null && baseTrainingLabel) hours = hoursByName.get(normKey(baseTrainingLabel));
+      if (hours == null && topicBase && nameByBase.has(topicBase)) hours = hoursByName.get(nameByBase.get(topicBase));
+      if (hours == null) hours = parseHoursAny(r.durationHours || r.trainingDuration || r.duration) || 0;
 
       const department = cleanText(r.department);
       const trainingCategory = cleanText(r.trainingCategory);
@@ -901,7 +953,8 @@
       // Deteksi Non-Internal / Mitra / Kontraktor Eksternal (konsisten dengan manpowerInternal & manpowerMitra)
       const isExternal = classifyExternalPerson(empIdComp, empNameNorm, company, statusPeserta);
 
-      const isSafetyMandatory = isSafetyMandatoryTraining(code, trainingLabel, topic, trainingCategory, competencyType);
+      const isInduction = isInductionTraining(code, trainingLabel, topic, trainingCategory, competencyType);
+      const isSafetyMandatory = !isInduction && isSafetyMandatoryTraining(code, trainingLabel, topic, trainingCategory, competencyType);
       const scopeInfo = classifyProgramScope({
         isSafetyMandatory,
         trainingCategory,
@@ -935,7 +988,7 @@
         trainingKey, trainingLabel,
         department, company, statusPeserta,
         trainingCategory, competencyType,
-        isExternal, isSafetyMandatory, scopeInfo,
+        isExternal, isInduction, isSafetyMandatory, scopeInfo,
         score,
         personKey, empId, empIdComp, empName, empNameNorm,
         isDone,
@@ -1756,7 +1809,7 @@
       };
     });
     parsed.realRows.forEach(r => {
-      if (!r.isExternal || !r.isSafetyMandatory) return;
+      if (!r.isExternal || r.isInduction || !r.isSafetyMandatory) return;
       if (!r.monthKey || r.year !== activeYear) return;
       const mIdx = parseInt(r.monthKey.slice(5, 7), 10) - 1;
       if (mIdx < 0 || mIdx > 11) return;
@@ -3208,6 +3261,115 @@
     const combinedUndone = Math.max(0, combinedTotal - combinedDone);
     const combinedPct = calcPct(combinedDone, combinedTotal);
 
+    // 4B. TIMELINE LENGKAP PER MINGGU & TIMELINE HARIAN KHUSUS (PESERTA + SESI PER HARI)
+    let weeklyTimeline = null;
+    let dailyTimeline = null;
+    if (typeof window !== 'undefined' && (window.LndWeeklyTimeline || window.LndDailyTimeline)) {
+      const wtItems = [];
+      const wtCounted = new Set();
+      parsed.realRows.forEach(r => {
+        if (!r.date || !r.iso) return;
+        wtItems.push({
+          date: r.date,
+          done: r.isDone ? 1 : 0,
+          undone: r.isDone ? 0 : 1,
+          hours: r.isDone ? Number(r.hours || 0) : 0,
+          topic: r.trainingLabel || r.training || r.topic || 'Pelatihan',
+          trainer: r.trainer || '',
+          source: 'Realisasi',
+          sessionKey: 'real|' + (r.trainingKey || normKey(r.trainingLabel || r.training || ''))
+        });
+        if (r.trainerKey) {
+          const rm = rosterLookup(r.trainer || r.trainerKey, r.trainerId, activeRoster);
+          const ck = rm ? rm.nameKey : r.trainerKey;
+          wtCounted.add(`${ck}|${r.iso}|${r.trainingKey}`);
+          wtCounted.add(`${r.trainerKey}|${r.iso}|${r.trainingKey}`);
+        }
+      });
+      const heAllForWt = parsed.heRefresh.concat(parsed.heTraining, parsed.heAssessment, parsed.heUnclassified || []);
+      heAllForWt.forEach(r => {
+        if (!r.date || !r.iso || !r.trainerKey) return;
+        wtItems.push({
+          date: r.date,
+          done: r.isDone ? 1 : 0,
+          undone: r.isDone ? 0 : 1,
+          hours: r.isDone ? Number(r.hours || 0) : 0,
+          topic: [r.trainingType || r.heLabel || 'HE', r.unit || ''].filter(Boolean).join(' — '),
+          trainer: r.trainer || '',
+          source: 'HE',
+          sessionKey: 'he|' + (r.heTypeKey || r.activityKey || 'he') + '|' + (r.trainerKey || '')
+        });
+        const rm = rosterLookup(r.trainer || r.trainerKey, r.trainerId, activeRoster);
+        const ck = rm ? rm.nameKey : r.trainerKey;
+        wtCounted.add(`${ck}|${r.iso}|${r.activityKey}`);
+        wtCounted.add(`${r.trainerKey}|${r.iso}|${r.activityKey}`);
+      });
+      parsed.actRows.forEach(r => {
+        if (!r.date || !r.iso) return;
+        const rm = r.trainerKey ? rosterLookup(r.trainer || r.trainerKey, r.trainerId, activeRoster) : null;
+        const ck = rm ? rm.nameKey : (r.trainerKey || '');
+        const dk1 = ck ? `${ck}|${r.iso}|${r.programKey}` : '';
+        const dk2 = r.trainerKey ? `${r.trainerKey}|${r.iso}|${r.programKey}` : '';
+        if ((dk1 && wtCounted.has(dk1)) || (dk2 && wtCounted.has(dk2))) return;
+        const cnt = Number(r.peserta || 0);
+        if (cnt <= 0) return;
+        wtItems.push({
+          date: r.date,
+          done: r.isDone ? cnt : 0,
+          undone: r.isDone ? 0 : cnt,
+          hours: r.isDone ? cnt * Number(r.hours || 0) : 0,
+          topic: r.program || 'Aktivitas Trainer',
+          trainer: r.trainer || '',
+          source: 'Log Trainer',
+          sessionKey: 'log|' + (r.programKey || normKey(r.program || ''))
+        });
+      });
+      const wtYearFilter = (mode === 'year' && /^\d{4}$/.test(period))
+        ? period
+        : ((typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+          ? String(window.GLOBAL_YEAR_FILTER)
+          : '');
+      if (window.LndWeeklyTimeline) {
+        weeklyTimeline = window.LndWeeklyTimeline.buildCountTimeline({
+          items: wtItems,
+          getDate: it => it.date,
+          getValues: it => [it.done + it.undone],
+          getHours: it => it.hours,
+          series: [
+            { key: 'total', label: 'Jumlah Peserta', color: '#1D3B2F' }
+          ],
+          unitLabel: 'peserta',
+          showHours: true,
+          showPct: false,
+          yearFilter: wtYearFilter,
+          highlight: { mode, period }
+        });
+      }
+      if (window.LndDailyTimeline) {
+        const dtFocusMonth = (mode === 'month' && /^\d{4}-\d{2}$/.test(period))
+          ? period
+          : ((mode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(period)) ? period.slice(0, 7) : '');
+        dailyTimeline = window.LndDailyTimeline.build({
+          items: wtItems,
+          getDate: it => it.date,
+          getCount: it => it.done + it.undone,
+          getDone: it => it.done,
+          getUndone: it => it.undone,
+          getHours: it => it.hours,
+          getTopic: it => it.topic,
+          getTrainer: it => it.trainer,
+          getSource: it => it.source,
+          getSessionKey: it => it.sessionKey,
+          yearFilter: wtYearFilter,
+          focusMonth: dtFocusMonth,
+          highlightWeekStart: mode === 'week' && bounds.start ? isoDate(bounds.start) : '',
+          highlightWeekEnd: mode === 'week' && bounds.end ? isoDate(bounds.end) : '',
+          unitLabel: 'peserta',
+          splitDoneUndone: true
+        });
+      }
+    }
+
     // -----------------------------------------------------------------------
     // 5. EXECUTIVE SUMMARY & KPI DASHBOARD SCORECARD (6 METRIK UTAMA — IKUT SEMUA FILTER)
     // -----------------------------------------------------------------------
@@ -3337,6 +3499,11 @@
     const scUniquePeopleSet = new Set();
     const scUniqueIntSet = new Set();
     const scUniqueExtSet = new Set();
+    const scUniqueNonIndSet = new Set();
+    const scUniqueNonIndIntSet = new Set();
+    const scUniqueNonIndExtSet = new Set();
+    const scUniqueIndSet = new Set();
+    let scNonIndAttInt = 0, scNonIndAttExt = 0;
     const scScopeCounts = new Map();
     const scScopeIntCounts = new Map();
     const scScopeExtCounts = new Map();
@@ -3475,7 +3642,7 @@
         else bd.recIntDone++;
       }
       addBdTeach(bk, r.trainerKey, 'R|' + (r.iso || 'nodate') + '|' + r.trainingKey, r.hours);
-      if (r.isExternal && r.isSafetyMandatory) {
+      if (r.isExternal && !r.isInduction && r.isSafetyMandatory) {
         scMitraSafetyTotal++;
         if (r.isDone) scMitraSafetyDone++;
         if (pk) scMitraSafetyPeopleSet.add(pk);
@@ -3490,7 +3657,7 @@
           else g.recIntDone++;
         }
         addMonthTeach(g, r.trainerKey, 'R|' + (r.iso || 'nodate') + '|' + r.trainingKey, r.hours);
-        if (r.isExternal && r.isSafetyMandatory && g === mObj.groups.all) {
+        if (r.isExternal && !r.isInduction && r.isSafetyMandatory && g === mObj.groups.all) {
           mObj.mitraSafetyTotal++;
           if (r.isDone) mObj.mitraSafetyDone++;
         }
@@ -3559,13 +3726,21 @@
       bd.attDone++;
       if (r.isExternal) {
         scAttExt++;
+        if (bk !== 'induction') scNonIndAttExt++;
         bd.attExt++;
       } else {
         scAttInt++;
+        if (bk !== 'induction') scNonIndAttInt++;
         bd.attInt++;
       }
       if (pk) {
         scUniquePeopleSet.add(pk);
+        if (bk === 'induction') scUniqueIndSet.add(pk);
+        else {
+          scUniqueNonIndSet.add(pk);
+          if (r.isExternal) scUniqueNonIndExtSet.add(pk);
+          else scUniqueNonIndIntSet.add(pk);
+        }
         bd.uniquePeople.add(pk);
         if (r.isExternal) {
           scUniqueExtSet.add(pk);
@@ -3640,14 +3815,19 @@
         bd.attDone++;
         if (r.isExternal) {
           scAttExt++;
+          scNonIndAttExt++;
           bd.attExt++;
         } else {
           scAttInt++;
+          scNonIndAttInt++;
           bd.attInt++;
         }
       }
       if (r.personKey) {
         scUniquePeopleSet.add(r.personKey);
+        scUniqueNonIndSet.add(r.personKey);
+        if (r.isExternal) scUniqueNonIndExtSet.add(r.personKey);
+        else scUniqueNonIndIntSet.add(r.personKey);
         bd.uniquePeople.add(r.personKey);
         if (r.isExternal) {
           scUniqueExtSet.add(r.personKey);
@@ -4104,45 +4284,72 @@
       reportingPeriod: scReportingPeriod,
       snapshotHeading: scSnapshotHeading,
       activeFilterTags,
-      sessions: {
-        delivered: scSessionsDelivered,
-        internalDelivered: scSessionsInternal,
-        externalDelivered: scSessionsExternal,
-        internalOnlyDelivered: scSessionsIntOnly,
-        externalOnlyDelivered: scSessionsExtOnly,
-        mixedDelivered: scSessionsMixed,
-        heDedupedCount: scHeDedupedCount,
-        planned: scSessionsPlanned,
-        realSessions: scRealSessionKeys.size,
-        heSessions: scHeSessionKeys.size,
-        actSessions: scActSessionKeys.size,
-        sessionList: scSessionList,
-        topicSummary: scTopicSummary,
-        plannedSub: mode === 'week'
-          ? `${fmtInt(scSessionsPlanned)} planned this week`
-          : (mode === 'month'
-            ? `${fmtInt(scSessionsPlanned)} planned this month`
-            : (mode === 'year' ? `${fmtInt(scSessionsPlanned)} planned this year` : `${fmtInt(scSessionsPlanned)} planned in period`)),
-        breakdown: buildScBdRows((bk, bd) => {
-          const sp = calcSessionSplit(
-            bd.realSessions, bd.realIntSessions, bd.realExtSessions,
-            bd.heSessions, bd.heIntSessions, bd.heExtSessions,
-            bd.actSessions
-          );
-          return {
-            total: sp.total,
-            intCount: sp.intTotal,
-            extCount: sp.extTotal,
-            intOnly: sp.intOnly,
-            extOnly: sp.extOnly,
-            mixed: sp.mixed,
-            planned: bd.planned
-          };
-        })
-      },
+      sessions: (() => {
+        const indSp = calcSessionSplit(
+          scBd.induction.realSessions, scBd.induction.realIntSessions, scBd.induction.realExtSessions,
+          scBd.induction.heSessions, scBd.induction.heIntSessions, scBd.induction.heExtSessions,
+          scBd.induction.actSessions
+        );
+        const indDelivered = indSp.total;
+        const nonIndDelivered = Math.max(0, scSessionsDelivered - indDelivered);
+        const indPlanned = scBd.induction.planned || 0;
+        const nonIndPlanned = Math.max(0, scSessionsPlanned - indPlanned);
+        return {
+          delivered: scSessionsDelivered,
+          trainingDelivered: nonIndDelivered,
+          inductionDelivered: indDelivered,
+          inductionIntOnly: indSp.intOnly,
+          inductionExtOnly: indSp.extOnly,
+          inductionMixed: indSp.mixed,
+          trainingIntOnly: Math.max(0, scSessionsIntOnly - indSp.intOnly),
+          trainingExtOnly: Math.max(0, scSessionsExtOnly - indSp.extOnly),
+          trainingMixed: Math.max(0, scSessionsMixed - indSp.mixed),
+          internalDelivered: scSessionsInternal,
+          externalDelivered: scSessionsExternal,
+          internalOnlyDelivered: scSessionsIntOnly,
+          externalOnlyDelivered: scSessionsExtOnly,
+          mixedDelivered: scSessionsMixed,
+          heDedupedCount: scHeDedupedCount,
+          planned: scSessionsPlanned,
+          trainingPlanned: nonIndPlanned,
+          inductionPlanned: indPlanned,
+          realSessions: scRealSessionKeys.size,
+          heSessions: scHeSessionKeys.size,
+          actSessions: scActSessionKeys.size,
+          sessionList: scSessionList,
+          topicSummary: scTopicSummary,
+          plannedSub: mode === 'week'
+            ? `${fmtInt(scSessionsPlanned)} planned this week`
+            : (mode === 'month'
+              ? `${fmtInt(scSessionsPlanned)} planned this month`
+              : (mode === 'year' ? `${fmtInt(scSessionsPlanned)} planned this year` : `${fmtInt(scSessionsPlanned)} planned in period`)),
+          breakdown: buildScBdRows((bk, bd) => {
+            const sp = calcSessionSplit(
+              bd.realSessions, bd.realIntSessions, bd.realExtSessions,
+              bd.heSessions, bd.heIntSessions, bd.heExtSessions,
+              bd.actSessions
+            );
+            return {
+              total: sp.total,
+              intCount: sp.intTotal,
+              extCount: sp.extTotal,
+              intOnly: sp.intOnly,
+              extOnly: sp.extOnly,
+              mixed: sp.mixed,
+              planned: bd.planned
+            };
+          })
+        };
+      })(),
       learningHours: {
         delivered: scManHours > 0 ? scManHours : scTeachingHours,
         manHours: scManHours,
+        trainingHours: Math.max(0, scManHours - (scBd.induction.manHours || 0)),
+        trainingIntHours: Math.max(0, scManHoursInt - (scBd.induction.intHours || 0)),
+        trainingExtHours: Math.max(0, scManHoursExt - (scBd.induction.extHours || 0)),
+        trainingTeachHours: Math.max(0, scTeachingHours - scBdSumTeach('induction')),
+        inductionHours: scBd.induction.manHours || 0,
+        inductionTeachHours: scBdSumTeach('induction'),
         internalHours: scManHoursInt,
         externalHours: scManHoursExt,
         teachingHours: scTeachingHours,
@@ -4156,6 +4363,12 @@
       employeesTrained: {
         unique: scUniquePeopleSet.size > 0 ? scUniquePeopleSet.size : scLogOnlyParticipants,
         uniqueNamed: scUniquePeopleSet.size,
+        trainingUnique: scUniqueNonIndSet.size,
+        trainingIntUnique: scUniqueNonIndIntSet.size,
+        trainingExtUnique: scUniqueNonIndExtSet.size,
+        trainingAttInt: scNonIndAttInt,
+        trainingAttExt: scNonIndAttExt,
+        inductionUnique: scUniqueIndSet.size,
         internalUnique: scUniqueIntSet.size,
         externalUnique: scUniqueExtSet.size,
         totalAttendances: scIndividualAttendances,
@@ -4241,7 +4454,12 @@
       mekanikal: typeof window.__mekanikalReportModel === 'function'
         ? window.__mekanikalReportModel(data, { mode, period })
         : null,
+      mitra: typeof window.__mitraReportModel === 'function'
+        ? window.__mitraReportModel(data, { mode, period })
+        : null,
       trendBuckets,
+      weeklyTimeline,
+      dailyTimeline,
       scorecard,
       combinedParticipants: {
         total: combinedTotal,
@@ -4358,17 +4576,20 @@
         </div>`;
       }
 
-      return `<div class="rounded border border-[#ECE8E0] bg-gradient-to-b from-white to-[#FAF8F4] p-3 flex flex-col items-center text-center gap-2">
-        <div class="flex flex-col items-center gap-0.5 min-h-[30px] justify-center">
+      const isLargeSingle = Boolean(o.largeSingle && items.length === 1);
+      const svgCls = isLargeSingle ? 'w-[178px] h-[178px]' : (items.length === 3 ? 'w-full max-w-[126px] h-auto aspect-square' : 'w-[128px] h-[128px]');
+      const strokeW = isLargeSingle ? 11.5 : 12;
+      return `<div class="rounded border border-[#ECE8E0] bg-gradient-to-b from-white to-[#FAF8F4] ${isLargeSingle ? 'p-4' : 'p-3'} flex flex-col items-center justify-between text-center gap-2 h-full">
+        <div class="flex flex-col items-center gap-0.5 min-h-[28px] justify-center">
           <span class="text-xs font-semibold text-[#2B190B] leading-tight">${esc(it.title)}</span>
           ${it.sub ? `<span class="text-[10.5px] text-[#6B7280] leading-tight">${esc(it.sub)}</span>` : ''}
         </div>
-        <svg viewBox="0 0 116 116" class="w-[116px] h-[116px]" role="img" aria-label="${esc(it.title)}" xmlns="http://www.w3.org/2000/svg">
+        <svg viewBox="0 0 116 116" class="${svgCls} my-auto" role="img" aria-label="${esc(it.title)}" xmlns="http://www.w3.org/2000/svg">
           <g><title>${esc(tip)}</title>
-            <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${CLR.track}" stroke-width="12"/>
-            ${total > 0 && undoneLen > 0 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#E5A5A5" stroke-width="12" stroke-dasharray="${undoneLen.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-doneLen).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>` : ''}
-            ${total > 0 && doneLen > 0 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${mainClr}" stroke-width="12" stroke-dasharray="${doneLen.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>` : ''}
-            <text x="${cx}" y="${cy - 3}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="18" font-weight="700" fill="${CLR.ink}">${total > 0 ? pct.toFixed(1) + '%' : '—'}</text>
+            <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${CLR.track}" stroke-width="${strokeW}"/>
+            ${total > 0 && undoneLen > 0 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#E5A5A5" stroke-width="${strokeW}" stroke-dasharray="${undoneLen.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-doneLen).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>` : ''}
+            ${total > 0 && doneLen > 0 ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${mainClr}" stroke-width="${strokeW}" stroke-dasharray="${doneLen.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>` : ''}
+            <text x="${cx}" y="${cy - 3}" text-anchor="middle" dominant-baseline="central" font-family="${FONT_FAM}" font-size="${isLargeSingle ? '19.5' : '18'}" font-weight="700" fill="${CLR.ink}">${total > 0 ? pct.toFixed(1) + '%' : '—'}</text>
             <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-family="${FONT_FAM}" font-size="9.5" font-weight="500" fill="${CLR.mute}">Done</text>
           </g>
         </svg>
@@ -4926,6 +5147,22 @@
     const trendHost = document.getElementById('rpt-trend-chart');
     if (trendHost) trendHost.innerHTML = svgTrendStackedColumns(model.trendBuckets, model.mode);
 
+    const rptWkHost = document.getElementById('rpt-trend-weekly-chart');
+    if (rptWkHost && window.LndWeeklyTimeline) {
+      rptWkHost.innerHTML = window.LndWeeklyTimeline.renderSvg(model.weeklyTimeline, {
+        ariaLabel: 'Timeline Lengkap Peserta Pelatihan Per Minggu (Minggu · Bulan · Tahun)',
+        emptyText: 'Belum ada data bertanggal untuk timeline mingguan lengkap.'
+      });
+      setTxt('rpt-trend-weekly-sub', window.LndWeeklyTimeline.summaryText(model.weeklyTimeline, { emptyText: 'Belum ada data bertanggal.' }));
+    }
+    if (window.LndDailyTimeline && document.getElementById('rpt-trend-daily-chart')) {
+      window.LndDailyTimeline.renderInto('rpt-trend-daily-chart', model.dailyTimeline, {
+        title: 'Laporan — Jumlah Peserta & Sesi Training per Hari',
+        ariaLabel: 'Timeline Harian Peserta dan Sesi Training',
+        emptyText: 'Belum ada data pelatihan harian bertanggal.'
+      });
+    }
+
     // -----------------------------------------------------------------------
     // BAGIAN 1: KEPATUHAN PELATIHAN
     // -----------------------------------------------------------------------
@@ -4949,14 +5186,37 @@
 
       const compDonut = document.getElementById('rpt-comp-donut');
       if (compDonut) {
-        compDonut.innerHTML = svgDonutGroup([
+        const activeDepts = (c.deptRows || []).filter(d => d.target > 0);
+        const totDept = activeDepts.length || 1;
+        const dHit = activeDepts.filter(d => d.pct >= 85).length;
+        const dMid = activeDepts.filter(d => d.pct >= 60 && d.pct < 85).length;
+        const dLow = activeDepts.filter(d => d.pct < 60).length;
+        const gapPct = Math.max(0, 85 - Number(c.pct || 0));
+        const tierBar = (lbl, cnt, clr, txtCls) => `<div class="flex flex-col gap-1">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-medium text-[#374151]">${lbl}</span>
+            <span class="font-mono font-bold tabular-nums ${txtCls}">${fmtInt(cnt)}/${fmtInt(activeDepts.length)} dept</span>
+          </div>
+          <div class="h-2 rounded-full bg-[#EFECE6] overflow-hidden"><div class="h-full rounded-full" style="width:${((cnt / totDept) * 100).toFixed(1)}%;background:${clr}"></div></div>
+        </div>`;
+
+        compDonut.innerHTML = `<div class="flex-1 flex flex-col justify-center">` + svgDonutGroup([
           {
             title: 'Kepatuhan Matriks Wajib',
             sub: c.asOfLabel,
             unit: 'target',
             total: c.target, done: c.done, undone: c.undone, color: CLR.done
           }
-        ]);
+        ], { largeSingle: true }) + `</div>
+        <div class="rounded border border-[#ECE8E0] bg-[#FAF8F4] p-3 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between text-[11px] border-b border-[#ECE8E0] pb-1.5">
+            <span class="font-bold text-[#2B190B]">Posisi Departemen vs Target 85%</span>
+            <span class="font-mono font-semibold ${gapPct > 0 ? 'text-[#B45309]' : 'text-[#15803D]'}">${gapPct > 0 ? `Gap -${gapPct.toFixed(1)}%` : 'Target Tercapai'}</span>
+          </div>
+          ${tierBar('Tercapai (≥ 85%)', dHit, '#15803D', 'text-[#15803D]')}
+          ${tierBar('Perlu Dorongan (60 – 84%)', dMid, '#C2923E', 'text-[#B45309]')}
+          ${tierBar('Prioritas (< 60%)', dLow, '#C83232', 'text-[#C83232]')}
+        </div>`;
       }
 
       const compDeptChart = document.getElementById('rpt-comp-dept-chart');
@@ -4968,6 +5228,33 @@
       }
 
       setTxt('rpt-comp-dept-count', `${fmtInt(c.deptRows.length)} departemen · ${c.asOfLabel}`);
+      const cumHost = document.getElementById('rpt-comp-cum-trend-chart');
+      const cumTitle = document.getElementById('rpt-comp-cum-trend-title');
+      const cumSub = document.getElementById('rpt-comp-cum-trend-sub');
+      if (cumHost && typeof window.renderLndCumulativeTrendSvg === 'function') {
+        const cumKey = c.scope === 'all' ? 'all' : 'safety';
+        const cumLbl = cumKey === 'safety' ? 'Safety Mandatory' : 'All Internal Matrix';
+        if (cumTitle) cumTitle.textContent = `${cumLbl} Completion Trend (Cumulative %)`;
+        const cumSrc = window.TRAINING_MATRIX_TREND && window.TRAINING_MATRIX_TREND[cumKey];
+        const cumData = (cumSrc && typeof window.buildLndCumulativeTrendData === 'function') ? window.buildLndCumulativeTrendData(cumSrc, { maxPoints: 24 }) : null;
+        if (cumData && cumData.shown.length) {
+          cumHost.innerHTML = window.renderLndCumulativeTrendSvg(cumSrc, {
+            idPrefix: 'rptCumTr',
+            width: 1000,
+            height: 270,
+            decimals: 2,
+            color: '#3B6694',
+            ariaLabel: `${cumLbl} completion trend kumulatif laporan`
+          });
+          if (cumSub) {
+            cumSub.textContent = `${fmtInt(cumData.last.count)} dari ${fmtInt(cumData.target)} target peserta selesai • ${cumData.last.pct.toFixed(2)}% per ${cumData.last.date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}`;
+          }
+        } else {
+          if (cumSub) cumSub.textContent = 'Belum ada realisasi selesai bertanggal.';
+          cumHost.innerHTML = '<p class="py-6 text-center text-xs text-[#6B7280]">Belum ada realisasi selesai bertanggal untuk kurva kumulatif.</p>';
+        }
+      }
+
       const dBody = document.getElementById('rpt-comp-dept-tbody');
       const dFoot = document.getElementById('rpt-comp-dept-tfoot');
       if (dBody) {
@@ -5115,267 +5402,17 @@
         </tr>`;
       }
 
-      // Detail terpisah: Safety Mandatory (terhubung 18 Modul JCS Internal) vs Induksi
+      // Detail terpisah: Safety Mandatory (terhubung 18 Modul JCS Internal) vs Induksi — Full Grafik + Ikon Mata Detail
       const scopeDetailHost = document.getElementById('rpt-comp-scope-detail');
       if (scopeDetailHost) {
-        const renderSafetyJcsCard = (s, note) => {
-          const mods = s.jcsModules || [];
-          const jSum = s.jcsSummary || { target: 0, done: 0, undone: 0, pct: 0, mp: 0, asOfLabel: '' };
-          const jDepts = s.jcsDepts || [];
-          const hasMappedJcs = mods.some(m => m.target > 0);
-          const totSesi = mods.reduce((a, m) => a + (m.sessions || 0), 0);
-          const totHours = mods.reduce((a, m) => a + (m.hours || 0), 0);
-          const totTarget = mods.reduce((a, m) => a + (m.target || 0), 0);
-          const totDone = mods.reduce((a, m) => a + (m.done || 0), 0);
-          const totUndone = mods.reduce((a, m) => a + (m.undone || 0), 0);
-          const maxDeptTarget = Math.max(1, ...jDepts.map(d => d.target || 0));
-
-          const modRows = mods.length ? mods.map((m, i) => {
-            const subParts = [];
-            if (m.topPendingDepts && m.topPendingDepts.length) {
-              subParts.push(`Belum ambil terbanyak: ${m.topPendingDepts.map(d => `${d.name} (${fmtInt(d.undone)})`).join(', ')}`);
-            }
-            if (m.realTotal > 0) {
-              subParts.push(`Realisasi periode: ${fmtInt(m.realTotal)} (Int ${fmtInt(m.realInt)} · Mitra ${fmtInt(m.realExt)})`);
-            }
-            return `<tr class="align-top">
-              <td class="py-1.5 px-2 text-center tabular-nums text-[#6B7280]">${i + 1}</td>
-              <td class="py-1.5 px-2">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  ${m.code && m.code !== '-' ? `<span class="px-1.5 py-0.5 rounded bg-[#F5EFE0] border border-[#DFC994] font-mono text-[10px] font-semibold text-[#8A5F0F] shrink-0">${esc(m.code)}</span>` : ''}
-                  <span class="font-semibold text-[#1F2937] leading-snug">${esc(m.title)}</span>
-                </div>
-                ${subParts.length ? `<div class="text-[10px] text-[#6B7280] mt-0.5 leading-snug">${esc(subParts.join(' · '))}</div>` : ''}
-              </td>
-              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(m.sessions || 0)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums whitespace-nowrap text-[#4B5563]">${fmtHrs(m.hours || 0)} j</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-semibold">${m.mapped ? fmtInt(m.target) : '—'}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${m.mapped ? fmtInt(m.done) : '—'}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-bold ${m.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${m.mapped ? fmtInt(m.undone) : '—'}</td>
-              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(m.pct, m.mapped && m.target > 0)}</td>
-            </tr>`;
-          }).join('') : '<tr><td colspan="8" class="py-4 text-center text-[#6B7280]">Menunggu data Matriks JCS Internal.</td></tr>';
-
-          const modFoot = mods.length && hasMappedJcs ? `<tfoot>
-            <tr>
-              <td class="py-2 px-2" colspan="2">Total 18 Modul Safety Mandatory (JCS Internal)</td>
-              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totSesi)}</td>
-              <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap">${fmtHrs(totHours)} j</td>
-              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totTarget)}</td>
-              <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(totDone)}</td>
-              <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(totUndone)}</td>
-              <td class="py-2 px-2 text-right whitespace-nowrap tabular-nums">${fmtPct(calcPct(totDone, totTarget), totTarget > 0)}</td>
-            </tr>
-          </tfoot>` : '';
-
-          const deptRows = jDepts.length ? jDepts.map(d => {
-            const barW = Math.max(4, ((d.target || 0) / maxDeptTarget) * 100);
-            return `<tr>
-              <td class="py-1.5 px-2 font-medium text-[#1F2937]">
-                <div class="flex items-center justify-between gap-2">
-                  <span>${esc(d.name)}</span>
-                  <div class="hidden sm:block w-24 h-1.5 rounded bg-[#EFECE6] overflow-hidden shrink-0"><div class="h-full rounded" style="width:${barW.toFixed(1)}%;background:${CLR.done}"></div></div>
-                </div>
-              </td>
-              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(d.mp || 0)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-medium">${fmtInt(d.target || 0)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(d.done || 0)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-bold ${d.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${fmtInt(d.undone || 0)}</td>
-              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(d.pct, d.target > 0)}</td>
-            </tr>`;
-          }).join('') : '<tr><td colspan="6" class="py-3 text-center text-[#6B7280]">Menunggu data Matriks JCS Internal per departemen.</td></tr>';
-
-          const deptFoot = jDepts.length ? `<tfoot>
-            <tr>
-              <td class="py-2 px-2">Total Keseluruhan</td>
-              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(jSum.mp || 0)}</td>
-              <td class="py-2 px-2 text-right tabular-nums">${fmtInt(jSum.target || 0)}</td>
-              <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(jSum.done || 0)}</td>
-              <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(jSum.undone || 0)}</td>
-              <td class="py-2 px-2 text-right tabular-nums">${fmtPct(jSum.pct, jSum.target > 0)}</td>
-            </tr>
-          </tfoot>` : '';
-
-          const extraTopics = s.extraRealTopics || [];
-          const extraNote = extraTopics.length
-            ? `<p class="text-[10.5px] text-[#6B7280]">Catatan realisasi periode: terdapat ${fmtInt(extraTopics.length)} topik varian Safety di luar 18 kode JCS (${esc(extraTopics.slice(0, 4).map(x => `${x.label} (${fmtInt(x.count)})`).join(', '))}${extraTopics.length > 4 ? `, +${extraTopics.length - 4} lainnya` : ''}).</p>`
-            : '';
-
-          const hasIntExt = (s.internalCount || 0) + (s.externalCount || 0) > 0;
-          return `<div class="rpt-chart-box flex flex-col gap-2.5" style="border-top:2.5px solid ${CLR.done}">
-            <div class="rpt-chart-head">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h4 class="rpt-chart-title">Detail ${esc(s.title)}</h4>
-                  <span class="inline-flex px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-[#ECFDF5] text-[#065F46] border-[#BBF7D0]">Matriks JCS Internal</span>
-                </div>
-                <p class="text-[11px] text-[#6B7280] mt-0.5">${esc(note)}</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
-                ${pctPill(jSum.pct, jSum.target > 0)}
-              </div>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center">
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Target Wajib (JCS Int)</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(jSum.target || 0)}</div></div>
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Done (JCS Int)</div><div class="text-[13px] font-bold text-[#15803D] tabular-nums">${fmtInt(jSum.done || 0)}</div></div>
-              <div class="rounded bg-[#FEF2F2] border border-[#FECACA] py-1.5 px-2"><div class="text-[10px] text-[#991B1B]">Undone (Belum Ambil)</div><div class="text-[13px] font-bold text-[#C83232] tabular-nums">${fmtInt(jSum.undone || 0)}</div></div>
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Realisasi Periode</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.total)} <span class="text-[10px] font-medium text-[#8A5F0F]">(${fmtHrs(s.hours)} j)</span></div></div>
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Realisasi Int / Mitra</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${hasIntExt ? `${fmtInt(s.internalCount || 0)} / ${fmtInt(s.externalCount || 0)}` : '—'}</div></div>
-            </div>
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian 18 Modul Safety Mandatory (Matriks JCS Internal · ${esc(jSum.asOfLabel || '')})</span>
-                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(mods.length)} modul</span>
-              </div>
-              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
-                <table class="w-full text-left text-xs">
-                  <thead class="uppercase"><tr>
-                    <th class="py-1.5 px-2 w-8 text-center">No</th>
-                    <th class="py-1.5 px-2">Modul Safety Mandatory (JCS)</th>
-                    <th class="py-1.5 px-2 text-right">Sesi</th>
-                    <th class="py-1.5 px-2 text-right">Jam</th>
-                    <th class="py-1.5 px-2 text-right">Target</th>
-                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
-                    <th class="py-1.5 px-2 text-right rpt-th-undone">Undone</th>
-                    <th class="py-1.5 px-2 text-right">% Done</th>
-                  </tr></thead>
-                  <tbody class="divide-y">${modRows}</tbody>
-                  ${modFoot}
-                </table>
-              </div>
-              ${extraNote ? `<div class="mt-1.5">${extraNote}</div>` : ''}
-            </div>
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian per Departemen (Matriks JCS Internal)</span>
-                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(jDepts.length)} departemen</span>
-              </div>
-              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
-                <table class="w-full text-left text-xs">
-                  <thead class="uppercase"><tr>
-                    <th class="py-1.5 px-2">Departemen</th>
-                    <th class="py-1.5 px-2 text-right">MP</th>
-                    <th class="py-1.5 px-2 text-right">Target</th>
-                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
-                    <th class="py-1.5 px-2 text-right rpt-th-undone">Undone</th>
-                    <th class="py-1.5 px-2 text-right">% Done</th>
-                  </tr></thead>
-                  <tbody class="divide-y">${deptRows}</tbody>
-                  ${deptFoot}
-                </table>
-              </div>
-            </div>
-          </div>`;
-        };
-
-        const detailCard = (s, accent, tagCls, note) => {
-          const topics = s.topicDetail || [];
-          const depts = s.deptDetail || [];
-          const maxDeptTotal = Math.max(1, ...depts.map(d => d.total));
-          const topicRows = topics.length ? topics.map((tp, i) => {
-            const subParts = [];
-            if (tp.depts && tp.depts.length) {
-              subParts.push(`Dept: ${tp.depts.slice(0, 3).join(', ')}${tp.depts.length > 3 ? ` +${tp.depts.length - 3}` : ''}`);
-            }
-            if (tp.trainers && tp.trainers.length) {
-              subParts.push(`Trainer: ${tp.trainers.slice(0, 2).join(', ')}${tp.trainers.length > 2 ? ` +${tp.trainers.length - 2}` : ''}`);
-            }
-            return `<tr class="align-top">
-              <td class="py-1.5 px-2 text-center tabular-nums text-[#6B7280]">${i + 1}</td>
-              <td class="py-1.5 px-2">
-                <div class="font-semibold text-[#1F2937] leading-snug">${esc(tp.label)}</div>
-                ${subParts.length ? `<div class="text-[10px] text-[#6B7280] mt-0.5 leading-snug">${esc(subParts.join(' · '))}</div>` : ''}
-              </td>
-              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(tp.sessions || 0)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums text-[#4B5563]">${fmtInt(tp.people || 0)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-semibold">${fmtInt(tp.total)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(tp.done)}</td>
-              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(tp.pct, tp.total > 0)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">${fmtHrs(tp.hours)} j</td>
-            </tr>`;
-          }).join('') : '<tr><td colspan="8" class="py-4 text-center text-[#6B7280]">Belum ada sesi tercatat pada periode ini.</td></tr>';
-
-          const deptRows = depts.length ? depts.map(d => {
-            const barW = Math.max(4, (d.total / maxDeptTotal) * 100);
-            return `<tr>
-              <td class="py-1.5 px-2 font-medium text-[#1F2937]">
-                <div class="flex items-center justify-between gap-2">
-                  <span>${esc(d.name)}</span>
-                  <div class="hidden sm:block w-24 h-1.5 rounded bg-[#EFECE6] overflow-hidden shrink-0"><div class="h-full rounded" style="width:${barW.toFixed(1)}%;background:${accent}"></div></div>
-                </div>
-              </td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-medium">${fmtInt(d.total)}</td>
-              <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(d.done)}</td>
-              <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(d.pct, d.total > 0)}</td>
-            </tr>`;
-          }).join('') : '<tr><td colspan="4" class="py-3 text-center text-[#6B7280]">Belum ada rincian departemen pada periode ini.</td></tr>';
-
-          const hasIntExt = (s.internalCount || 0) + (s.externalCount || 0) > 0;
-          return `<div class="rpt-chart-box flex flex-col gap-2.5" style="border-top:2.5px solid ${accent}">
-            <div class="rpt-chart-head">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h4 class="rpt-chart-title">Detail ${esc(s.title)}</h4>
-                  <span class="inline-flex px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tagCls}">${esc(s.groupTag)}</span>
-                </div>
-                <p class="text-[11px] text-[#6B7280] mt-0.5">${esc(note)}</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
-                ${pctPill(s.pct, s.total > 0)}
-              </div>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center">
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Total Peserta</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.total)}</div></div>
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Orang Unik</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.uniquePeople || 0)}</div></div>
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Sesi / Topik</div><div class="text-[13px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.sessionCount || 0)} <span class="text-[10px] font-medium text-[#6B7280]">(${fmtInt(topics.length)})</span></div></div>
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Jam Belajar</div><div class="text-[13px] font-bold text-[#8A5F0F] tabular-nums">${fmtHrs(s.hours)} j</div></div>
-              <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1.5 px-2"><div class="text-[10px] text-[#6B7280]">Internal / Mitra</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${hasIntExt ? `${fmtInt(s.internalCount || 0)} / ${fmtInt(s.externalCount || 0)}` : '—'}</div></div>
-            </div>
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian per Topik / Modul</span>
-                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(topics.length)} modul</span>
-              </div>
-              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
-                <table class="w-full text-left text-xs">
-                  <thead class="uppercase"><tr>
-                    <th class="py-1.5 px-2 w-8 text-center">No</th>
-                    <th class="py-1.5 px-2">Topik / Modul</th>
-                    <th class="py-1.5 px-2 text-right">Sesi</th>
-                    <th class="py-1.5 px-2 text-right">Orang</th>
-                    <th class="py-1.5 px-2 text-right">Peserta</th>
-                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
-                    <th class="py-1.5 px-2 text-right">% Done</th>
-                    <th class="py-1.5 px-2 text-right">Jam</th>
-                  </tr></thead>
-                  <tbody class="divide-y">${topicRows}</tbody>
-                </table>
-              </div>
-            </div>
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <span class="text-[11px] font-semibold text-[#2B190B]">Rincian per Departemen</span>
-                <span class="text-[10.5px] text-[#6B7280] tabular-nums">${fmtInt(depts.length)} departemen</span>
-              </div>
-              <div class="overflow-x-auto rounded border border-[#E6E2DA]">
-                <table class="w-full text-left text-xs">
-                  <thead class="uppercase"><tr>
-                    <th class="py-1.5 px-2">Departemen</th>
-                    <th class="py-1.5 px-2 text-right">Peserta</th>
-                    <th class="py-1.5 px-2 text-right rpt-th-done">Done</th>
-                    <th class="py-1.5 px-2 text-right">% Done</th>
-                  </tr></thead>
-                  <tbody class="divide-y">${deptRows}</tbody>
-                </table>
-              </div>
-            </div>
-          </div>`;
-        };
         const sm = scopes.find(s => s.key === 'safety_mandatory');
         const ind = scopes.find(s => s.key === 'induction');
-        scopeDetailHost.innerHTML =
-          (sm ? renderSafetyJcsCard(sm, `18 modul wajib JCS × Manpower Internal (${sm.jcsSummary ? sm.jcsSummary.asOfLabel : ''}) · Realisasi periode ${model.bounds.label}`) : '') +
-          (ind ? detailCard(ind, '#1D4ED8', 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]', `General OHSE Induction, HR Induction, Site Induction & Orientasi · Periode ${model.bounds.label}`) : '');
+        window.__lndScopeEyeData = {
+          sm: sm || null,
+          ind: ind || null,
+          periodLabel: model.bounds.label || ''
+        };
+        renderCompactScopeDetailHost(scopeDetailHost);
       }
     }
 
@@ -5412,11 +5449,21 @@
         const refMpDone = o.refMining.done + o.refProcessing.done;
         const refMpUndone = o.refMining.undone + o.refProcessing.undone;
         const refMpTotal = o.refMining.total + o.refProcessing.total;
+        const catBarsSvg = svgHorizontalStackedBars(
+          (o.categoryRows || []).map(r => ({ label: r.label.replace('Refresh Operator — ', 'Refresh ').replace(' (Periode)', ''), total: r.total, done: r.done, undone: r.undone })),
+          { idPrefix: 'rptOpDonutCat', scale: 'percent', limit: 4, width: 520, labelW: 138, valW: 112, ariaLabel: 'Persentase Done vs Undone per Kategori HE' }
+        );
         opDonut.innerHTML = svgDonutGroup([
           { title: 'Refresh Mining', total: o.refMining.total, done: o.refMining.done, undone: o.refMining.undone, color: CLR.done },
           { title: 'Refresh Processing', total: o.refProcessing.total, done: o.refProcessing.done, undone: o.refProcessing.undone, color: CLR.done },
           { title: 'Refresh Total', sub: 'Mining + Processing', total: refMpTotal, done: refMpDone, undone: refMpUndone, color: CLR.done }
-        ]);
+        ]) + `<div class="rounded border border-[#ECE8E0] bg-[#FAF8F4] p-2.5 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold text-[#2B190B] px-1">
+            <span>Capaian per Kategori HE (%)</span>
+            <span class="text-[10px] font-medium text-[#6B7280] tabular-nums">Total ${fmtInt(o.catTotals.total)} op</span>
+          </div>
+          ${catBarsSvg}
+        </div>`;
       }
 
       const opFleet = document.getElementById('rpt-op-fleet-chart');
@@ -5473,6 +5520,17 @@
           <td class="py-2 px-2 text-right tabular-nums">${fmtPct(o.catTotals.pct, o.catTotals.total > 0)}</td>
           <td class="py-2 px-2.5 text-right tabular-nums">${fmtHrs(o.catTotals.hours)} j</td>
         </tr>`;
+      }
+
+      const opCatChart = document.getElementById('rpt-op-cat-chart');
+      if (opCatChart) {
+        opCatChart.innerHTML = svgHorizontalStackedBars(
+          (o.categoryRows || []).map(r => ({
+            label: r.label.replace('Refresh Operator — ', 'Refresh ').replace(' (Periode)', ''),
+            total: r.total, done: r.done, undone: r.undone
+          })),
+          { idPrefix: 'rptOpCatVol', scale: 'count', limit: 6, width: 560, labelW: 156, valW: 118, ariaLabel: 'Volume Done vs Undone per Kategori HE', emptyText: 'Belum ada data kategori HE.' }
+        );
       }
 
       setTxt('rpt-op-unit-count', `${fmtInt(o.unitRows.length)} unit`);
@@ -6057,6 +6115,15 @@
       try { window.__mekanikalRenderReport(model.mekanikal); }
       catch (mekErr) { console.error('Bagian Mekanikal laporan gagal dirender:', mekErr); }
     }
+
+    const secMitra = document.getElementById('rpt-sec-mitra');
+    if (secMitra) secMitra.classList.toggle('hidden', !(model.sections.mitra && model.mitra));
+    const mitraChk = document.getElementById('rpt-inc-mitra');
+    if (mitraChk) mitraChk.checked = Boolean(model.sections.mitra);
+    if (model.sections.mitra && model.mitra && typeof window.__mitraRenderReport === 'function') {
+      try { window.__mitraRenderReport(model.mitra); }
+      catch (mitErr) { console.error('Bagian Mitra laporan gagal dirender:', mitErr); }
+    }
   }
   // =========================================================================
   // 5. EKSPOR MULTI-FORMAT: PDF, EXCEL MULTI-SHEET (.xls), CSV, SALIN TEKS
@@ -6141,6 +6208,39 @@
       ], 'tot')
     ];
     sheets.push(wsXml('Tren Periode', [95, 190, 85, 75, 75, 70, 75, 85], sTrend));
+
+    // Sheet 2B: Timeline Lengkap Per Minggu (Kelompok Minggu · Bulan · Tahun)
+    if (model.weeklyTimeline && model.weeklyTimeline.weeks && model.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) {
+      const wtData = window.LndWeeklyTimeline.toExcelData(model.weeklyTimeline, { hoursLabel: 'Jam Peserta' });
+      const sWeekly = [
+        rowXml([{ v: 'Timeline Lengkap Per Minggu — Kelompok Minggu, Bulan & Tahun (' + model.weeklyTimeline.rangeLabel + ')', s: 'title' }]),
+        rowXml([{ v: window.LndWeeklyTimeline.summaryText(model.weeklyTimeline), s: 'sub' }]),
+        rowXml([]),
+        rowXml(wtData.headers, 'hdr'),
+        ...wtData.rows.map(r => rowXml(r)),
+        rowXml(wtData.totalRow, 'tot'),
+        rowXml([]),
+        rowXml([{ v: 'Rekap Matriks Mingguan (W1–W5) per Bulan & Tahun', s: 'title' }]),
+        rowXml(wtData.monthHeaders, 'hdr'),
+        ...wtData.monthRows.map(r => rowXml(r))
+      ];
+      sheets.push(wsXml('Timeline Mingguan', [60, 100, 115, 130, 75, 70, 70, 70, 85, 70, 70, 85], sWeekly));
+    }
+
+    // Sheet 2B: Timeline Harian (Jumlah Peserta & Sesi per Hari)
+    if (model.dailyTimeline && window.LndDailyTimeline && typeof window.LndDailyTimeline.toExcelRows === 'function') {
+      const dtRows = window.LndDailyTimeline.toExcelRows(model.dailyTimeline);
+      if (dtRows.length > 1) {
+        const sDaily = [
+          rowXml([{ v: 'Timeline Harian — Jumlah Peserta & Sesi per Hari', s: 'title' }]),
+          rowXml([{ v: `Periode: ${model.bounds.label} · ${fmtInt(model.dailyTimeline.totalActiveDays)} hari aktif · ${fmtInt(model.dailyTimeline.totalSessions)} sesi · ${fmtInt(model.dailyTimeline.totalParticipants)} peserta`, s: 'sub' }]),
+          rowXml([]),
+          rowXml(dtRows[0], 'hdr'),
+          ...dtRows.slice(1).map(r => rowXml(r))
+        ];
+        sheets.push(wsXml('Timeline Harian', [90, 50, 120, 75, 85, 75, 360], sDaily));
+      }
+    }
 
     // Sheet 3: Kepatuhan Pelatihan
     if (model.sections.compliance) {
@@ -6412,6 +6512,12 @@
       });
     }
 
+    if (model.sections.mitra && model.mitra && typeof window.__mitraExcelSheets === 'function') {
+      window.__mitraExcelSheets(model.mitra).forEach(sh => {
+        sheets.push(wsXml(sh.name, sh.widths, sh.rows.map(r => rowXml(r))));
+      });
+    }
+
     return `<?xml version="1.0" encoding="UTF-8"?>
 <?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
@@ -6436,6 +6542,15 @@
       line([model.bounds.title, model.bounds.label, 'Pani Gold Project']),
       ''
     ];
+
+    if (model.weeklyTimeline && model.weeklyTimeline.weeks && model.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) {
+      const wtData = window.LndWeeklyTimeline.toExcelData(model.weeklyTimeline, { hoursLabel: 'Jam Peserta' });
+      out.push(line(['=== TIMELINE LENGKAP PER MINGGU (KELOMPOK MINGGU - BULAN - TAHUN: ' + model.weeklyTimeline.rangeLabel + ') ===']));
+      out.push(line(wtData.headers));
+      wtData.rows.forEach(r => out.push(line(r)));
+      out.push(line(wtData.totalRow));
+      out.push('');
+    }
 
     if (model.sections.compliance) {
       const c = model.compliance;
@@ -6654,6 +6769,9 @@
     if (model.sections.mekanikal && model.mekanikal && typeof window.__mekanikalSummaryLines === 'function') {
       lines.push('', '*4. Mekanikal (Asesmen Kompetensi)*', ...window.__mekanikalSummaryLines(model.mekanikal));
     }
+    if (model.sections.mitra && model.mitra && typeof window.__mitraSummaryLines === 'function') {
+      lines.push('', '*5. Mitra & Kontraktor*', ...window.__mitraSummaryLines(model.mitra));
+    }
     return lines.join('\n').trim();
   }
 
@@ -6724,6 +6842,39 @@
           refreshEscFocusViews();
           return;
         }
+        const monthlyMetricBtn = ev.target.closest('[data-esc-monthly-metric]');
+        if (monthlyMetricBtn) {
+          const mKey = monthlyMetricBtn.getAttribute('data-esc-monthly-metric') || 'sessions';
+          if (['sessions', 'hours', 'employees', 'compliance', 'assessments'].includes(mKey)) {
+            ESC_STATE.monthlyMetric = mKey;
+            refreshEscFocusViews();
+          }
+          return;
+        }
+        const monthlyEyeBtn = ev.target.closest('[data-esc-monthly-eye]');
+        if (monthlyEyeBtn) {
+          ev.stopPropagation();
+          const mk = monthlyEyeBtn.getAttribute('data-esc-monthly-eye') || '';
+          const srcKind = monthlyEyeBtn.getAttribute('data-esc-drill-source') || 'summary';
+          if (mk && typeof window.openLndEyeDetail === 'function') window.openLndEyeDetail('month', mk, srcKind);
+          return;
+        }
+        const monthlyTblBtn = ev.target.closest('[data-esc-monthly-table-modal]');
+        if (monthlyTblBtn) {
+          ev.stopPropagation();
+          const srcKind = monthlyTblBtn.getAttribute('data-esc-drill-source') || 'summary';
+          if (typeof window.openLndEyeDetail === 'function') window.openLndEyeDetail('month-table', 0, srcKind);
+          return;
+        }
+        const scopeTabBtn = ev.target.closest('[data-lnd-scope-tab]');
+        if (scopeTabBtn) {
+          const [cardKey, viewKey] = String(scopeTabBtn.getAttribute('data-lnd-scope-tab') || '').split(':');
+          if (cardKey === 'safety') ESC_STATE.safetyDetailTab = viewKey === 'depts' ? 'depts' : 'modules';
+          if (cardKey === 'ind') ESC_STATE.indDetailTab = viewKey === 'depts' ? 'depts' : 'topics';
+          const host = document.getElementById('rpt-comp-scope-detail');
+          if (host) renderCompactScopeDetailHost(host);
+          return;
+        }
         const toggleMonthlyBtn = ev.target.closest('[data-esc-toggle-monthly]');
         if (toggleMonthlyBtn) {
           ESC_STATE.showMonthlyPanel = !ESC_STATE.showMonthlyPanel;
@@ -6757,8 +6908,9 @@
           ev.stopPropagation();
           const srcFilter = openSessBtn.getAttribute('data-esc-open-sessions') || 'all';
           const srcKind = openSessBtn.getAttribute('data-esc-sessions-ctx') || 'summary';
+          const progOverride = openSessBtn.getAttribute('data-esc-sessions-prog');
           if (typeof window.openExecSessionsModal === 'function') {
-            window.openExecSessionsModal(srcKind, srcFilter, ESC_STATE.focusGroup || 'all', 'all');
+            window.openExecSessionsModal(srcKind, srcFilter, progOverride || ESC_STATE.focusGroup || 'all', 'all');
           }
           return;
         }
@@ -6832,6 +6984,155 @@
       }
     }
 
+    function renderCompactScopeDetailHost(host) {
+      const pack = window.__lndScopeEyeData || {};
+      const sm = pack.sm;
+      const ind = pack.ind;
+      if (!host) return;
+
+      const rateBarColor = p => p >= 75 ? '#15803D' : (p >= 50 ? '#C2923E' : (p >= 35 ? '#C57842' : '#C83232'));
+      const rateTxtCls = p => p >= 75 ? 'text-[#15803D]' : (p >= 50 ? 'text-[#B45309]' : (p >= 35 ? 'text-[#A05A2C]' : 'text-[#C83232]'));
+
+      const renderSafetyCard = s => {
+        const mods = s.jcsModules || [];
+        const jSum = s.jcsSummary || { target: 0, done: 0, undone: 0, pct: 0, mp: 0, asOfLabel: '' };
+        const jDepts = s.jcsDepts || [];
+        const view = ESC_STATE.safetyDetailTab === 'depts' ? 'depts' : 'modules';
+        const maxDeptTarget = Math.max(1, ...jDepts.map(d => d.target || 0));
+
+        let bodyHtml = '';
+        if (view === 'modules') {
+          bodyHtml = mods.length ? `<div class="lnd-gbar-list">${mods.map((m, idx) => {
+            const pct = m.mapped && m.target > 0 ? Number(m.pct || 0) : 0;
+            const barClr = rateBarColor(pct);
+            return `<div class="lnd-gbar-row cursor-pointer" onclick="openLndEyeDetail('rpt-safety-mod', ${idx})" title="${esc(m.title)} (${m.mapped ? pct.toFixed(1) + '%' : '—'}) · Klik ikon mata untuk detail">
+              <button type="button" class="lnd-eye-btn" onclick="event.stopPropagation(); openLndEyeDetail('rpt-safety-mod', ${idx})" title="Lihat detail ${esc(m.title)}" aria-label="Detail ${esc(m.title)}"><span class="material-symbols-outlined">visibility</span></button>
+              <span class="lnd-gbar-name" title="${esc(m.title)}">${esc(m.title)}</span>
+              <div class="lnd-gbar-track"><div class="lnd-gbar-fill" style="width:${Math.min(100, Math.max(pct > 0 ? 2 : 0, pct)).toFixed(1)}%;background:${barClr}"></div></div>
+              <span class="lnd-gbar-val ${m.mapped ? rateTxtCls(pct) : 'text-[#9CA3AF]'}">${m.mapped && m.target > 0 ? pct.toFixed(1) + '%' : '—'}</span>
+            </div>`;
+          }).join('')}</div>` : '<p class="py-4 text-center text-xs text-[#6B7280]">Menunggu data Matriks JCS Internal.</p>';
+        } else {
+          bodyHtml = jDepts.length ? `<div class="lnd-gbar-list">${jDepts.map((d, idx) => {
+            const pct = d.target > 0 ? Number(d.pct || 0) : 0;
+            const barClr = rateBarColor(pct);
+            return `<div class="lnd-gbar-row is-mp cursor-pointer" onclick="openLndEyeDetail('rpt-safety-dept', ${idx})" title="${esc(d.name)}: ${pct.toFixed(1)}% (${fmtInt(d.done)}/${fmtInt(d.target)})">
+              <button type="button" class="lnd-eye-btn" onclick="event.stopPropagation(); openLndEyeDetail('rpt-safety-dept', ${idx})" title="Lihat detail ${esc(d.name)}" aria-label="Detail ${esc(d.name)}"><span class="material-symbols-outlined">visibility</span></button>
+              <span class="lnd-gbar-name" title="${esc(d.name)}">${esc(d.name)}</span>
+              <div class="lnd-gbar-track"><div class="lnd-gbar-fill" style="width:${Math.min(100, Math.max(pct > 0 ? 2 : 0, pct)).toFixed(1)}%;background:${barClr}"></div></div>
+              <span class="lnd-gbar-val ${rateTxtCls(pct)}">${d.target > 0 ? pct.toFixed(1) + '%' : '—'}</span>
+            </div>`;
+          }).join('')}</div>` : '<p class="py-4 text-center text-xs text-[#6B7280]">Belum ada data departemen.</p>';
+        }
+
+        return `<div class="rpt-chart-box flex flex-col gap-2 h-full" style="border-top:2.5px solid ${CLR.done}">
+          <div class="rpt-chart-head">
+            <div class="flex items-center gap-2 min-w-0">
+              <h4 class="rpt-chart-title truncate">Safety Mandatory</h4>
+              ${pctPill(jSum.pct, jSum.target > 0)}
+            </div>
+            <div class="lnd-card-seg" role="tablist" aria-label="Tampilan Safety Mandatory">
+              <button type="button" class="lnd-card-seg-btn${view === 'modules' ? ' is-active' : ''}" data-lnd-scope-tab="safety:modules">Pelatihan (${fmtInt(mods.length)})</button>
+              <button type="button" class="lnd-card-seg-btn${view === 'depts' ? ' is-active' : ''}" data-lnd-scope-tab="safety:depts">Departemen (${fmtInt(jDepts.length)})</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 text-center">
+            <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1 px-1.5"><div class="text-[9.5px] text-[#6B7280]">Target</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${fmtInt(jSum.target || 0)}</div></div>
+            <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1 px-1.5"><div class="text-[9.5px] text-[#6B7280]">Done</div><div class="text-[12px] font-bold text-[#15803D] tabular-nums">${fmtInt(jSum.done || 0)}</div></div>
+            <div class="rounded bg-[#FEF2F2] border border-[#FECACA] py-1 px-1.5"><div class="text-[9.5px] text-[#991B1B]">Undone</div><div class="text-[12px] font-bold text-[#C83232] tabular-nums">${fmtInt(jSum.undone || 0)}</div></div>
+            <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1 px-1.5"><div class="text-[9.5px] text-[#6B7280]">Realisasi</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.total)}</div></div>
+          </div>
+          ${bodyHtml}
+        </div>`;
+      };
+
+      const renderInductionCard = s => {
+        const topics = s.topicDetail || [];
+        const depts = s.deptDetail || [];
+        const view = ESC_STATE.indDetailTab === 'depts' ? 'depts' : 'topics';
+        const maxTopic = Math.max(1, ...topics.map(t => t.total || 0));
+        const maxDept = Math.max(1, ...depts.map(d => d.total || 0));
+
+        let bodyHtml = '';
+        if (view === 'topics') {
+          const topicsHtml = topics.length ? `<div class="lnd-gbar-list">${topics.map((tp, idx) => {
+            const w = Math.max(3, ((tp.total || 0) / maxTopic) * 100);
+            return `<div class="lnd-gbar-row cursor-pointer" onclick="openLndEyeDetail('rpt-ind-topic', ${idx})" title="${esc(tp.label)}: ${fmtInt(tp.total)} peserta (${fmtPct(tp.pct, tp.total > 0)}) · Klik ikon mata untuk detail">
+              <button type="button" class="lnd-eye-btn" onclick="event.stopPropagation(); openLndEyeDetail('rpt-ind-topic', ${idx})" title="Lihat detail ${esc(tp.label)}" aria-label="Detail ${esc(tp.label)}"><span class="material-symbols-outlined">visibility</span></button>
+              <span class="lnd-gbar-name" title="${esc(tp.label)}">${esc(tp.label)}</span>
+              <div class="lnd-gbar-track"><div class="lnd-gbar-fill" style="width:${w.toFixed(1)}%;background:#1D4ED8"></div></div>
+              <span class="lnd-gbar-val text-[#1D3B2F]">${fmtInt(tp.total)}</span>
+            </div>`;
+          }).join('')}</div>` : '<p class="py-4 text-center text-xs text-[#6B7280]">Belum ada sesi induksi pada periode ini.</p>';
+
+          // Ketika jumlah topik sedikit, isi ruang bawah secara proporsional dengan proporsi Internal/Mitra & grafik Departemen agar seimbang dengan kartu Safety Mandatory
+          const intC = Number(s.internalCount || 0), extC = Number(s.externalCount || 0), totIE = intC + extC;
+          const splitVisualHtml = totIE > 0 ? `<div class="rounded border border-[#ECE8E0] bg-[#FAF8F4] px-3 py-2 flex flex-col gap-1.5 mt-1">
+            <div class="flex items-center justify-between text-[10.5px] font-semibold">
+              <span class="text-[#1D3B2F]">Internal: ${fmtInt(intC)} (${((intC / totIE) * 100).toFixed(0)}%)</span>
+              <span class="text-[#1D4ED8]">Mitra: ${fmtInt(extC)} (${((extC / totIE) * 100).toFixed(0)}%)</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-[#EFECE6] overflow-hidden flex">
+              <div class="h-full bg-[#1D3B2F]" style="width:${((intC / totIE) * 100).toFixed(1)}%"></div>
+              <div class="h-full bg-[#1D4ED8]" style="width:${((extC / totIE) * 100).toFixed(1)}%"></div>
+            </div>
+          </div>` : '';
+
+          const fillSlots = Math.max(0, 14 - topics.length);
+          const extraDeptHtml = (topics.length < 12 && depts.length && fillSlots > 0)
+            ? `<div class="flex flex-col gap-1.5 pt-2 border-t border-[#ECE8E0] mt-1">
+                <div class="flex items-center justify-between text-[11px] font-semibold text-[#1D3B2F]">
+                  <span>Distribusi per Departemen</span>
+                  <span class="text-[10px] font-medium text-[#6B7280] tabular-nums">${fmtInt(Math.min(depts.length, fillSlots))} dari ${fmtInt(depts.length)} dept</span>
+                </div>
+                <div class="lnd-gbar-list">${depts.slice(0, fillSlots).map((d, idx) => {
+                  const w = Math.max(3, ((d.total || 0) / maxDept) * 100);
+                  return `<div class="lnd-gbar-row is-mp cursor-pointer" onclick="openLndEyeDetail('rpt-ind-dept', ${idx})" title="${esc(d.name)}: ${fmtInt(d.total)} peserta">
+                    <button type="button" class="lnd-eye-btn" onclick="event.stopPropagation(); openLndEyeDetail('rpt-ind-dept', ${idx})" title="Lihat detail ${esc(d.name)}" aria-label="Detail ${esc(d.name)}"><span class="material-symbols-outlined">visibility</span></button>
+                    <span class="lnd-gbar-name" title="${esc(d.name)}">${esc(d.name)}</span>
+                    <div class="lnd-gbar-track"><div class="lnd-gbar-fill" style="width:${w.toFixed(1)}%;background:#2563EB"></div></div>
+                    <span class="lnd-gbar-val text-[#1D3B2F]">${fmtInt(d.total)}</span>
+                  </div>`;
+                }).join('')}</div>
+              </div>` : '';
+
+          bodyHtml = `<div class="flex flex-col gap-2 flex-1 justify-between">${topicsHtml}${splitVisualHtml}${extraDeptHtml}</div>`;
+        } else {
+          bodyHtml = depts.length ? `<div class="lnd-gbar-list">${depts.map((d, idx) => {
+            const w = Math.max(3, ((d.total || 0) / maxDept) * 100);
+            return `<div class="lnd-gbar-row is-mp cursor-pointer" onclick="openLndEyeDetail('rpt-ind-dept', ${idx})" title="${esc(d.name)}: ${fmtInt(d.total)} peserta (${fmtPct(d.pct, d.total > 0)})">
+              <button type="button" class="lnd-eye-btn" onclick="event.stopPropagation(); openLndEyeDetail('rpt-ind-dept', ${idx})" title="Lihat detail ${esc(d.name)}" aria-label="Detail ${esc(d.name)}"><span class="material-symbols-outlined">visibility</span></button>
+              <span class="lnd-gbar-name" title="${esc(d.name)}">${esc(d.name)}</span>
+              <div class="lnd-gbar-track"><div class="lnd-gbar-fill" style="width:${w.toFixed(1)}%;background:#1D4ED8"></div></div>
+              <span class="lnd-gbar-val text-[#1D3B2F]">${fmtInt(d.total)}</span>
+            </div>`;
+          }).join('')}</div>` : '<p class="py-4 text-center text-xs text-[#6B7280]">Belum ada rincian departemen.</p>';
+        }
+
+        return `<div class="rpt-chart-box flex flex-col gap-2 h-full" style="border-top:2.5px solid #1D4ED8">
+          <div class="rpt-chart-head">
+            <div class="flex items-center gap-2 min-w-0">
+              <h4 class="rpt-chart-title truncate">Induksi (Induction)</h4>
+              ${pctPill(s.pct, s.total > 0)}
+            </div>
+            <div class="lnd-card-seg" role="tablist" aria-label="Tampilan Induksi">
+              <button type="button" class="lnd-card-seg-btn${view === 'topics' ? ' is-active' : ''}" data-lnd-scope-tab="ind:topics">Pelatihan (${fmtInt(topics.length)})</button>
+              <button type="button" class="lnd-card-seg-btn${view === 'depts' ? ' is-active' : ''}" data-lnd-scope-tab="ind:depts">Departemen (${fmtInt(depts.length)})</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 text-center">
+            <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1 px-1.5"><div class="text-[9.5px] text-[#6B7280]">Peserta</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.total)}</div></div>
+            <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1 px-1.5"><div class="text-[9.5px] text-[#6B7280]">Orang Unik</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.uniquePeople || 0)}</div></div>
+            <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1 px-1.5"><div class="text-[9.5px] text-[#6B7280]">Sesi</div><div class="text-[12px] font-bold text-[#1F2937] tabular-nums">${fmtInt(s.sessionCount || 0)}</div></div>
+            <div class="rounded bg-[#F7F5F0] border border-[#ECE8DE] py-1 px-1.5"><div class="text-[9.5px] text-[#6B7280]">Jam Belajar</div><div class="text-[12px] font-bold text-[#8A5F0F] tabular-nums">${fmtHrs(s.hours)} j</div></div>
+          </div>
+          ${bodyHtml}
+        </div>`;
+      };
+
+      host.innerHTML = (sm ? renderSafetyCard(sm) : '') + (ind ? renderInductionCard(ind) : '');
+    }
+
     function renderExecutiveScorecardMonthlyHtml(sc, opts) {
       if (!sc || sc.mode !== 'year' || !Array.isArray(sc.monthlyBreakdown) || !sc.monthlyBreakdown.length) {
         return '';
@@ -6842,10 +7143,13 @@
       const activeProg = ['safety', 'induction', 'he', 'other'].includes(ESC_STATE.focusGroup)
         ? ESC_STATE.focusGroup
         : 'all';
+      const activeMetric = ['sessions', 'hours', 'employees', 'compliance', 'assessments'].includes(ESC_STATE.monthlyMetric)
+        ? ESC_STATE.monthlyMetric
+        : 'sessions';
       const expanded = ESC_STATE.showMonthlyPanel !== false;
       const pills = [
-        { key: 'all', label: 'Semua Program', dot: '' },
-        { key: 'safety', label: 'Safety Mandatory', dot: 'safety' },
+        { key: 'all', label: 'Semua', dot: '' },
+        { key: 'safety', label: 'Safety', dot: 'safety' },
         { key: 'induction', label: 'Induksi', dot: 'induction' },
         { key: 'he', label: 'HE', dot: 'he' },
         { key: 'other', label: 'Lainnya', dot: 'other' }
@@ -6857,18 +7161,19 @@
       }).join('');
 
       const headerHtml = `<div class="esc-monthly-hdr">
-        <div class="esc-monthly-title-wrap">
-          <div class="esc-monthly-title">
-            <span class="material-symbols-outlined text-[16px] text-[#B29146]">calendar_month</span>
-            <span>Breakdown Bulanan — Tahun ${esc(sc.period)} (Jan – Des)</span>
-          </div>
-          <div class="esc-monthly-sub">Klik baris bulan untuk membuka snapshot Monthly bulan tersebut · Filter program sinkron dengan kartu di atas</div>
+        <div class="esc-monthly-title">
+          <span class="material-symbols-outlined text-[16px] text-[#B29146]">bar_chart</span>
+          <span>Tren Bulanan ${esc(sc.period)} (Jan – Des)</span>
         </div>
         <div class="esc-monthly-actions">
-          <div class="esc-monthly-pills" role="group" aria-label="Filter program breakdown bulanan">${pillsHtml}</div>
+          <div class="esc-monthly-pills" role="group" aria-label="Filter program">${pillsHtml}</div>
+          <button type="button" class="esc-ctrl-btn" data-esc-monthly-table-modal="1" data-esc-drill-source="${srcKind}" title="Lihat rincian angka lengkap dalam tabel">
+            <span class="material-symbols-outlined text-[14px]">visibility</span>
+            <span>Tabel</span>
+          </button>
           <button type="button" class="esc-ctrl-btn" data-esc-toggle-monthly="1" aria-expanded="${String(expanded)}">
             <span class="material-symbols-outlined text-[15px]">${expanded ? 'expand_less' : 'expand_more'}</span>
-            <span>${expanded ? 'Sembunyikan' : 'Tampilkan'}</span>
+            <span>${expanded ? 'Tutup' : 'Buka'}</span>
           </button>
         </div>
       </div>`;
@@ -6876,167 +7181,150 @@
       if (!expanded) return headerHtml;
 
       const rowsData = sc.monthlyBreakdown.map(m => ({ m, g: m[activeProg] || m.all }));
-      const maxSess = Math.max(1, ...rowsData.map(x => Number(x.g.sessions || 0)));
-      const maxHrs = Math.max(1, ...rowsData.map(x => Number(x.g.manHours || 0)));
-      const maxEmp = Math.max(1, ...rowsData.map(x => Number(x.g.unique || 0)));
-      const maxAss = Math.max(1, ...rowsData.map(x => Number(x.g.assessTotal || 0)));
 
-      const progDotForScope = sk => sk === 'safety_mandatory' ? 'safety' : (sk === 'induction' ? 'induction' : (sk === 'he_training' ? 'he' : 'other'));
-      const renderSplitBar = (val, intVal, extVal, maxVal, mixVal) => {
-        if (!val || !maxVal) return '';
-        const iv = Number(intVal || 0), mv = Number(mixVal || 0), ev = Number(extVal || 0);
-        const sum = iv + mv + ev;
-        const factor = sum > 0 ? (val / maxVal) * (100 / sum) : 0;
-        const iw = Math.min(100, Math.max(0, iv * factor));
-        const mw = Math.min(100 - iw, Math.max(0, mv * factor));
-        const ew = Math.min(100 - iw - mw, Math.max(0, ev * factor));
-        return `<div class="esc-m-bar" aria-hidden="true">${iw > 0 ? `<span class="esc-bd-bar-int" style="width:${iw.toFixed(1)}%"></span>` : ''}${mw > 0 ? `<span class="esc-bd-bar-mix" style="width:${mw.toFixed(1)}%"></span>` : ''}${ew > 0 ? `<span class="esc-bd-bar-ext" style="width:${ew.toFixed(1)}%"></span>` : ''}</div>`;
-      };
-
-      const bodyRowsHtml = rowsData.map(({ m, g }) => {
-        const hasActivity = g.sessions > 0 || g.manHours > 0 || g.unique > 0 || g.assessTotal > 0 || g.planned > 0 || m.jcsAdded > 0;
-        const clickable = !m.isFuture || hasActivity;
-        const rowCls = `${clickable ? 'is-clickable' : ''}${m.isFuture && !hasActivity ? ' is-future' : ''}`.trim();
-        const rowAttr = clickable
-          ? ` class="${rowCls}" data-esc-drill-month="${esc(m.monthKey)}" data-esc-drill-source="${srcKind}" title="Klik untuk melihat detail bulan ${esc(m.fullLabel)}"`
-          : ` class="${rowCls}"`;
-
-        const sIntOnly = Number(g.sessionsIntOnly || 0);
-        const sExtOnly = Number(g.sessionsExtOnly || 0);
-        const sMixed = Number(g.sessionsMixed || 0);
-        const sessCell = g.sessions > 0 || g.planned > 0
-          ? `<div class="esc-m-main">${esc(fmtInt(g.sessions))} sesi</div>
-             <div class="esc-m-sub" title="Khusus Internal (${fmtInt(sIntOnly)}) + Khusus Mitra (${fmtInt(sExtOnly)}) + Campuran (${fmtInt(sMixed)}) = ${fmtInt(g.sessions)} sesi">Kh. Int ${esc(fmtInt(sIntOnly))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(sExtOnly))}</span> · <span class="esc-m-mix">Camp ${esc(fmtInt(sMixed))}</span>${g.planned > 0 ? ` · Jdwl ${esc(fmtInt(g.planned))}` : ''}</div>
-             ${renderSplitBar(g.sessions, sIntOnly, sExtOnly, maxSess, sMixed)}`
-          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
-
-        const hrsCell = g.manHours > 0 || g.teachHours > 0
-          ? `<div class="esc-m-main">${esc(fmtHrs(g.manHours))} j</div>
-             <div class="esc-m-sub">Int ${esc(fmtHrs(g.intHours))} · <span class="esc-m-mitra">Mitra ${esc(fmtHrs(g.extHours))}</span>${g.teachHours > 0 ? ` · Ajar ${esc(fmtHrs(g.teachHours))}` : ''}</div>
-             ${renderSplitBar(g.manHours, g.intHours, g.extHours, maxHrs)}`
-          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
-
-        const empCell = g.unique > 0
-          ? `<div class="esc-m-main">${g.uniqueNamed > 0 ? esc(fmtInt(g.unique)) + ' org' : '+' + esc(fmtInt(g.logParticipants)) + ' log'}</div>
-             <div class="esc-m-sub">${g.uniqueNamed > 0 ? `Int ${esc(fmtInt(g.intUnique))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(g.extUnique))}</span> · Hadir ${esc(fmtInt(g.attDone))}${g.logParticipants > 0 ? ` · +${esc(fmtInt(g.logParticipants))} log` : ''}` : 'Log Aktivitas'}</div>
-             ${g.uniqueNamed > 0 ? renderSplitBar(g.unique, g.intUnique, g.extUnique, maxEmp) : ''}`
-          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
-
-        let compCell = `<div class="esc-m-main text-[#9CA3AF]">—</div>`;
-        if (activeProg === 'all' || activeProg === 'safety') {
-          if (m.jcsPct != null && m.jcsTarget > 0) {
-            const deltaTxt = m.jcsAdded > 0 ? ` <span class="esc-m-delta">(+${esc(fmtInt(m.jcsAdded))})</span>` : '';
-            const mitraTxt = m.mitraSafetyTotal > 0
-              ? ` · <span class="esc-m-mitra">Mitra ${esc(fmtInt(m.mitraSafetyDone))}/${esc(fmtInt(m.mitraSafetyTotal))}</span>`
-              : '';
-            compCell = `<div class="esc-m-main">${m.jcsPct.toFixed(1)}%${deltaTxt}</div>
-              <div class="esc-m-sub">${esc(fmtInt(m.jcsDone))}/${esc(fmtInt(m.jcsTarget))} JCS${mitraTxt}</div>
-              <div class="esc-m-bar" aria-hidden="true"><span class="esc-bd-bar-pass" style="width:${Math.min(100, Math.max(0, m.jcsPct)).toFixed(1)}%"></span></div>`;
-          }
-        } else if (g.recTotal > 0) {
-          const rPct = calcPct(g.recDone, g.recTotal);
-          compCell = `<div class="esc-m-main">${esc(fmtInt(g.recDone))}/${esc(fmtInt(g.recTotal))} (${rPct.toFixed(0)}%)</div>
-            <div class="esc-m-sub">Int ${esc(fmtInt(g.recIntDone))}/${esc(fmtInt(g.recIntTotal))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(g.recExtDone))}/${esc(fmtInt(g.recExtTotal))}</span></div>
-            <div class="esc-m-bar" aria-hidden="true"><span class="esc-bd-bar-pass" style="width:${Math.min(100, Math.max(0, rPct)).toFixed(1)}%"></span></div>`;
-        }
-
-        const assessCell = g.assessTotal > 0
-          ? `<div class="esc-m-main">${esc(fmtInt(g.assessTotal))}${g.assessEval > 0 ? ` <span class="esc-m-delta">(${calcPct(g.assessPass, g.assessEval).toFixed(0)}%)</span>` : ''}</div>
-             <div class="esc-m-sub">Int ${esc(fmtInt(g.assessInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(g.assessExt))}</span></div>
-             ${renderSplitBar(g.assessTotal, g.assessInt, g.assessExt, maxAss)}`
-          : `<div class="esc-m-main text-[#9CA3AF]">0</div>`;
-
-        const uniqueDots = Array.from(new Set((g.scopes || []).map(progDotForScope)));
-        const initCell = g.initiativesCount > 0
-          ? `<div class="esc-m-main">${activeProg === 'all' ? `${esc(fmtInt(g.initiativesCount))} prog` : 'Aktif'}</div>
-             <div class="esc-m-dots">${uniqueDots.map(d => `<span class="esc-bd-dot is-${esc(d)}" title="${esc(d)}"></span>`).join('')}</div>`
-          : `<div class="esc-m-main text-[#9CA3AF]">—</div>`;
-
-        return `<tr${rowAttr}>
-          <td><button type="button" class="esc-m-btn"${clickable ? '' : ' disabled'}><span>${esc(m.label)} ${esc(sc.period)}</span>${clickable ? '<span class="material-symbols-outlined esc-m-arrow">arrow_forward</span>' : ''}</button></td>
-          <td>${sessCell}</td>
-          <td>${hrsCell}</td>
-          <td>${empCell}</td>
-          <td>${compCell}</td>
-          <td>${assessCell}</td>
-          <td>${initCell}</td>
-        </tr>`;
-      }).join('');
-
-      // Footer ringkasan tahunan sesuai program aktif (agar konsisten dengan angka kartu)
+      // Ringkasan total tahunan (sinkron dengan kartu & bertindak sebagai tab pilihan grafik)
       const findBd = (arr, key) => (Array.isArray(arr) ? arr.find(x => x.key === key) : null) || {};
-      let totSess = sc.sessions.delivered, totSessIntOnly = sc.sessions.internalOnlyDelivered || 0, totSessExtOnly = sc.sessions.externalOnlyDelivered || 0, totSessMix = sc.sessions.mixedDelivered || 0, totPlan = sc.sessions.planned || 0;
-      let totHrs = sc.learningHours.manHours || 0, totHrsInt = sc.learningHours.internalHours || 0, totHrsExt = sc.learningHours.externalHours || 0, totTeach = sc.learningHours.teachingHours || 0;
-      let totEmp = sc.employeesTrained.unique || 0, totEmpInt = sc.employeesTrained.internalUnique || 0, totEmpExt = sc.employeesTrained.externalUnique || 0, totAtt = sc.employeesTrained.totalAttendances || 0, totLogP = sc.employeesTrained.logOnlyParticipants || 0;
-      let totAss = sc.assessments.total || 0, totAssInt = sc.assessments.internalTotal || 0, totAssExt = sc.assessments.externalTotal || 0, totAssPass = sc.assessments.passTotal || 0, totAssEval = sc.assessments.evalTotal || 0;
-      let totCompHtml = sc.mandatoryCompliance.target > 0
-        ? `<div class="esc-m-main">${sc.mandatoryCompliance.pct.toFixed(1)}%</div><div class="esc-m-sub">${esc(fmtInt(sc.mandatoryCompliance.done))}/${esc(fmtInt(sc.mandatoryCompliance.target))} JCS · <span class="esc-m-mitra">Mitra ${esc(fmtInt(sc.mandatoryCompliance.externalSafetyDone || 0))}/${esc(fmtInt(sc.mandatoryCompliance.externalSafetyTotal || 0))}</span></div>`
-        : '<div class="esc-m-main">—</div>';
-      let totInitTxt = `${fmtInt(sc.initiatives.count)} prog`;
+      let totSess = sc.sessions.delivered, totSessIntOnly = sc.sessions.internalOnlyDelivered || 0, totSessExtOnly = sc.sessions.externalOnlyDelivered || 0, totSessMix = sc.sessions.mixedDelivered || 0;
+      let totHrs = sc.learningHours.manHours || 0, totHrsInt = sc.learningHours.internalHours || 0, totHrsExt = sc.learningHours.externalHours || 0;
+      let totEmp = sc.employeesTrained.unique || 0, totEmpInt = sc.employeesTrained.internalUnique || 0, totEmpExt = sc.employeesTrained.externalUnique || 0;
+      let totAss = sc.assessments.total || 0, totAssPass = sc.assessments.passTotal || 0, totAssEval = sc.assessments.evalTotal || 0;
+      let totCompVal = sc.mandatoryCompliance.target > 0 ? sc.mandatoryCompliance.pct.toFixed(1) + '%' : '—';
 
       if (activeProg !== 'all') {
         const sb = findBd(sc.sessions.breakdown, activeProg);
-        totSess = sb.total || 0; totSessIntOnly = sb.intOnly || 0; totSessExtOnly = sb.extOnly || 0; totSessMix = sb.mixed || 0; totPlan = sb.planned || 0;
+        totSess = sb.total || 0; totSessIntOnly = sb.intOnly || 0; totSessExtOnly = sb.extOnly || 0; totSessMix = sb.mixed || 0;
         const hb = findBd(sc.learningHours.breakdown, activeProg);
-        totHrs = hb.total || 0; totHrsInt = hb.intHours || 0; totHrsExt = hb.extHours || 0; totTeach = hb.teachHours || 0;
+        totHrs = hb.total || 0; totHrsInt = hb.intHours || 0; totHrsExt = hb.extHours || 0;
         const eb = findBd(sc.employeesTrained.breakdown, activeProg);
         totEmp = eb.unique > 0 ? eb.unique : (eb.logParticipants || 0);
-        totEmpInt = eb.intUnique || 0; totEmpExt = eb.extUnique || 0; totAtt = eb.attDone || 0; totLogP = eb.logParticipants || 0;
+        totEmpInt = eb.intUnique || 0; totEmpExt = eb.extUnique || 0;
         const ab = findBd(sc.assessments.breakdown, activeProg);
-        totAss = ab.total || 0; totAssInt = ab.intCount || 0; totAssExt = ab.extCount || 0; totAssPass = ab.pass || 0; totAssEval = ab.evalTotal || 0;
+        totAss = ab.total || 0; totAssPass = ab.pass || 0; totAssEval = ab.evalTotal || 0;
         if (activeProg !== 'safety') {
           const cb = findBd(sc.mandatoryCompliance.breakdown, activeProg);
           const rTot = cb.recTotal || 0, rDone = cb.recDone || 0;
-          totCompHtml = rTot > 0
-            ? `<div class="esc-m-main">${esc(fmtInt(rDone))}/${esc(fmtInt(rTot))} (${calcPct(rDone, rTot).toFixed(0)}%)</div><div class="esc-m-sub">Int ${esc(fmtInt(cb.recIntDone || 0))}/${esc(fmtInt(cb.recIntTotal || 0))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(cb.recExtDone || 0))}/${esc(fmtInt(cb.recExtTotal || 0))}</span></div>`
-            : '<div class="esc-m-main">—</div>';
+          totCompVal = rTot > 0 ? calcPct(rDone, rTot).toFixed(0) + '%' : '—';
         }
-        const ib = findBd(sc.initiatives.breakdown, activeProg);
-        totInitTxt = ib.total > 0 ? `${fmtInt(ib.total)} pst` : '—';
       }
 
-      const footHtml = `<tfoot>
-        <tr>
-          <td>Total / Akhir ${esc(sc.period)}</td>
-          <td>
-            <div class="esc-m-main">${esc(fmtInt(totSess))} sesi</div>
-            <div class="esc-m-sub" title="Khusus Internal (${fmtInt(totSessIntOnly)}) + Khusus Mitra (${fmtInt(totSessExtOnly)}) + Campuran (${fmtInt(totSessMix)}) = ${fmtInt(totSess)} sesi">Kh. Int ${esc(fmtInt(totSessIntOnly))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(totSessExtOnly))}</span> · <span class="esc-m-mix">Camp ${esc(fmtInt(totSessMix))}</span>${totPlan > 0 ? ` · Jdwl ${esc(fmtInt(totPlan))}` : ''}</div>
-          </td>
-          <td>
-            <div class="esc-m-main">${esc(fmtHrs(totHrs))} j</div>
-            <div class="esc-m-sub">Int ${esc(fmtHrs(totHrsInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtHrs(totHrsExt))}</span> · Ajar ${esc(fmtHrs(totTeach))}</div>
-          </td>
-          <td>
-            <div class="esc-m-main">${esc(fmtInt(totEmp))} org <span class="font-normal text-[9.5px] text-[#6B7280]">(unik thn)</span></div>
-            <div class="esc-m-sub">Int ${esc(fmtInt(totEmpInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(totEmpExt))}</span> · Hadir ${esc(fmtInt(totAtt))}${totLogP > 0 ? ` · +${esc(fmtInt(totLogP))} log` : ''}</div>
-          </td>
-          <td>${totCompHtml}</td>
-          <td>
-            <div class="esc-m-main">${esc(fmtInt(totAss))}${totAssEval > 0 ? ` <span class="esc-m-delta">(${calcPct(totAssPass, totAssEval).toFixed(0)}%)</span>` : ''}</div>
-            <div class="esc-m-sub">Int ${esc(fmtInt(totAssInt))} · <span class="esc-m-mitra">Mitra ${esc(fmtInt(totAssExt))}</span></div>
-          </td>
-          <td><div class="esc-m-main">${esc(totInitTxt)}</div></td>
-        </tr>
-      </tfoot>`;
+      // Cache for Eye Detail Modal (per-month & full table)
+      window.__lndMonthlyModalData = window.__lndMonthlyModalData || {};
+      window.__lndMonthlyModalData[srcKind] = { sc, activeProg, rowsData, srcKind, totals: { totSess, totSessIntOnly, totSessExtOnly, totSessMix, totHrs, totHrsInt, totHrsExt, totEmp, totEmpInt, totEmpExt, totAss, totAssPass, totAssEval, totCompVal } };
 
-      return `${headerHtml}
-        <div class="esc-monthly-wrap">
-          <table class="esc-monthly-table">
-            <thead>
-              <tr>
-                <th>Bulan</th>
-                <th>Training Sessions</th>
-                <th>Learning Hours</th>
-                <th>Employees Trained</th>
-                <th>${activeProg === 'all' || activeProg === 'safety' ? 'Mandatory Compliance' : 'Penyelesaian Program'}</th>
-                <th>Assessments</th>
-                <th>Program Aktif</th>
-              </tr>
-            </thead>
-            <tbody>${bodyRowsHtml}</tbody>
-            ${footHtml}
-          </table>
-        </div>`;
+      const metricPills = [
+        { key: 'sessions', lbl: 'Sesi', val: fmtInt(totSess) },
+        { key: 'hours', lbl: 'Jam Belajar', val: fmtHrs(totHrs) + ' j' },
+        { key: 'employees', lbl: 'Peserta', val: fmtInt(totEmp) },
+        { key: 'compliance', lbl: activeProg === 'all' || activeProg === 'safety' ? 'Kepatuhan' : 'Selesai %', val: totCompVal },
+        { key: 'assessments', lbl: 'Asesmen', val: fmtInt(totAss) }
+      ];
+      const stripHtml = `<div class="esc-m-tot-strip" role="tablist" aria-label="Pilih metrik grafik bulanan">${metricPills.map(mp => `
+        <button type="button" class="esc-m-tot-pill${activeMetric === mp.key ? ' is-active' : ''}" data-esc-monthly-metric="${mp.key}" role="tab" aria-selected="${String(activeMetric === mp.key)}">
+          <span class="esc-m-tot-lbl">${esc(mp.lbl)}</span>
+          <span class="esc-m-tot-val">${esc(mp.val)}</span>
+        </button>`).join('')}</div>`;
+
+      // Full-Width Responsive SVG Chart (Jan - Des, Zero Scroll)
+      const W = 840, H = 185, ml = 40, mr = 18, mt = 24, mb = 24;
+      const iw = W - ml - mr, ih = H - mt - mb;
+      const step = iw / Math.max(1, rowsData.length);
+      const barW = Math.min(34, step * 0.56);
+      const isLine = activeMetric === 'compliance';
+
+      const series = rowsData.map(({ m, g }) => {
+        if (activeMetric === 'sessions') {
+          return { m, g, total: Number(g.sessions || 0), a: Number(g.sessionsIntOnly || 0), b: Number(g.sessionsMixed || 0), c: Number(g.sessionsExtOnly || 0), lbl: g.sessions > 0 ? fmtInt(g.sessions) : '' };
+        }
+        if (activeMetric === 'hours') {
+          const val = Number(g.manHours || 0);
+          return { m, g, total: val, a: Number(g.intHours || 0), b: 0, c: Number(g.extHours || 0), lbl: val > 0 ? (val >= 1000 ? (val / 1000).toFixed(1).replace('.', ',') + 'k' : fmtInt(val)) : '' };
+        }
+        if (activeMetric === 'employees') {
+          const val = Number(g.unique || 0);
+          return { m, g, total: val, a: Number(g.intUnique || 0), b: 0, c: Number(g.extUnique || 0), lbl: val > 0 ? fmtInt(val) : '' };
+        }
+        if (activeMetric === 'assessments') {
+          const val = Number(g.assessTotal || 0);
+          return { m, g, total: val, a: Number(g.assessInt || 0), b: 0, c: Number(g.assessExt || 0), lbl: val > 0 ? fmtInt(val) : '' };
+        }
+        // compliance
+        let pct = null;
+        if (activeProg === 'all' || activeProg === 'safety') {
+          pct = (m.jcsPct != null && m.jcsTarget > 0) ? Number(m.jcsPct) : null;
+        } else if (g.recTotal > 0) {
+          pct = calcPct(g.recDone, g.recTotal);
+        }
+        return { m, g, total: pct == null ? 0 : pct, hasVal: pct != null, lbl: pct != null ? pct.toFixed(1) + '%' : '' };
+      });
+
+      const maxVal = isLine ? 100 : Math.max(1, ...series.map(x => x.total));
+      const yAt = v => mt + (1 - v / maxVal) * ih;
+      const xCenter = i => ml + (i + 0.5) * step;
+
+      let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" role="img" aria-label="Grafik tren bulanan ${esc(sc.period)}">`;
+      svg += `<defs><linearGradient id="escCompFill_${srcKind}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#15803D" stop-opacity="0.22"/><stop offset="100%" stop-color="#15803D" stop-opacity="0.02"/></linearGradient></defs>`;
+      for (let gi = 0; gi <= 3; gi++) {
+        const gv = (maxVal / 3) * gi;
+        const gy = yAt(gv).toFixed(1);
+        const gTxt = isLine ? Math.round(gv) + '%' : (gv >= 1000 ? (gv / 1000).toFixed(1).replace('.', ',') + 'k' : fmtInt(gv));
+        svg += `<line x1="${ml}" x2="${W - mr}" y1="${gy}" y2="${gy}" stroke="#ECE8E0" stroke-width="1"/>`;
+        svg += `<text x="${ml - 6}" y="${gy}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="9.5" fill="#6B7280">${gTxt}</text>`;
+      }
+
+      if (isLine) {
+        const validPts = series.map((pt, idx) => ({ ...pt, idx, x: xCenter(idx), y: yAt(pt.total) })).filter(p => p.hasVal);
+        if (validPts.length > 1) {
+          const polyPts = validPts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+          const areaPath = `M ${validPts[0].x.toFixed(1)} ${(mt + ih).toFixed(1)} L ${validPts.map(p => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' L ')} L ${validPts[validPts.length - 1].x.toFixed(1)} ${(mt + ih).toFixed(1)} Z`;
+          svg += `<path d="${areaPath}" fill="url(#escCompFill_${srcKind})"/>`;
+          svg += `<polyline fill="none" stroke="#15803D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="${polyPts}"/>`;
+        }
+        series.forEach((pt, idx) => {
+          const cx = xCenter(idx), cy = yAt(pt.total);
+          const clickable = !pt.m.isFuture || pt.hasVal;
+          const attr = clickable ? ` class="ds-svg-hit" data-esc-drill-month="${esc(pt.m.monthKey)}" data-esc-drill-source="${srcKind}"` : '';
+          svg += `<g${attr}><title>${esc(pt.m.label)} ${esc(sc.period)}: ${pt.lbl || '—'} · Klik untuk buka snapshot bulanan</title>`;
+          if (pt.hasVal) {
+            svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="#15803D" stroke="#FFFFFF" stroke-width="1.5"/>`;
+            svg += `<text x="${cx.toFixed(1)}" y="${Math.max(12, cy - 9).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="9.5" font-weight="700" fill="#1D3B2F">${esc(pt.lbl)}</text>`;
+          }
+          svg += `<text x="${cx.toFixed(1)}" y="${(mt + ih + 15).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="10" font-weight="600" fill="#4B5563">${esc(pt.m.label)}</text></g>`;
+        });
+      } else {
+        series.forEach((pt, idx) => {
+          const cx = xCenter(idx), x = cx - barW / 2;
+          const baseY = mt + ih;
+          const totH = pt.total > 0 ? Math.max(3, (pt.total / maxVal) * ih) : 0;
+          const sumSeg = pt.a + pt.b + pt.c;
+          const hA = sumSeg > 0 ? (pt.a / sumSeg) * totH : totH;
+          const hB = sumSeg > 0 ? (pt.b / sumSeg) * totH : 0;
+          const hC = sumSeg > 0 ? (pt.c / sumSeg) * totH : 0;
+          const clickable = !pt.m.isFuture || pt.total > 0;
+          const attr = clickable ? ` class="ds-svg-hit" data-esc-drill-month="${esc(pt.m.monthKey)}" data-esc-drill-source="${srcKind}"` : '';
+          svg += `<g${attr}><title>${esc(pt.m.label)} ${esc(sc.period)}: ${pt.lbl || '0'} · Klik batang untuk snapshot bulanan</title>`;
+          if (totH > 0) {
+            let curY = baseY;
+            if (hA > 0) { curY -= hA; svg += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${hA.toFixed(1)}" rx="2" fill="#1D3B2F"/>`; }
+            if (hB > 0) { curY -= hB; svg += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${hB.toFixed(1)}" rx="2" fill="#B8862D"/>`; }
+            if (hC > 0) { curY -= hC; svg += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" rx="2" fill="#1D4ED8"/>`; }
+            svg += `<text x="${cx.toFixed(1)}" y="${Math.max(11, baseY - totH - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="9.5" font-weight="700" fill="#1D3B2F">${esc(pt.lbl)}</text>`;
+          }
+          svg += `<text x="${cx.toFixed(1)}" y="${(baseY + 15).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="10" font-weight="600" fill="${pt.total > 0 ? '#374151' : '#9CA3AF'}">${esc(pt.m.label)}</text></g>`;
+        });
+      }
+      svg += '</svg>';
+
+      const legendHtml = isLine
+        ? `<div class="flex items-center justify-between gap-2 text-[10px] text-[#6B7280] mt-1 px-1"><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-full bg-[#15803D]"></span>Kepatuhan (%)</span><span>Klik titik bulan = Snapshot · Klik 👁 = Detail lengkap</span></div>`
+        : `<div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#6B7280] mt-1 px-1"><div class="flex items-center gap-3"><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs bg-[#1D3B2F]"></span>Internal</span>${activeMetric === 'sessions' ? '<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs bg-[#B8862D]"></span>Campuran</span>' : ''}<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs bg-[#1D4ED8]"></span>Mitra</span></div><span>Klik batang = Snapshot · Klik 👁 = Detail bulan</span></div>`;
+
+      const eyeStripHtml = `<div class="esc-m-eye-strip">${rowsData.map(({ m, g }) => {
+        const hasAct = g.sessions > 0 || g.manHours > 0 || g.unique > 0 || g.assessTotal > 0 || m.jcsAdded > 0;
+        const disabled = m.isFuture && !hasAct;
+        return `<button type="button" class="esc-m-eye-cell" data-esc-monthly-eye="${esc(m.monthKey)}" data-esc-drill-source="${srcKind}"${disabled ? ' disabled' : ''} title="Lihat detail lengkap ${esc(m.label)} ${esc(sc.period)}"><span class="material-symbols-outlined">visibility</span></button>`;
+      }).join('')}</div>`;
+
+      return `${headerHtml}${stripHtml}<div class="esc-m-svg-box">${svg}${eyeStripHtml}${legendHtml}</div>`;
     }
 
     function renderExecutiveScorecardTilesHtml(sc, opts) {
@@ -7058,30 +7346,46 @@
         </div>`;
 
       const ctxKind = isReportView ? 'report' : 'summary';
+      const trnSessCnt = s.trainingDelivered != null ? s.trainingDelivered : Math.max(0, (s.delivered || 0) - (s.inductionDelivered || 0));
+      const indSessCnt = s.inductionDelivered || 0;
+      const trnPlanned = s.trainingPlanned != null ? s.trainingPlanned : s.planned;
       const sessChips = [];
-      if (s.realSessions) sessChips.push(`<button type="button" class="esc-sess-chip" data-esc-open-sessions="real" data-esc-sessions-ctx="${ctxKind}" title="Lihat sesi dari Realisasi (Tanggal + Topik)">Realisasi ${esc(fmtInt(s.realSessions))}</button>`);
-      if (s.heSessions) sessChips.push(`<button type="button" class="esc-sess-chip" data-esc-open-sessions="he" data-esc-sessions-ctx="${ctxKind}" title="Lihat sesi dari HE Record (Tanggal + Jenis HE + Trainer)">HE ${esc(fmtInt(s.heSessions))}</button>`);
-      if (s.actSessions) sessChips.push(`<button type="button" class="esc-sess-chip" data-esc-open-sessions="log" data-esc-sessions-ctx="${ctxKind}" title="Lihat sesi dari Log Aktivitas Trainer">Log ${esc(fmtInt(s.actSessions))}</button>`);
+      if (s.heSessions) sessChips.push(`<button type="button" class="esc-sess-chip" data-esc-open-sessions="he" data-esc-sessions-ctx="${ctxKind}" title="Lihat sesi dari HE Record">HE ${esc(fmtInt(s.heSessions))}</button>`);
       const sessSplit3Bar = `
-        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] leading-snug mb-1" title="Khusus Internal (${fmtInt(s.internalOnlyDelivered || 0)}) + Khusus Mitra (${fmtInt(s.externalOnlyDelivered || 0)}) + Campuran (${fmtInt(s.mixedDelivered || 0)}) = ${fmtInt(s.delivered)} sesi">
-          <span class="font-semibold text-[#1D3B2F]">Kh. Int: <span class="tabular-nums">${esc(fmtInt(s.internalOnlyDelivered || 0))}</span></span>
-          <span class="font-semibold text-[#1D4ED8]">Kh. Mitra: <span class="tabular-nums">${esc(fmtInt(s.externalOnlyDelivered || 0))}</span></span>
-          <span class="font-semibold text-[#8A6D2F]">Campuran: <span class="tabular-nums">${esc(fmtInt(s.mixedDelivered || 0))}</span></span>
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] leading-snug mb-1" title="Sesi Training (Non-Induksi): Internal Saja ${fmtInt(s.trainingIntOnly || 0)} + Mitra Saja ${fmtInt(s.trainingExtOnly || 0)} + Campuran ${fmtInt(s.trainingMixed || 0)} = ${fmtInt(trnSessCnt)} sesi">
+          <span class="font-semibold text-[#1D3B2F] whitespace-nowrap">Internal Saja: <span class="tabular-nums">${esc(fmtInt(s.trainingIntOnly != null ? s.trainingIntOnly : (s.internalOnlyDelivered || 0)))}</span></span>
+          <span class="font-semibold text-[#1D4ED8] whitespace-nowrap">Mitra Saja: <span class="tabular-nums">${esc(fmtInt(s.trainingExtOnly != null ? s.trainingExtOnly : (s.externalOnlyDelivered || 0)))}</span></span>
+          <span class="font-semibold text-[#8A6D2F] whitespace-nowrap">Campuran: <span class="tabular-nums">${esc(fmtInt(s.trainingMixed != null ? s.trainingMixed : (s.mixedDelivered || 0)))}</span></span>
         </div>`;
       const sessDetailHtml = sessSplit3Bar
-        + (sessChips.length
-          ? `<div class="flex flex-wrap items-center gap-1 mt-0.5">${sessChips.join('')}<button type="button" class="esc-sess-chip is-primary" data-esc-open-sessions="all" data-esc-sessions-ctx="${ctxKind}" title="Lihat rincian topik &amp; daftar semua sesi">Detail Sesi ↗</button></div>`
-          : `<div class="text-[#6B7280]">Belum ada sesi terlaksana di periode ini</div>`);
-      const sessRateBadge = s.planned > 0 ? `${fmtInt(Math.round(calcPct(s.delivered, s.planned)))}% vs schedule` : '';
+        + `<div class="text-[9.5px] text-[#9CA3AF] leading-tight mb-1">Terlaksana = realisasi · Planned = jadwal Schedule · Campuran = Int + Mitra</div>`
+        + (trnSessCnt > 0
+          ? `<div class="flex flex-wrap items-center gap-1 mt-0.5">${sessChips.join('')}<button type="button" class="esc-sess-chip is-primary" data-esc-open-sessions="all" data-esc-sessions-prog="non_induction" data-esc-sessions-ctx="${ctxKind}" title="Lihat rincian topik &amp; daftar sesi Training (Non-Induksi)">Detail Sesi ↗</button></div>`
+          : `<div class="text-[#6B7280]">Belum ada sesi training di periode ini</div>`);
+      const sessRateBadge = trnPlanned > 0 ? `${fmtInt(Math.round((trnSessCnt / trnPlanned) * 100))}% vs sched` : (s.planned > 0 ? `${fmtInt(Math.round((trnSessCnt / s.planned) * 100))}% vs sched` : '');
+      const sessValHtml = esc(fmtInt(trnSessCnt));
+      const sessSubTxt = `${fmtInt(trnPlanned)} planned (non-induksi · tab Schedule)`;
 
-      const hoursVal = `${fmtHrs(h.delivered)} <span style="font-size:15px;font-weight:700;color:#526071">hrs</span>`;
-      const hoursDetailHtml = splitBar(`${fmtHrs(h.internalHours || 0)} j`, `${fmtHrs(h.externalHours || 0)} j`)
-        + `<div class="text-[#6B7280]">Jam ajar instruktur: ${esc(fmtHrs(h.teachingHours))} hrs</div>`;
+      const trnHrs = h.trainingHours != null ? h.trainingHours : Math.max(0, (h.delivered || 0) - (h.inductionHours || 0));
+      const trnIntHrs = h.trainingIntHours != null ? h.trainingIntHours : (h.internalHours || 0);
+      const trnExtHrs = h.trainingExtHours != null ? h.trainingExtHours : (h.externalHours || 0);
+      const trnTeachHrs = h.trainingTeachHours != null ? h.trainingTeachHours : (h.teachingHours || 0);
+      const hoursVal = `${fmtHrs(trnHrs)} <span style="font-size:15px;font-weight:700;color:#526071">hrs</span>`;
+      const hoursDetailHtml = splitBar(`${fmtHrs(trnIntHrs)} j`, `${fmtHrs(trnExtHrs)} j`)
+        + `<div class="text-[#6B7280]">Jam ajar instruktur: ${esc(fmtHrs(trnTeachHrs))} hrs</div>`;
 
-      const empDetailHtml = e.uniqueNamed > 0
-        ? splitBar(`${fmtInt(e.internalUnique || 0)} org`, `${fmtInt(e.externalUnique || 0)} org`)
-          + `<div class="text-[#6B7280]">Kehadiran: Int ${esc(fmtInt(e.internalAttendances || 0))} · Mitra ${esc(fmtInt(e.externalAttendances || 0))}` + (e.logOnlyParticipants > 0 ? ` · +${esc(fmtInt(e.logOnlyParticipants))} log` : '') + `</div>`
-        : `<div class="text-[#6B7280]">${e.logOnlyParticipants > 0 ? 'Sumber: Log Aktivitas Trainer' : 'Belum ada peserta tercatat di periode ini'}</div>`;
+      const trnUniq = e.trainingUnique != null ? e.trainingUnique : e.unique;
+      const trnIntUniq = e.trainingIntUnique != null ? e.trainingIntUnique : (e.internalUnique || 0);
+      const trnExtUniq = e.trainingExtUnique != null ? e.trainingExtUnique : (e.externalUnique || 0);
+      const trnAttInt = e.trainingAttInt != null ? e.trainingAttInt : (e.internalAttendances || 0);
+      const trnAttExt = e.trainingAttExt != null ? e.trainingAttExt : (e.externalAttendances || 0);
+      const indUniq = e.inductionUnique || 0;
+      const empValHtml = esc(fmtInt(trnUniq));
+      const empDetailHtml = trnUniq > 0
+        ? splitBar(`${fmtInt(trnIntUniq)} org`, `${fmtInt(trnExtUniq)} org`)
+          + `<div class="text-[#6B7280]">Kehadiran: Int ${esc(fmtInt(trnAttInt))} · Mitra ${esc(fmtInt(trnAttExt))}` + (e.logOnlyParticipants > 0 ? ` · +${esc(fmtInt(e.logOnlyParticipants))} log` : '') + `</div>`
+          + `<div class="text-[9.5px] text-[#9CA3AF] leading-tight mt-0.5">Unik = orang berbeda · Kehadiran = total ikut kelas</div>`
+        : `<div class="text-[#6B7280]">${e.logOnlyParticipants > 0 ? 'Sumber: Log Aktivitas Trainer' : 'Belum ada peserta training di periode ini'}</div>`;
 
       const compVal = c.target > 0 ? `${c.pct.toFixed(1)}%` : '—';
       const compIntLine = c.target > 0
@@ -7096,10 +7400,13 @@
       const assessDetailHtml = splitBar(`${fmtInt(a.internalTotal || 0)} (${fmtInt(a.internalPass || 0)} lulus)`, `${fmtInt(a.externalTotal || 0)} (${fmtInt(a.externalPass || 0)} lulus)`)
         + `<div class="text-[#6B7280]">${fmtInt(a.online)} Online · ${fmtInt(a.he)} HE / KIMPER</div>`;
 
-      const initVal = `${fmtInt(i.count)} ${i.count === 1 ? 'program' : 'programs'}`;
-      const initSub = `${fmtInt(i.count)} ${i.count === 1 ? 'program' : 'programs'} in progress`;
-      const initDetailHtml = (i.internalTotal || i.externalTotal ? splitBar(`${fmtInt(i.internalTotal || 0)} peserta`, `${fmtInt(i.externalTotal || 0)} peserta`) : '')
-        + `<div class="text-[#6B7280]">${esc(i.list.length ? i.list.map(x => x.shortName).join(' · ') : 'Belum ada program aktif di periode ini')}</div>`;
+      const nonIndInits = (Array.isArray(i.list) ? i.list : []).filter(x => x.key !== 'induction');
+      const nonIndInitInt = nonIndInits.reduce((sum, x) => sum + (x.internalCount || 0), 0);
+      const nonIndInitExt = nonIndInits.reduce((sum, x) => sum + (x.externalCount || 0), 0);
+      const initVal = `${fmtInt(nonIndInits.length)} ${nonIndInits.length === 1 ? 'program' : 'programs'}`;
+      const initSub = `${fmtInt(nonIndInits.length)} ${nonIndInits.length === 1 ? 'program' : 'programs'} in progress`;
+      const initDetailHtml = (nonIndInitInt || nonIndInitExt ? splitBar(`${fmtInt(nonIndInitInt)} peserta`, `${fmtInt(nonIndInitExt)} peserta`) : '')
+        + `<div class="text-[#6B7280]">${esc(nonIndInits.length ? nonIndInits.map(x => x.shortName).join(' · ') : 'Belum ada program aktif di periode ini')}</div>`;
 
       const renderBdBar = bar => {
         if (!bar) return '';
@@ -7117,9 +7424,22 @@
         return `<div class="esc-bd-bar" aria-hidden="true">${segs.join('')}</div>`;
       };
 
+      const shortProgLabel = (key, rawLbl) => {
+        const s = String(rawLbl || '');
+        if (key === 'safety') return 'Safety';
+        if (key === 'induction') return 'Induksi';
+        if (key === 'he') return 'HE';
+        if (/processing/i.test(s)) return 'Processing';
+        if (/\bopp\b/i.test(s)) return 'OPP';
+        if (/\bcdp\b/i.test(s)) return 'CDP';
+        if (key === 'other') return /non[-\s]?he/i.test(s) ? 'Non-HE' : 'Lainnya';
+        return s;
+      };
+
       const renderBdSection = (rows, rowFormatter) => {
         if (!showDetails || !Array.isArray(rows) || !rows.length) return '';
         const formatted = rows.map(r => {
+          if (r && (r.key === 'induction' || r.groupKey === 'induction')) return null;
           const res = rowFormatter(r);
           return res ? { row: r, res } : null;
         }).filter(Boolean);
@@ -7139,24 +7459,24 @@
             const normFactor = sum > 0 ? (res.scaleTotal / maxBarScale) * (100 / sum) : 0;
             barSpec = { intPct: intVal * normFactor, mixPct: mixVal * normFactor, extPct: extVal * normFactor };
           }
-          return `<div class="${cls}" data-sc-group="${esc(grp)}" role="button" tabindex="0" aria-pressed="${String(Boolean(isFocused))}" title="Klik untuk sorot ${esc(res.label || r.label)} di semua kartu">
-            <div class="esc-bd-row-main">
-              <div class="esc-bd-name">
-                <span class="esc-bd-dot is-${esc(r.key)}"></span>
-                <span class="esc-bd-lbl">${esc(res.label || r.label)}</span>
-              </div>
-              <div class="esc-bd-metric">
-                <div class="esc-bd-val">${res.valHtml}</div>
-                ${res.subHtml ? `<div class="esc-bd-sub">${res.subHtml}</div>` : ''}
-              </div>
+          const fullLbl = res.label || r.label;
+          const dispLbl = res.shortLabel || shortProgLabel(r.key, fullLbl);
+          const tipPlain = String(res.subHtml || '').replace(/<[^>]+>/g, '');
+          const tipTxt = `${fullLbl}: ${String(res.valHtml || '').replace(/<[^>]+>/g, '')}${tipPlain ? ' · ' + tipPlain : ''} (Klik untuk sorot)`;
+          return `<div class="${cls}" data-sc-group="${esc(grp)}" role="button" tabindex="0" aria-pressed="${String(Boolean(isFocused))}" title="${esc(tipTxt)}">
+            <div class="esc-bd-name">
+              <span class="esc-bd-dot is-${esc(r.key)}"></span>
+              <span class="esc-bd-lbl">${esc(dispLbl)}</span>
             </div>
             ${renderBdBar(barSpec)}
+            <div class="esc-bd-metric">
+              <div class="esc-bd-val">${res.compactValHtml || res.valHtml}</div>
+            </div>
           </div>`;
         }).join('');
         return `<div class="esc-tile-bd">
-          <div class="esc-tile-bd-head">
-            <span>Breakdown Program</span>
-            <span class="esc-tile-bd-hint">Klik baris untuk sorot</span>
+          <div class="esc-tile-bd-head" title="Klik baris program untuk menyorot di semua kartu">
+            <span>Program</span>
           </div>
           ${itemsHtml}
         </div>`;
@@ -7167,6 +7487,7 @@
         const planTxt = r.planned > 0 ? ` · Jdwl ${fmtInt(r.planned)}` : '';
         return {
           valHtml: `${esc(fmtInt(r.total))} sesi`,
+          compactValHtml: `${esc(fmtInt(r.total))}`,
           subHtml: `Kh. Int ${esc(fmtInt(r.intOnly || 0))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extOnly || 0))}</span> · <span class="esc-bd-mix">Camp ${esc(fmtInt(r.mixed || 0))}</span>${esc(planTxt)}`,
           scaleTotal: r.total,
           scaleInt: r.intOnly || 0,
@@ -7180,6 +7501,7 @@
         const teachTxt = r.teachHours > 0 ? ` · Ajar ${fmtHrs(r.teachHours)} j` : '';
         return {
           valHtml: `${esc(fmtHrs(r.total))} j`,
+          compactValHtml: `${esc(fmtHrs(r.total))} j`,
           subHtml: `Int ${esc(fmtHrs(r.intHours))} · <span class="esc-bd-mitra">Mitra ${esc(fmtHrs(r.extHours))}</span>${esc(teachTxt)}`,
           scaleTotal: r.total,
           scaleInt: r.intHours,
@@ -7195,6 +7517,7 @@
           : (r.logParticipants > 0 ? `+${fmtInt(r.logParticipants)} log` : '0 org');
         return {
           valHtml: esc(valTxt),
+          compactValHtml: r.unique > 0 ? esc(fmtInt(r.unique)) : (r.logParticipants > 0 ? `+${esc(fmtInt(r.logParticipants))}` : '0'),
           subHtml: r.unique > 0
             ? `Int ${esc(fmtInt(r.intUnique))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extUnique))}</span> · Hadir ${esc(fmtInt(r.attDone))}${esc(logTxt)}`
             : `Sumber: Log Aktivitas Trainer`,
@@ -7209,6 +7532,7 @@
           const jcsVal = c.target > 0 ? `${c.pct.toFixed(1)}%` : '—';
           return {
             valHtml: `Int ${esc(jcsVal)}`,
+            compactValHtml: esc(jcsVal),
             subHtml: `${esc(fmtInt(c.done))}/${esc(fmtInt(c.target))} JCS · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(c.externalSafetyDone || 0))}/${esc(fmtInt(c.externalSafetyTotal || 0))}</span>`,
             bar: { passPct: c.target > 0 ? c.pct : 0 }
           };
@@ -7218,6 +7542,7 @@
         const pctTxt = r.recTotal > 0 ? `${pct.toFixed(0)}%` : '—';
         return {
           valHtml: `${esc(fmtInt(r.recDone))}/${esc(fmtInt(r.recTotal))} (${esc(pctTxt)})`,
+          compactValHtml: esc(pctTxt),
           subHtml: `Int ${esc(fmtInt(r.recIntDone))}/${esc(fmtInt(r.recIntTotal))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.recExtDone))}/${esc(fmtInt(r.recExtTotal))}</span>`,
           bar: { passPct: pct }
         };
@@ -7229,6 +7554,7 @@
         const passTxt = r.evalTotal > 0 ? ` · Lulus ${passPct.toFixed(0)}%` : '';
         return {
           valHtml: `${esc(fmtInt(r.total))}`,
+          compactValHtml: `${esc(fmtInt(r.total))}`,
           subHtml: `Int ${esc(fmtInt(r.intCount))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extCount))}</span>${esc(passTxt)}`,
           bar: r.evalTotal > 0 ? { passPct } : { intPct: 0, extPct: 0 }
         };
@@ -7252,6 +7578,7 @@
       const initBdHtml = renderBdSection(initDetailRows, r => ({
         label: r.label,
         valHtml: `${esc(fmtInt(r.total))} peserta`,
+        compactValHtml: `${esc(fmtInt(r.total))}`,
         subHtml: `Int ${esc(fmtInt(r.intCount))} · <span class="esc-bd-mitra">Mitra ${esc(fmtInt(r.extCount))}</span>${r.scheduled ? ' · terjadwal' : ''}`,
         scaleTotal: r.total,
         scaleInt: r.intCount,
@@ -7279,13 +7606,64 @@
         </div>`;
       };
 
+      // Kartu Khusus Induksi — dipisahkan tegas dari Sesi Training & Safety Mandatory (18 Modul)
+      const indSessBd = (s.breakdown || []).find(r => r.key === 'induction') || {};
+      const indEmpBd = (e.breakdown || []).find(r => r.key === 'induction') || {};
+      const indHrsBd = (h.breakdown || []).find(r => r.key === 'induction') || {};
+      const indCompBd = (c.breakdown || []).find(r => r.key === 'induction') || {};
+      const indRecTot = indCompBd.recTotal || 0;
+      const indRecDone = indCompBd.recDone || 0;
+      const indRecPct = indRecTot > 0 ? calcPct(indRecDone, indRecTot) : 0;
+      const indTopics = (Array.isArray(s.topicSummary) ? s.topicSummary : []).filter(t => t.groupKey === 'induction');
+      const indTopicPills = indTopics.length
+        ? indTopics.slice(0, 8).map(t => `<button type="button" class="esc-sess-chip" style="background:#FFFFFF;border-color:#A7F3D0;color:#065F46" data-esc-open-sessions="all" data-esc-sessions-prog="induction" data-esc-sessions-ctx="${ctxKind}" title="${esc(t.topic)}: ${esc(fmtInt(t.sessions))} sesi · ${esc(fmtInt(t.participants))} peserta (${esc(fmtInt(t.intCount))} Int, ${esc(fmtInt(t.extCount))} Mitra)">${esc(t.topic)} <strong class="tabular-nums">(${esc(fmtInt(t.sessions))}s · ${esc(fmtInt(t.participants))})</strong></button>`).join('')
+          + (indTopics.length > 8 ? `<span class="text-[10px] text-[#065F46] font-semibold">+${indTopics.length - 8} topik</span>` : '')
+        : `<span class="text-[10.5px] text-[#6B7280]">Tidak ada sesi Induksi pada periode ini.</span>`;
+      const indCardHtml = `<div class="esc-tile" style="grid-column:1 / -1;background:linear-gradient(180deg,#F3FCF7 0%,#FFFFFF 100%);border-color:#B7E4CC;border-left:3.5px solid #15803D;padding:9px 12px;gap:6px">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#065F46]">
+              <span class="w-2 h-2 rounded-full bg-[#15803D]"></span>
+              INDUKSI (Site, OHSE, HR &amp; Spesifik Area)
+            </span>
+            <span class="px-1.5 py-0.5 rounded bg-[#DCFCE7] border border-[#86EFAC] text-[#14532D] text-[10px] font-semibold">Terpisah dari Training &amp; Safety Mandatory</span>
+          </div>
+          <button type="button" class="esc-sess-chip" style="background:#15803D;border-color:#15803D;color:#FFFFFF" data-esc-open-sessions="all" data-esc-sessions-prog="induction" data-esc-sessions-ctx="${ctxKind}" title="Buka seluruh daftar sesi &amp; topik Induksi pada periode ini">Detail Induksi ↗</button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="rounded bg-white border border-[#DCEFE4] px-2.5 py-1.5">
+            <div class="text-[9.5px] font-semibold uppercase text-[#6B7280]">Sesi Induksi</div>
+            <div class="text-[17px] font-extrabold text-[#14532D] leading-tight tabular-nums">${esc(fmtInt(indSessCnt))} <span class="text-[10.5px] font-semibold text-[#4B5563]">sesi</span></div>
+            <div class="text-[10px] text-[#6B7280] tabular-nums">Kh. Int ${esc(fmtInt(indSessBd.intOnly || 0))} · Mitra ${esc(fmtInt(indSessBd.extOnly || 0))} · Camp ${esc(fmtInt(indSessBd.mixed || 0))}</div>
+          </div>
+          <div class="rounded bg-white border border-[#DCEFE4] px-2.5 py-1.5">
+            <div class="text-[9.5px] font-semibold uppercase text-[#6B7280]">Peserta Unik</div>
+            <div class="text-[17px] font-extrabold text-[#14532D] leading-tight tabular-nums">${esc(fmtInt(indUniq))} <span class="text-[10.5px] font-semibold text-[#4B5563]">org</span></div>
+            <div class="text-[10px] text-[#6B7280] tabular-nums">Int ${esc(fmtInt(indEmpBd.intUnique || 0))} · Mitra ${esc(fmtInt(indEmpBd.extUnique || 0))}</div>
+          </div>
+          <div class="rounded bg-white border border-[#DCEFE4] px-2.5 py-1.5">
+            <div class="text-[9.5px] font-semibold uppercase text-[#6B7280]">Jam Belajar Induksi</div>
+            <div class="text-[17px] font-extrabold text-[#14532D] leading-tight tabular-nums">${esc(fmtHrs(indHrsBd.total || 0))} <span class="text-[10.5px] font-semibold text-[#4B5563]">j</span></div>
+            <div class="text-[10px] text-[#6B7280] tabular-nums">Int ${esc(fmtHrs(indHrsBd.intHours || 0))}j · Mitra ${esc(fmtHrs(indHrsBd.extHours || 0))}j</div>
+          </div>
+          <div class="rounded bg-white border border-[#DCEFE4] px-2.5 py-1.5">
+            <div class="text-[9.5px] font-semibold uppercase text-[#6B7280]">Penyelesaian Induksi</div>
+            <div class="text-[17px] font-extrabold text-[#14532D] leading-tight tabular-nums">${indRecTot > 0 ? esc(indRecPct.toFixed(0) + '%') : '—'}</div>
+            <div class="text-[10px] text-[#6B7280] tabular-nums">${esc(fmtInt(indRecDone))}/${esc(fmtInt(indRecTot))} · Int ${esc(fmtInt(indCompBd.recIntDone || 0))}/${esc(fmtInt(indCompBd.recIntTotal || 0))} · Mitra ${esc(fmtInt(indCompBd.recExtDone || 0))}/${esc(fmtInt(indCompBd.recExtTotal || 0))}</div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">${indTopicPills}</div>
+        <div class="text-[10px] text-[#4B5563] leading-snug">Catatan: Induksi (General OHSE, HR, OPP, HLO, ADR, Specific Area) ditampilkan di kartu tersendiri dan <strong>tidak digabung</strong> ke angka utama <strong>Sesi Training</strong> maupun <strong>Kepatuhan Safety Mandatory (18 Modul JCS)</strong>.</div>
+      </div>`;
+
       return [
-        tile('TRAINING SESSIONS', esc(fmtInt(s.delivered)), `${s.plannedSub} (tab Schedule)`, sessDetailHtml, sessRateBadge, sessBdHtml, 10, 'Buka Tab Data Sumber'),
+        tile('TRAINING SESSIONS', sessValHtml, sessSubTxt, sessDetailHtml, sessRateBadge, sessBdHtml, 10, 'Buka Tab Data Sumber'),
         tile('LEARNING HOURS', hoursVal, 'Total participant hours (Man-Hours)', hoursDetailHtml, '', hoursBdHtml, 11, 'Buka Tab Aktivitas Trainer'),
-        tile('EMPLOYEES TRAINED', esc(fmtInt(e.unique)), 'Unique participants (Internal + Mitra)', empDetailHtml, '', empBdHtml, 6, 'Buka Tab Tenaga Kerja'),
+        tile('EMPLOYEES TRAINED', empValHtml, 'Unique participants (Internal + Mitra)', empDetailHtml, '', empBdHtml, 6, 'Buka Tab Tenaga Kerja'),
         tile(c.label || 'MANDATORY COMPLIANCE', esc(compVal), c.subLabel || 'Overall completion rate', compDetailHtml, c.asOfLabel, compBdHtml, 1, 'Buka Tab Kepatuhan Pelatihan'),
         tile('ASSESSMENTS', esc(fmtInt(a.total)), 'Competency assessments', assessDetailHtml, assessBadge, assessBdHtml, 5, 'Buka Tab Operator & Armada'),
-        tile('ACTIVE INITIATIVES', esc(initVal), initSub, initDetailHtml, '', initBdHtml, 13, 'Buka Tab Laporan & Ekspor')
+        tile('ACTIVE INITIATIVES', esc(initVal), initSub, initDetailHtml, '', initBdHtml, 13, 'Buka Tab Laporan & Ekspor'),
+        indCardHtml
       ].join('');
     }
 
@@ -7297,8 +7675,8 @@
       : 'Tidak ada program aktif';
     const items = [
       {
-        title: '1. Training Sessions (Real DB)',
-        formula: `Total ${fmtInt(s.delivered)} sesi = Khusus Internal ${fmtInt(s.internalOnlyDelivered || 0)} + Khusus Mitra ${fmtInt(s.externalOnlyDelivered || 0)} + Campuran ${fmtInt(s.mixedDelivered || 0)}. Aturan pengelompokan: Realisasi & Log dikelompokkan per (Tanggal + Topik/Program) agar tidak terpecah oleh variasi/kosongnya nama trainer; HE Record dikelompokkan per (Tanggal + Jenis Kegiatan HE + Trainer) tanpa dipecah per model unit; serta otomatis deduplikasi lintas Realisasi vs HE bila tanggal & trainer sama pada topik HE${s.heDedupedCount > 0 ? ` (${fmtInt(s.heDedupedCount)} sesi ganda digabung)` : ''}. Sumber: Realisasi ${fmtInt(s.realSessions)} + HE ${fmtInt(s.heSessions)} + Log ${fmtInt(s.actSessions)}. Pembanding ${fmtInt(s.planned)} dari tab Schedule.`,
+        title: '1. Training Sessions (Dipisah dari Induksi)',
+        formula: `Angka utama menampilkan ${fmtInt(s.trainingDelivered != null ? s.trainingDelivered : s.delivered)} sesi Training (Non-Induksi): Khusus Internal ${fmtInt(s.trainingIntOnly != null ? s.trainingIntOnly : (s.internalOnlyDelivered || 0))} + Khusus Mitra ${fmtInt(s.trainingExtOnly != null ? s.trainingExtOnly : (s.externalOnlyDelivered || 0))} + Campuran ${fmtInt(s.trainingMixed != null ? s.trainingMixed : (s.mixedDelivered || 0))}. Sebanyak ${fmtInt(s.inductionDelivered || 0)} sesi Induksi dipisahkan ke Kartu Induksi (total gabungan seluruh sesi = ${fmtInt(s.delivered)}). Aturan deduplikasi: Realisasi & Log (Tgl+Topik), HE Record (Tgl+Jenis HE+Trainer)${s.heDedupedCount > 0 ? `, ${fmtInt(s.heDedupedCount)} sesi ganda digabung` : ''}. Pembanding jadwal: ${fmtInt(s.planned)} dari tab Schedule.`,
         src: 'trainingRealization (Tgl+Topik) + heRecord (Tgl+Jenis HE+Trainer) + trainerActivity vs schedule'
       },
       {
@@ -7325,6 +7703,15 @@
         title: '6. Active Initiatives',
         formula: `Jumlah kelompok program L&D dengan aktivitas atau jadwal berjalan (${fmtInt(i.count)} program): ${initNames}.`,
         src: 'Safety Mandatory · Induksi · HE · Processing · OPP · CDP · General Non-HE'
+      },
+      {
+        title: '7. Induksi (Terpisah dari Training & Safety Mandatory)',
+        formula: (() => {
+          const indC = (c.breakdown || []).find(r => r.key === 'induction') || {};
+          const indP = indC.recTotal > 0 ? calcPct(indC.recDone, indC.recTotal).toFixed(1) + '%' : '—';
+          return `Mencakup General OHSE/OHS Induction, HR Induction, Induksi OPP, HLO, ADR, Mining/Processing Specific, Site Induction, Orientasi & kode PGP-IND-*/MCG-IND-*. Periode ini: ${fmtInt(s.inductionDelivered || 0)} sesi · ${fmtInt(e.inductionUnique || 0)} peserta unik · ${fmtHrs(h.inductionHours || 0)} jam belajar · penyelesaian ${fmtInt(indC.recDone || 0)}/${fmtInt(indC.recTotal || 0)} (${indP}). Induksi TIDAK dihitung ke angka utama Sesi Training maupun Kepatuhan Safety Mandatory (18 Modul JCS).`;
+        })(),
+        src: 'trainingRealization (PGP-IND-* / Induksi) — ditampilkan pada kartu Induksi tersendiri'
       }
     ];
     return `<div class="flex flex-wrap items-center justify-between gap-2">
@@ -7507,6 +7894,21 @@
     if (sumTrendHost) {
       sumTrendHost.innerHTML = svgTrendStackedColumns(model.trendBuckets, model.mode, { idPrefix: 'escSumTr', width: 680, height: 235 });
     }
+    const sumWkHost = document.getElementById('esc-sum-trend-weekly-chart');
+    if (sumWkHost && window.LndWeeklyTimeline) {
+      sumWkHost.innerHTML = window.LndWeeklyTimeline.renderSvg(model.weeklyTimeline, {
+        ariaLabel: 'Timeline Lengkap Peserta Pelatihan Per Minggu (Minggu · Bulan · Tahun)',
+        emptyText: 'Belum ada data bertanggal untuk timeline mingguan lengkap.'
+      });
+      setTxt('esc-sum-trend-weekly-sub', window.LndWeeklyTimeline.summaryText(model.weeklyTimeline, { emptyText: 'Belum ada data bertanggal.' }));
+    }
+    if (window.LndDailyTimeline && document.getElementById('esc-sum-trend-daily-chart')) {
+      window.LndDailyTimeline.renderInto('esc-sum-trend-daily-chart', model.dailyTimeline, {
+        title: 'Ringkasan — Jumlah Peserta & Sesi Training per Hari',
+        ariaLabel: 'Timeline Harian Peserta dan Sesi Training Ringkasan',
+        emptyText: 'Belum ada data pelatihan harian bertanggal.'
+      });
+    }
 
     // 2B. Cakupan Program L&D (Safety Mandatory, Induksi, HE, Non-HE)
     const sumScopeHost = document.getElementById('esc-sum-scope-bars');
@@ -7557,17 +7959,30 @@
       );
     }
 
-    // 3B. Status Refresh Operator (Mining, Processing, Total Gabungan)
+    // 3B. Status Refresh Operator (Mining, Processing, Total Gabungan) + Grafik Kategori HE agar tinggi seimbang dengan Benchmark Departemen
     const sumRefHost = document.getElementById('esc-sum-refresh-donuts');
     if (sumRefHost) {
       const refMpDone = o.refMining.done + o.refProcessing.done;
       const refMpUndone = o.refMining.undone + o.refProcessing.undone;
       const refMpTotal = o.refMining.total + o.refProcessing.total;
+      const sumCatBars = svgHorizontalStackedBars(
+        (o.categoryRows || []).map(r => ({
+          label: r.label.replace('Refresh Operator — ', 'Refresh ').replace(' (Periode)', ''),
+          total: r.total, done: r.done, undone: r.undone
+        })),
+        { idPrefix: 'escSumOpCat', scale: 'percent', limit: 4, width: 520, labelW: 138, valW: 112, ariaLabel: 'Capaian Kategori HE Done vs Undone' }
+      );
       sumRefHost.innerHTML = svgDonutGroup([
         { title: 'Refresh Mining', total: o.refMining.total, done: o.refMining.done, undone: o.refMining.undone, color: CLR.done },
         { title: 'Refresh Processing', total: o.refProcessing.total, done: o.refProcessing.done, undone: o.refProcessing.undone, color: CLR.done },
         { title: 'Refresh Total', sub: 'Mining + Processing', total: refMpTotal, done: refMpDone, undone: refMpUndone, color: CLR.done }
-      ]);
+      ]) + `<div class="rounded border border-[#ECE8E0] bg-[#FAF8F4] p-2.5 flex flex-col gap-1.5">
+        <div class="flex items-center justify-between text-[11px] font-semibold text-[#2B190B] px-1">
+          <span>Capaian per Kategori HE (%)</span>
+          <span class="text-[10px] font-medium text-[#6B7280] tabular-nums">Total ${fmtInt(o.catTotals.total)} op</span>
+        </div>
+        ${sumCatBars}
+      </div>`;
     }
     const sumRefFoot = document.getElementById('esc-sum-refresh-foot');
     if (sumRefFoot) {
@@ -7732,7 +8147,7 @@
       sc.snapshotHeading,
       ...(filterLine ? [filterLine] : []),
       '',
-      `1. TRAINING SESSIONS: ${fmtInt(sc.sessions.delivered)} (Khusus Int: ${fmtInt(sc.sessions.internalOnlyDelivered || 0)} | Khusus Mitra: ${fmtInt(sc.sessions.externalOnlyDelivered || 0)} | Campuran: ${fmtInt(sc.sessions.mixedDelivered || 0)} | ${sc.sessions.plannedSub})`,
+      `1. TRAINING SESSIONS: ${fmtInt(sc.sessions.trainingDelivered != null ? sc.sessions.trainingDelivered : sc.sessions.delivered)} Training + ${fmtInt(sc.sessions.inductionDelivered || 0)} Induksi (Total: ${fmtInt(sc.sessions.delivered)} | ${sc.sessions.plannedSub})`,
       `2. LEARNING HOURS: ${fmtHrs(sc.learningHours.delivered)} hrs participant (Internal: ${fmtHrs(sc.learningHours.internalHours || 0)} hrs | Non-Internal/Mitra: ${fmtHrs(sc.learningHours.externalHours || 0)} hrs | Teaching: ${fmtHrs(sc.learningHours.teachingHours)} hrs)`,
       `3. EMPLOYEES TRAINED: ${fmtInt(sc.employeesTrained.unique)} unique participants (Internal: ${fmtInt(sc.employeesTrained.internalUnique || 0)} org | Non-Internal/Mitra: ${fmtInt(sc.employeesTrained.externalUnique || 0)} org)`,
       `4. ${sc.mandatoryCompliance.label || 'MANDATORY COMPLIANCE'}: ${sc.mandatoryCompliance.target ? sc.mandatoryCompliance.pct.toFixed(1) + '%' : '—'} Internal (${fmtInt(sc.mandatoryCompliance.done)}/${fmtInt(sc.mandatoryCompliance.target)} targets) | Non-Internal Safety Mand.: ${fmtInt(sc.mandatoryCompliance.externalSafetyDone || 0)}/${fmtInt(sc.mandatoryCompliance.externalSafetyTotal || 0)} selesai`,
@@ -8020,7 +8435,8 @@
 
     const filtered = allSessions.filter(s => {
       if (srcF !== 'all' && s.sourceKey !== srcF) return false;
-      if (progF !== 'all' && s.groupKey !== progF) return false;
+      if (progF === 'non_induction') { if (s.groupKey === 'induction') return false; }
+      else if (progF !== 'all' && s.groupKey !== progF) return false;
       if (audF === 'int_only' && s.audienceKind !== 'int_only') return false;
       if (audF === 'ext_only' && s.audienceKind !== 'ext_only') return false;
       if (audF === 'mixed' && s.audienceKind !== 'mixed') return false;
@@ -8245,7 +8661,7 @@
     const monthEl = document.getElementById('esc-sess-month');
     if (searchEl) searchEl.value = '';
     if (srcEl) srcEl.value = ['all', 'real', 'he', 'log'].includes(initialSource) ? initialSource : 'all';
-    if (progEl) progEl.value = ['all', 'safety', 'induction', 'he', 'other'].includes(initialProgram) ? initialProgram : 'all';
+    if (progEl) progEl.value = ['all', 'non_induction', 'safety', 'induction', 'he', 'other'].includes(initialProgram) ? initialProgram : 'all';
     if (audEl) audEl.value = 'all';
     if (monthEl) {
       if (sc && sc.mode === 'year' && Array.isArray(sc.monthlyBreakdown) && sc.monthlyBreakdown.length) {
@@ -8435,11 +8851,13 @@
     const sc = model.scorecard;
     if (!sc) return buildPdfExecBlock(model) + buildPdfTrendCard(model);
     const s = sc.sessions, h = sc.learningHours, e = sc.employeesTrained, c = sc.mandatoryCompliance, a = sc.assessments, i = sc.initiatives;
+    const shortPdfProg = (key, rawLbl) => { const s = String(rawLbl || ''); return key === 'safety' ? 'Safety' : (key === 'induction' ? 'Induksi' : (key === 'he' ? 'HE' : (/processing/i.test(s) ? 'Processing' : (/\bopp\b/i.test(s) ? 'OPP' : (/\bcdp\b/i.test(s) ? 'CDP' : (/non[-\s]?he/i.test(s) ? 'Non-HE' : (key === 'other' ? 'Lainnya' : s))))))); };
     const renderBd = (rows, fmtRow) => {
       const items = (rows || []).map(r => {
+        if (r && r.key === 'induction') return '';
         const res = fmtRow(r);
         if (!res) return '';
-        return `<div class="pdf-esc-bd-row"><span class="pdf-esc-bd-name"><span class="esc-bd-dot is-${esc(r.key)}"></span>${esc(res.label || r.label)}</span><span class="pdf-esc-bd-val">${res.valHtml}</span></div>`;
+        return `<div class="pdf-esc-bd-row"><span class="pdf-esc-bd-name"><span class="esc-bd-dot is-${esc(r.key)}"></span>${esc(shortPdfProg(r.key, res.label || r.label))}</span><span class="pdf-esc-bd-val">${res.valHtml}</span></div>`;
       }).filter(Boolean).join('');
       return items ? `<div class="pdf-esc-bd">${items}</div>` : '';
     };
@@ -8459,37 +8877,67 @@
         ${bdHtml || ''}
       </div>`;
 
-    const sessBadge = s.planned > 0 ? `${fmtInt(Math.round(calcPct(s.delivered, s.planned)))}% vs sched` : '';
-    const sessFoot = [s.realSessions ? `Real ${fmtInt(s.realSessions)}` : '', s.heSessions ? `HE ${fmtInt(s.heSessions)}` : '', s.actSessions ? `Log ${fmtInt(s.actSessions)}` : '', s.mixedDelivered ? `Campuran ${fmtInt(s.mixedDelivered)}` : ''].filter(Boolean).join(' · ');
-    const sessBd = renderBd(s.breakdown, r => (r.key === 'other' && !r.total && !r.planned) ? null : ({ valHtml: `${fmtInt(r.total)} sesi (Kh.Int ${fmtInt(r.intOnly || 0)} · Mitra ${fmtInt(r.extOnly || 0)} · Camp ${fmtInt(r.mixed || 0)})` }));
+    const pdfTrnSess = s.trainingDelivered != null ? s.trainingDelivered : Math.max(0, (s.delivered || 0) - (s.inductionDelivered || 0));
+    const pdfIndSess = s.inductionDelivered || 0;
+    const pdfTrnPlan = s.trainingPlanned != null ? s.trainingPlanned : s.planned;
+    const pdfTrnHrs = h.trainingHours != null ? h.trainingHours : Math.max(0, (h.delivered || 0) - (h.inductionHours || 0));
+    const pdfTrnIntHrs = h.trainingIntHours != null ? h.trainingIntHours : (h.internalHours || 0);
+    const pdfTrnExtHrs = h.trainingExtHours != null ? h.trainingExtHours : (h.externalHours || 0);
+    const pdfTrnTeachHrs = h.trainingTeachHours != null ? h.trainingTeachHours : (h.teachingHours || 0);
+    const pdfTrnUniq = e.trainingUnique != null ? e.trainingUnique : e.unique;
+    const pdfTrnIntUniq = e.trainingIntUnique != null ? e.trainingIntUnique : (e.internalUnique || 0);
+    const pdfTrnExtUniq = e.trainingExtUnique != null ? e.trainingExtUnique : (e.externalUnique || 0);
+    const pdfTrnAttInt = e.trainingAttInt != null ? e.trainingAttInt : (e.internalAttendances || 0);
+    const pdfTrnAttExt = e.trainingAttExt != null ? e.trainingAttExt : (e.externalAttendances || 0);
+    const pdfNonIndInits = (i.list || []).filter(x => x.key !== 'induction');
+    const pdfInitInt = pdfNonIndInits.reduce((sum, x) => sum + (x.internalCount || 0), 0);
+    const pdfInitExt = pdfNonIndInits.reduce((sum, x) => sum + (x.externalCount || 0), 0);
+    const sessBadge = pdfTrnPlan > 0 ? `${fmtInt(Math.round((pdfTrnSess / pdfTrnPlan) * 100))}% vs sched` : (s.planned > 0 ? `${fmtInt(Math.round((pdfTrnSess / s.planned) * 100))}% vs sched` : '');
+    const sessFoot = [s.trainingMixed ? `Campuran ${fmtInt(s.trainingMixed)}` : '', s.heSessions ? `HE ${fmtInt(s.heSessions)}` : '', s.actSessions ? `Log ${fmtInt(s.actSessions)}` : ''].filter(Boolean).join(' · ');
+    const sessBd = renderBd(s.breakdown, r => (r.key === 'other' && !r.total && !r.planned) ? null : ({ valHtml: `${fmtInt(r.total)}` }));
 
-    const hrsBd = renderBd(h.breakdown, r => (r.key === 'other' && !r.total && !r.teachHours) ? null : ({ valHtml: `${fmtHrs(r.total)} j (Int ${fmtHrs(r.intHours)} · Mitra ${fmtHrs(r.extHours)})` }));
+    const hrsBd = renderBd(h.breakdown, r => (r.key === 'other' && !r.total && !r.teachHours) ? null : ({ valHtml: `${fmtHrs(r.total)} j` }));
 
-    const empBd = renderBd(e.breakdown, r => (r.key === 'other' && !r.unique && !r.attDone && !r.logParticipants) ? null : ({ valHtml: r.unique > 0 ? `${fmtInt(r.unique)} org (Int ${fmtInt(r.intUnique)} · Mitra ${fmtInt(r.extUnique)})` : `+${fmtInt(r.logParticipants)} log` }));
+    const empBd = renderBd(e.breakdown, r => (r.key === 'other' && !r.unique && !r.attDone && !r.logParticipants) ? null : ({ valHtml: r.unique > 0 ? `${fmtInt(r.unique)}` : `+${fmtInt(r.logParticipants)}` }));
 
     const compBd = renderBd(c.breakdown, r => {
-      if (r.key === 'safety') {
-        return { valHtml: `Int ${c.target > 0 ? c.pct.toFixed(1) + '%' : '—'} (${fmtInt(c.done)}/${fmtInt(c.target)}) · Mitra ${fmtInt(c.externalSafetyDone || 0)}/${fmtInt(c.externalSafetyTotal || 0)}` };
-      }
+      if (r.key === 'safety') return { valHtml: c.target > 0 ? `${c.pct.toFixed(1)}%` : '—' };
       if (r.key === 'other' && !r.recTotal) return null;
-      const pctTxt = r.recTotal > 0 ? `${calcPct(r.recDone, r.recTotal).toFixed(0)}%` : '—';
-      return { valHtml: `${fmtInt(r.recDone)}/${fmtInt(r.recTotal)} (${pctTxt})` };
+      return { valHtml: r.recTotal > 0 ? `${calcPct(r.recDone, r.recTotal).toFixed(0)}%` : '—' };
     });
 
     const assBadge = a.evalTotal > 0 ? `Lulus ${a.passPct.toFixed(0)}%` : '';
-    const assBd = renderBd(a.breakdown, r => (r.key === 'other' && !r.total) ? null : ({ valHtml: `${fmtInt(r.total)} (Int ${fmtInt(r.intCount)} · Mitra ${fmtInt(r.extCount)})` }));
+    const assBd = renderBd(a.breakdown, r => (r.key === 'other' && !r.total) ? null : ({ valHtml: `${fmtInt(r.total)}` }));
 
     const initDotKey = k => k === 'safety_mandatory' ? 'safety' : (k === 'induction' ? 'induction' : (k === 'he_training' ? 'he' : 'other'));
-    const initRows = (i.list || []).map(x => ({ key: initDotKey(x.key), label: x.shortName || x.title, total: (x.internalCount || 0) + (x.externalCount || 0), intCount: x.internalCount || 0, extCount: x.externalCount || 0 }));
-    const initBd = renderBd(initRows, r => ({ label: r.label, valHtml: `${fmtInt(r.total)} pst (Int ${fmtInt(r.intCount)} · Mitra ${fmtInt(r.extCount)})` }));
+    const initRows = pdfNonIndInits.map(x => ({ key: initDotKey(x.key), label: x.shortName || x.title, total: (x.internalCount || 0) + (x.externalCount || 0), intCount: x.internalCount || 0, extCount: x.externalCount || 0 }));
+    const initBd = renderBd(initRows, r => ({ label: r.label, valHtml: `${fmtInt(r.total)}` }));
 
     const scGridHtml = `<div class="pdf-esc-grid">
-      ${tile('TRAINING SESSIONS', esc(fmtInt(s.delivered)), `${s.plannedSub} (tab Schedule)`, `Kh. ${fmtInt(s.internalOnlyDelivered || 0)}`, `Kh. ${fmtInt(s.externalOnlyDelivered || 0)}`, sessFoot, sessBadge, sessBd)}
-      ${tile('LEARNING HOURS', `${esc(fmtHrs(h.delivered))} <span style="font-size:12px;font-weight:700;color:#526071">hrs</span>`, 'Total participant hours (Man-Hours)', `${fmtHrs(h.internalHours || 0)} j`, `${fmtHrs(h.externalHours || 0)} j`, `Jam ajar instruktur: ${fmtHrs(h.teachingHours)} hrs`, '', hrsBd)}
-      ${tile('EMPLOYEES TRAINED', esc(fmtInt(e.unique)), 'Unique participants (Internal + Mitra)', `${fmtInt(e.internalUnique || 0)} org`, `${fmtInt(e.externalUnique || 0)} org`, `Kehadiran: Int ${fmtInt(e.internalAttendances || 0)} · Mitra ${fmtInt(e.externalAttendances || 0)}${e.logOnlyParticipants > 0 ? ' · +' + fmtInt(e.logOnlyParticipants) + ' log' : ''}`, '', empBd)}
+      ${tile('TRAINING SESSIONS', esc(fmtInt(pdfTrnSess)), `${fmtInt(pdfTrnPlan)} planned (non-induksi · jadwal Schedule)`, `Saja ${fmtInt(s.trainingIntOnly != null ? s.trainingIntOnly : (s.internalOnlyDelivered || 0))}`, `Saja ${fmtInt(s.trainingExtOnly != null ? s.trainingExtOnly : (s.externalOnlyDelivered || 0))}`, sessFoot, sessBadge, sessBd)}
+      ${tile('LEARNING HOURS', `${esc(fmtHrs(pdfTrnHrs))} <span style="font-size:12px;font-weight:700;color:#526071">hrs</span>`, 'Participant hours (non-induksi)', `${fmtHrs(pdfTrnIntHrs)} j`, `${fmtHrs(pdfTrnExtHrs)} j`, `Jam ajar instruktur: ${fmtHrs(pdfTrnTeachHrs)} hrs`, '', hrsBd)}
+      ${tile('EMPLOYEES TRAINED', esc(fmtInt(pdfTrnUniq)), 'Unique participants (non-induksi)', `${fmtInt(pdfTrnIntUniq)} org`, `${fmtInt(pdfTrnExtUniq)} org`, `Hadir: Int ${fmtInt(pdfTrnAttInt)} · Mitra ${fmtInt(pdfTrnAttExt)} (Unik = org berbeda)`, '', empBd)}
       ${tile(c.label || 'MANDATORY COMPLIANCE', c.target > 0 ? `${c.pct.toFixed(1)}%` : '—', c.subLabel || 'Overall completion rate', c.target > 0 ? `${fmtInt(c.done)}/${fmtInt(c.target)} JCS` : '—', `${fmtInt(c.externalSafetyDone || 0)}/${fmtInt(c.externalSafetyTotal || 0)} Safety`, c.addedInPeriod > 0 && sc.mode !== 'all' ? `+${fmtInt(c.addedInPeriod)} penyelesaian wajib periode ini` : '', c.asOfLabel, compBd)}
       ${tile('ASSESSMENTS', esc(fmtInt(a.total)), 'Competency assessments', `${fmtInt(a.internalTotal || 0)} (${fmtInt(a.internalPass || 0)} lulus)`, `${fmtInt(a.externalTotal || 0)} (${fmtInt(a.externalPass || 0)} lulus)`, `${fmtInt(a.online)} Online · ${fmtInt(a.he)} HE / KIMPER`, assBadge, assBd)}
-      ${tile('ACTIVE INITIATIVES', `${fmtInt(i.count)} ${i.count === 1 ? 'program' : 'programs'}`, `${fmtInt(i.count)} programs in progress`, `${fmtInt(i.internalTotal || 0)} pst`, `${fmtInt(i.externalTotal || 0)} pst`, '', '', initBd)}
+      ${tile('ACTIVE INITIATIVES', `${fmtInt(pdfNonIndInits.length)} ${pdfNonIndInits.length === 1 ? 'program' : 'programs'}`, `${fmtInt(pdfNonIndInits.length)} programs in progress`, `${fmtInt(pdfInitInt)} pst`, `${fmtInt(pdfInitExt)} pst`, '', '', initBd)}
+    </div>`;
+
+    const pdfIndSessBd = (s.breakdown || []).find(r => r.key === 'induction') || {};
+    const pdfIndEmpBd = (e.breakdown || []).find(r => r.key === 'induction') || {};
+    const pdfIndHrsBd = (h.breakdown || []).find(r => r.key === 'induction') || {};
+    const pdfIndCompBd = (c.breakdown || []).find(r => r.key === 'induction') || {};
+    const pdfIndPct = (pdfIndCompBd.recTotal || 0) > 0 ? calcPct(pdfIndCompBd.recDone, pdfIndCompBd.recTotal).toFixed(0) + '%' : '—';
+    const pdfIndTopics = (Array.isArray(s.topicSummary) ? s.topicSummary : []).filter(t => t.groupKey === 'induction')
+      .slice(0, 6).map(t => `${t.topic} (${fmtInt(t.sessions)}s · ${fmtInt(t.participants)})`).join(' · ');
+    const pdfIndStripHtml = `<div style="background:#F3FCF7;border:1px solid #B7E4CC;border-left:3.5px solid #15803D;border-radius:5px;padding:6px 9px;display:flex;flex-direction:column;gap:3px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span style="font-size:9.5px;font-weight:700;color:#065F46;text-transform:uppercase;letter-spacing:.04em">● INDUKSI (Site, OHSE, HR &amp; Spesifik Area) — Terpisah dari Training &amp; Safety Mandatory</span>
+        <span style="font-size:9px;font-weight:700;color:#14532D;background:#DCFCE7;border:1px solid #86EFAC;border-radius:3px;padding:1px 6px;font-variant-numeric:tabular-nums">${esc(fmtInt(pdfIndSess))} sesi · ${esc(fmtInt(e.inductionUnique || 0))} org · ${esc(fmtHrs(pdfIndHrsBd.total || 0))} j · ${esc(pdfIndPct)}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:10px;font-size:8.3px;color:#374151;font-variant-numeric:tabular-nums">
+        <span>Kh. Int ${esc(fmtInt(pdfIndSessBd.intOnly || 0))} · Mitra ${esc(fmtInt(pdfIndSessBd.extOnly || 0))} · Camp ${esc(fmtInt(pdfIndSessBd.mixed || 0))} | Unik: Int ${esc(fmtInt(pdfIndEmpBd.intUnique || 0))} · Mitra ${esc(fmtInt(pdfIndEmpBd.extUnique || 0))} | Selesai ${esc(fmtInt(pdfIndCompBd.recDone || 0))}/${esc(fmtInt(pdfIndCompBd.recTotal || 0))}</span>
+        <span style="color:#065F46;font-weight:600">${esc(pdfIndTopics || 'Tidak ada sesi Induksi pada periode ini')}</span>
+      </div>
     </div>`;
 
     const insHtml = `<div class="pdf-insights-row">${buildReportInsights(model).map(it => `<div class="pdf-insight" style="--ins-accent:${it.accent}">
@@ -8498,7 +8946,7 @@
       <span class="pdf-insight-s">${esc(it.sub)}</span>
     </div>`).join('')}</div>`;
 
-    return scGridHtml + insHtml + buildPdfTrendCard(model);
+    return scGridHtml + pdfIndStripHtml + insHtml + buildPdfTrendCard(model);
   }
 
   function buildPdfYearlyMonthlyBody(model) {
@@ -8578,6 +9026,150 @@
     </div>`;
   }
 
+  function buildPdfDailyTimelinePages(model) {
+    const dt = model.dailyTimeline;
+    if (!dt || !dt.months || !dt.months.length || !window.LndDailyTimeline) return [];
+    const focusMonth = dt.months.find(x => x.monthKey === dt.defaultMonthKey) || dt.months[dt.months.length - 1];
+    if (!focusMonth || !focusMonth.activeDayCount) return [];
+    const svgHtml = typeof window.LndDailyTimeline.renderStaticSvg === 'function'
+      ? window.LndDailyTimeline.renderStaticSvg(dt, focusMonth.monthKey, {
+          width: 920,
+          plotHeight: 148,
+          ariaLabel: `PDF Grafik Timeline Harian ${focusMonth.fullLabel}`
+        })
+      : '';
+    const tblHtml = typeof window.LndDailyTimeline.renderDailyRecapTableHtml === 'function'
+      ? window.LndDailyTimeline.renderDailyRecapTableHtml(dt, focusMonth.monthKey, { tableClass: 'pdf-tbl' })
+      : '';
+    const chartCard = svgHtml ? `
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div>
+            <div class="pdf-card-title">Grafik Timeline Harian — Jumlah Peserta &amp; Sesi per Hari (${esc(focusMonth.fullLabel)})</div>
+            <div class="pdf-card-sub">Fokus bulan ${focusMonth.isCurrentMonth ? 'berjalan' : 'terpilih'} · Tanpa pemisahan Done/Undone · Total ${fmtInt(focusMonth.activeDayCount)} hari aktif</div>
+          </div>
+          <div class="pdf-legend">
+            <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#1D3B2F"></span>Jumlah Peserta</span>
+            <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#F8ECD0;border:1px solid #B8862D"></span>Jumlah Sesi/Hari (Ns)</span>
+          </div>
+        </div>
+        <div class="pdf-svg-wrap">${svgHtml}</div>
+      </div>` : '';
+    const tblCard = tblHtml ? `
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div>
+            <div class="pdf-card-title">Rekap Data Harian (${esc(focusMonth.fullLabel)})</div>
+            <div class="pdf-card-sub">Seluruh data harian lintas bulan tersedia pada sheet "Timeline Harian" di ekspor Excel</div>
+          </div>
+        </div>
+        <div class="pdf-tbl-wrap">${tblHtml}</div>
+      </div>` : '';
+    return [{
+      isHero: false,
+      tag: `Timeline Harian (${focusMonth.shortLabel})`,
+      widths: [800, 880, 960, 1040],
+      bodyHtml: `
+        <div class="pdf-sec-banner">
+          <div>
+            <div class="pdf-sec-banner-title">Timeline Harian — Jumlah Peserta &amp; Sesi per Hari (${esc(focusMonth.fullLabel)})</div>
+            <div class="pdf-sec-banner-sub">${fmtInt(focusMonth.activeDayCount)} hari aktif · ${fmtInt(focusMonth.sessions)} sesi · ${fmtInt(focusMonth.total)} peserta${focusMonth.hours > 0 ? ' · ' + fmtHrs(focusMonth.hours) + ' jam belajar' : ''}</div>
+          </div>
+          <span class="pdf-sec-banner-badge">${esc(focusMonth.fullLabel)}${focusMonth.isCurrentMonth ? ' · Berjalan' : ''}</span>
+        </div>
+        ${chartCard}
+        ${tblCard}`
+    }];
+  }
+
+  function buildPdfWeeklyTimelinePages(model) {
+    const tl = model.weeklyTimeline;
+    if (!tl || !tl.weeks || !tl.weeks.length || !window.LndWeeklyTimeline) return [];
+    const sub = window.LndWeeklyTimeline.summaryText(tl);
+    const svgHtml = window.LndWeeklyTimeline.renderSvg(tl, {
+      pdf: true,
+      width: tl.weeks.length <= 65 ? 920 : 1240,
+      plotHeight: 155,
+      ariaLabel: 'PDF Timeline Lengkap Per Minggu (Minggu · Bulan · Tahun)'
+    });
+    const allMonths = Array.isArray(tl.months) ? tl.months : [];
+    const firstChunkSize = 24;
+    const nextChunkSize = 36;
+    const chunks = [];
+    if (allMonths.length <= firstChunkSize) {
+      chunks.push(allMonths);
+    } else {
+      chunks.push(allMonths.slice(0, firstChunkSize));
+      for (let i = firstChunkSize; i < allMonths.length; i += nextChunkSize) {
+        chunks.push(allMonths.slice(i, i + nextChunkSize));
+      }
+    }
+    const rangeTxt = arr => {
+      if (!arr || !arr.length) return '';
+      const a = arr[0], b = arr[arr.length - 1];
+      return `${a.shortLabel} ${a.year} – ${b.shortLabel} ${b.year}`;
+    };
+
+    const out = [];
+    chunks.forEach((chunk, ci) => {
+      const isFirst = ci === 0;
+      const isLast = ci === chunks.length - 1;
+      const matrixHtml = window.LndWeeklyTimeline.renderRecapMatrixHtml(tl, {
+        tableClass: 'pdf-tbl',
+        months: chunk,
+        showFooter: isLast
+      });
+      const chunkLbl = chunks.length > 1 ? ` (${rangeTxt(chunk)} · Bag. ${ci + 1}/${chunks.length})` : '';
+      const chartPart = isFirst ? `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">Timeline Lengkap Per Minggu — Kelompok Minggu · Bulan · Tahun</div>
+          <div class="pdf-sec-banner-sub">${esc(sub)}</div>
+        </div>
+        <span class="pdf-sec-banner-badge">${esc(tl.rangeLabel)}</span>
+      </div>
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div>
+            <div class="pdf-card-title">Grafik Timeline Mingguan Lengkap (Dikelompokkan: Minggu · Bulan · Tahun)</div>
+            <div class="pdf-card-sub">Gabungan Realisasi Training, Instruktur HE &amp; Log Aktivitas · Sorotan emas menandai periode laporan aktif (${esc(model.bounds.label)})</div>
+          </div>
+          <div class="pdf-legend">
+            <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#1D3B2F"></span>Jumlah Peserta</span>
+            <span class="pdf-lg"><span class="pdf-lg-dot" style="background:#F8ECD0;border:1px solid #B8862D"></span>Periode Aktif</span>
+          </div>
+        </div>
+        <div class="pdf-svg-wrap">${svgHtml}</div>
+      </div>` : `
+      <div class="pdf-sec-banner">
+        <div>
+          <div class="pdf-sec-banner-title">Lanjutan Rekap Matriks Mingguan (W1–W5)${esc(chunkLbl)}</div>
+          <div class="pdf-sec-banner-sub">${esc(sub)}</div>
+        </div>
+        <span class="pdf-sec-banner-badge">${esc(rangeTxt(chunk))}</span>
+      </div>`;
+
+      out.push({
+        isHero: false,
+        tag: isFirst
+          ? `Timeline Lengkap Per Minggu${chunks.length > 1 ? ` (Bag. 1/${chunks.length})` : ' (Minggu · Bulan · Tahun)'}`
+          : `Rekap Matriks Mingguan (Bag. ${ci + 1}/${chunks.length})`,
+        bodyHtml: `${chartPart}
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div>
+            <div class="pdf-card-title">Rekap Matriks Mingguan (W1–W5) per Bulan &amp; Tahun${esc(chunkLbl)}</div>
+            <div class="pdf-card-sub">W1: Tgl 1–7 · W2: Tgl 8–14 · W3: Tgl 15–21 · W4: Tgl 22–28 · W5: Tgl 29–Akhir Bulan</div>
+          </div>
+        </div>
+        <div class="pdf-tbl-wrap">${matrixHtml}</div>
+      </div>`,
+        widths: [760, 840, 920, 1000]
+      });
+    });
+    return out;
+  }
+
   function buildPdfComplianceMainBody(model) {
     const c = model.compliance;
     const badgeTxt = `Kepatuhan ${fmtPct(c.pct, c.target > 0)} · Realisasi ${fmtPct(c.realPct, c.realTotal > 0)}`;
@@ -8602,6 +9194,26 @@
           <td class="num">${pdfPctPill(d.pct, d.target > 0)}</td>
         </tr>`).join('')
       : '<tr><td colspan="7" class="ctr mute">Belum ada data kepatuhan departemen.</td></tr>';
+
+    const pdfCumKey = c.scope === 'all' ? 'all' : 'safety';
+    const pdfCumSrc = window.TRAINING_MATRIX_TREND && window.TRAINING_MATRIX_TREND[pdfCumKey];
+    const pdfCumSvg = (pdfCumSrc && typeof window.renderLndCumulativeTrendSvg === 'function')
+      ? window.renderLndCumulativeTrendSvg(pdfCumSrc, { idPrefix: 'pdfCumTr', width: 920, height: 190, decimals: 2, color: '#3B6694', ariaLabel: 'PDF Completion Trend Kumulatif' })
+      : '';
+    const pdfCumData = (pdfCumSrc && typeof window.buildLndCumulativeTrendData === 'function')
+      ? window.buildLndCumulativeTrendData(pdfCumSrc, { maxPoints: 24 })
+      : null;
+    const pdfCumCard = pdfCumSvg ? `
+      <div class="pdf-card">
+        <div class="pdf-card-head">
+          <div>
+            <div class="pdf-card-title">${pdfCumKey === 'safety' ? 'Safety Mandatory' : 'All Internal Matrix'} Completion Trend (Cumulative %)</div>
+            <div class="pdf-card-sub">${pdfCumData ? `${fmtInt(pdfCumData.last.count)} dari ${fmtInt(pdfCumData.target)} target • ${pdfCumData.last.pct.toFixed(2)}% per ${pdfCumData.last.date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}` : ''}</div>
+          </div>
+          <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#3B6694"></span>Completion % (2 desimal)</span></div>
+        </div>
+        <div class="pdf-svg-wrap">${pdfCumSvg}</div>
+      </div>` : '';
 
     return `
       <div class="pdf-sec-banner">
@@ -8637,6 +9249,7 @@
           </div>
         </div>
       </div>
+      ${pdfCumCard}
       <div class="pdf-card">
         <div class="pdf-card-head">
           <div class="pdf-card-title">Tabel Lengkap Kepatuhan per Departemen (Matriks JCS Internal)</div>
@@ -9400,6 +10013,14 @@
       widths: [820, 900, 980]
     });
 
+    if (model.weeklyTimeline && model.weeklyTimeline.weeks && model.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) {
+      buildPdfWeeklyTimelinePages(model).forEach(wp => pages.push(wp));
+    }
+
+    if (model.dailyTimeline && window.LndDailyTimeline) {
+      buildPdfDailyTimelinePages(model).forEach(dp => pages.push(dp));
+    }
+
     if (model.mode === 'year' && model.scorecard && Array.isArray(model.scorecard.monthlyBreakdown) && model.scorecard.monthlyBreakdown.length) {
       pages.push({
         isHero: false,
@@ -9490,6 +10111,17 @@
           widths: [880, 960, 1060]
         });
       }
+    }
+
+    if (sec.mitra && model.mitra && typeof window.__mitraPdfPages === 'function') {
+      window.__mitraPdfPages(model.mitra, { prefix: '05' }).forEach(mp => {
+        pages.push({
+          isHero: false,
+          tag: mp.tag,
+          bodyHtml: mp.bodyHtml,
+          widths: mp.widths || [800, 880, 980]
+        });
+      });
     }
 
     return wrapPdfSheets(pages, {
@@ -9631,10 +10263,56 @@
     }
   }
 
+  function applyPdfOrientationDom() {
+    const isLand = RPT_STATE.pdfOrientation === 'landscape';
+    let st = document.getElementById('pdf-dynamic-page-style');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'pdf-dynamic-page-style';
+      document.head.appendChild(st);
+    }
+    st.textContent = `@media print { @page { size: A4 ${isLand ? 'landscape' : 'portrait'}; margin: 4mm; } }`;
+    const root = document.getElementById('rpt-pdf-print-root');
+    if (root) {
+      root.classList.toggle('is-landscape', isLand);
+      root.querySelectorAll('.pdf-sheet').forEach(sh => sh.classList.toggle('is-landscape', isLand));
+    }
+    document.querySelectorAll('[data-pdf-orient]').forEach(btn => {
+      const on = btn.getAttribute('data-pdf-orient') === (isLand ? 'landscape' : 'portrait');
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  window.setPdfOrientation = function (orient) {
+    const next = orient === 'landscape' ? 'landscape' : 'portrait';
+    RPT_STATE.pdfOrientation = next;
+    try { localStorage.setItem('pani_pdf_orient', next); } catch (e) {}
+    applyPdfOrientationDom();
+    const modal = document.getElementById('rpt-pdf-preview-modal');
+    if (modal && !modal.classList.contains('hidden') && pdfPreviewPagesMeta && pdfPreviewPagesMeta.length) {
+      const pagesEl = document.getElementById('rpt-pdf-prev-pages');
+      if (pagesEl) pagesEl.textContent = `${pdfPreviewPagesMeta.length} Halaman A4 ${next === 'landscape' ? 'Landscape' : 'Portrait'}`;
+      renderPdfPreviewClones(pdfPreviewPagesMeta);
+    }
+  };
+
+  try {
+    const savedOrient = localStorage.getItem('pani_pdf_orient');
+    if (savedOrient === 'landscape' || savedOrient === 'portrait') RPT_STATE.pdfOrientation = savedOrient;
+  } catch (e) {}
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPdfOrientationDom);
+    else applyPdfOrientationDom();
+  }
+
   function fitPdfSheets(rootEl, pagesMeta) {
     if (!rootEl) return;
+    const isLand = RPT_STATE.pdfOrientation === 'landscape';
+    rootEl.classList.toggle('is-landscape', isLand);
     const sheets = rootEl.querySelectorAll('.pdf-sheet');
     sheets.forEach((sheet, idx) => {
+      sheet.classList.toggle('is-landscape', isLand);
       // Isolasi ID SVG agar tidak bentrok dengan grafik tersembunyi di #panel-report / #panel-summary
       sheet.querySelectorAll('svg').forEach((svgEl, sIdx) => {
         if (!svgEl.dataset.pdfIdsIsolated) {
@@ -9649,17 +10327,21 @@
       if (!stage || !canvas) return;
 
       const sheetRect = sheet.getBoundingClientRect();
-      const sheetH = Math.max(sheet.clientHeight || 0, sheetRect.height || 0) || 1036;
+      const sheetH = Math.max(sheet.clientHeight || 0, sheetRect.height || 0) || (isLand ? 760 : 1088);
       const hdrH = hdr ? hdr.getBoundingClientRect().height : 36;
-      const ftrH = ftr ? ftr.getBoundingClientRect().height : 18;
-      const availH = Math.max(200, Math.floor(sheetH - hdrH - ftrH - 10));
+      const ftrH = ftr ? ftr.getBoundingClientRect().height : 16;
+      const availH = Math.max(200, Math.floor(sheetH - hdrH - ftrH - 8));
       stage.style.height = availH + 'px';
       const stageRect = stage.getBoundingClientRect();
-      const availW = Math.max(300, Math.floor(stageRect.width || stage.clientWidth || sheet.clientWidth || 700));
+      const availW = Math.max(300, Math.floor(stageRect.width || stage.clientWidth || sheet.clientWidth || (isLand ? 1092 : 763)));
 
-      const widths = (pagesMeta && pagesMeta[idx] && pagesMeta[idx].widths) || [840, 920, 1020];
+      const baseWidths = (pagesMeta && pagesMeta[idx] && pagesMeta[idx].widths) || [840, 920, 1020];
+      const widths = isLand
+        ? Array.from(new Set([Math.max(1060, availW), 1140, 1240, 1360, 1480])).sort((a, b) => a - b)
+        : Array.from(new Set([Math.max(720, availW), 800, ...baseWidths, 1100])).sort((a, b) => a - b);
       let bestW = widths[0];
       let bestScore = -1;
+      let bestFill = -1;
       let bestOverflow = Infinity;
       let bestMaxRatio = Infinity;
 
@@ -9672,25 +10354,47 @@
         const h = Math.max(1, canvas.scrollHeight);
         const effW = Math.max(w, canvas.scrollWidth);
         const s = Math.min(availW / effW, availH / h, 1);
+        const fillW = (effW * s) / availW;
         const ov = measurePdfTableOverflow(canvas);
+        const betterScore = (s > bestScore + 0.015) || (Math.abs(s - bestScore) <= 0.015 && fillW > bestFill);
         const isBetter = (ov.overflowCount === 0 && bestOverflow > 0)
-          || (ov.overflowCount === 0 && bestOverflow === 0 && s > bestScore)
+          || (ov.overflowCount === 0 && bestOverflow === 0 && betterScore)
           || (ov.overflowCount > 0 && bestOverflow > 0 && (
             ov.maxRatio < bestMaxRatio - 0.015
-            || (Math.abs(ov.maxRatio - bestMaxRatio) <= 0.015 && s > bestScore)
+            || (Math.abs(ov.maxRatio - bestMaxRatio) <= 0.015 && betterScore)
           ));
         if (isBetter) {
           bestW = w;
           bestScore = s;
+          bestFill = fillW;
           bestOverflow = ov.overflowCount;
           bestMaxRatio = ov.maxRatio;
         }
       }
 
+      // Pass 2: Bila halaman terbatas tinggi sehingga menyisakan margin kiri/kanan lebar, lebarkan kanvas agar isi penuh sejajar header
       canvas.style.width = bestW + 'px';
-      const finalH = Math.max(1, canvas.scrollHeight);
-      const finalW = Math.max(bestW, canvas.scrollWidth);
-      const scale = Math.max(0.35, Math.min(availW / finalW, availH / finalH, 1) * 0.965);
+      let finalH = Math.max(1, canvas.scrollHeight);
+      let finalW = Math.max(bestW, canvas.scrollWidth);
+      let rawScale = Math.min(availW / finalW, availH / finalH, 1);
+      const maxCapW = isLand ? 1680 : 1340;
+      if ((finalW * rawScale) < availW * 0.94 && rawScale < 0.99) {
+        const targetW = Math.min(maxCapW, Math.max(bestW + 40, Math.floor(availW / rawScale)));
+        canvas.style.width = targetW + 'px';
+        const h2 = Math.max(1, canvas.scrollHeight);
+        const w2 = Math.max(targetW, canvas.scrollWidth);
+        const s2 = Math.min(availW / w2, availH / h2, 1);
+        if (s2 >= rawScale * 0.96 && (w2 * s2) > (finalW * rawScale)) {
+          bestW = targetW;
+          finalH = h2;
+          finalW = w2;
+          rawScale = s2;
+        } else {
+          canvas.style.width = bestW + 'px';
+        }
+      }
+
+      const scale = Math.min(availW / finalW, availH / finalH, 1) * 0.992;
 
       // Gunakan transform scale secara seragam di semua browser agar layout antara pratinjau & cetak 100% identik
       canvas.style.zoom = '';
@@ -9725,17 +10429,20 @@
     const printRoot = document.getElementById('rpt-pdf-print-root');
     if (!stage || !printRoot || !pages || !pages.length) return;
 
+    applyPdfOrientationDom();
+    const isLand = RPT_STATE.pdfOrientation === 'landscape';
     printRoot.classList.add('is-measuring');
     fitPdfSheets(printRoot, pages);
 
     const scrollBox = document.getElementById('rpt-pdf-preview-scroll');
-    const maxPreviewW = Math.min(820, Math.max(320, (scrollBox ? scrollBox.clientWidth : window.innerWidth) - 44));
+    const maxPreviewW = Math.min(isLand ? 1120 : 960, Math.max(320, (scrollBox ? scrollBox.clientWidth : window.innerWidth) - 36));
+    const orientLbl = isLand ? 'A4 Landscape' : 'A4 Portrait';
 
     stage.innerHTML = '';
     const builtSheets = Array.from(printRoot.querySelectorAll('.pdf-sheet'));
     builtSheets.forEach((sheet, idx) => {
-      const sheetW = sheet.offsetWidth || 726;
-      const sheetH = sheet.offsetHeight || 1036;
+      const sheetW = sheet.offsetWidth || (isLand ? 1092 : 763);
+      const sheetH = sheet.offsetHeight || (isLand ? 760 : 1088);
       const viewScale = Math.min(1, maxPreviewW / sheetW);
       const frame = document.createElement('div');
       frame.className = 'pdf-preview-frame';
@@ -9743,7 +10450,7 @@
 
       const bar = document.createElement('div');
       bar.className = 'pdf-preview-label';
-      bar.innerHTML = `<span>Halaman ${idx + 1} / ${builtSheets.length} — ${esc(pages[idx].tag)}</span><span style="opacity:.8;font-size:10px">A4 Portrait · Fit ${Math.round(Number(sheet.getAttribute('data-pdf-scale') || 0.78) * 100)}%</span>`;
+      bar.innerHTML = `<span>Halaman ${idx + 1} / ${builtSheets.length} — ${esc(pages[idx].tag)}</span><span style="opacity:.8;font-size:10px">${orientLbl} · Fit ${Math.round(Number(sheet.getAttribute('data-pdf-scale') || 0.78) * 100)}%</span>`;
 
       const innerWrap = document.createElement('div');
       innerWrap.style.width = Math.round(sheetW * viewScale) + 'px';
@@ -9769,6 +10476,33 @@
     });
 
     printRoot.classList.remove('is-measuring');
+  }
+
+  function syncPrintRootFromPreview() {
+    const stage = document.getElementById('rpt-pdf-preview-stage');
+    const printRoot = document.getElementById('rpt-pdf-print-root');
+    if (!stage || !printRoot) return 0;
+    const previewSheets = Array.from(stage.querySelectorAll('.pdf-sheet'));
+    if (!previewSheets.length) return 0;
+    const isLand = RPT_STATE.pdfOrientation === 'landscape';
+    printRoot.innerHTML = '';
+    printRoot.classList.toggle('is-landscape', isLand);
+    previewSheets.forEach((pSheet, idx) => {
+      const sheetCopy = pSheet.cloneNode(true);
+      // Hapus hanya transform skala tampilan layar pratinjau (viewScale); pertahankan ukuran & skala .pdf-canvas yang persis sama!
+      sheetCopy.style.transform = '';
+      sheetCopy.style.transformOrigin = '';
+      sheetCopy.style.width = '';
+      sheetCopy.style.height = '';
+      sheetCopy.style.margin = '';
+      sheetCopy.classList.toggle('is-landscape', isLand);
+      // Isolasi ulang ID SVG agar tidak bentrok dengan DOM pratinjau yang tersembunyi saat print
+      sheetCopy.querySelectorAll('svg').forEach((svgEl, sIdx) => {
+        isolatePreviewSvgIds(svgEl, `prn_${idx}_${sIdx}_`);
+      });
+      printRoot.appendChild(sheetCopy);
+    });
+    return previewSheets.length;
   }
 
   function cleanupPdfPrintMode() {
@@ -9806,9 +10540,10 @@
     if (printRoot) printRoot.innerHTML = pages.map(p => p.html).join('');
 
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    setTxt('rpt-pdf-prev-title', opts.modalTitle || 'Pratinjau Dokumen PDF (A4 Portrait · Auto-Fit)');
-    setTxt('rpt-pdf-prev-sub', `${opts.title} · ${opts.label} · A4 Portrait (auto-fit tanpa terpotong)`);
-    setTxt('rpt-pdf-prev-pages', `${pages.length} Halaman A4 Portrait`);
+    const orientLbl = RPT_STATE.pdfOrientation === 'landscape' ? 'A4 Landscape' : 'A4 Portrait';
+    setTxt('rpt-pdf-prev-title', opts.modalTitle || `Pratinjau Dokumen PDF (${orientLbl} · Auto-Fit)`);
+    setTxt('rpt-pdf-prev-sub', `${opts.title} · ${opts.label} · ${orientLbl} (auto-fit tanpa terpotong)`);
+    setTxt('rpt-pdf-prev-pages', `${pages.length} Halaman ${orientLbl}`);
 
     modal.classList.remove('hidden');
     if (document.body) document.body.style.overflow = 'hidden';
@@ -9831,9 +10566,10 @@
     }
 
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    setTxt('rpt-pdf-prev-title', 'Pratinjau Dokumen PDF Laporan (A4 Portrait · Auto-Fit)');
-    setTxt('rpt-pdf-prev-sub', `${model.bounds.title} · ${model.bounds.label} · A4 Portrait (auto-fit tanpa terpotong)`);
-    setTxt('rpt-pdf-prev-pages', `${pages.length} Halaman A4 Portrait`);
+    const orientLbl = RPT_STATE.pdfOrientation === 'landscape' ? 'A4 Landscape' : 'A4 Portrait';
+    setTxt('rpt-pdf-prev-title', `Pratinjau Dokumen PDF Laporan (${orientLbl} · Auto-Fit)`);
+    setTxt('rpt-pdf-prev-sub', `${model.bounds.title} · ${model.bounds.label} · ${orientLbl} (auto-fit tanpa terpotong)`);
+    setTxt('rpt-pdf-prev-pages', `${pages.length} Halaman ${orientLbl}`);
 
     modal.classList.remove('hidden');
     if (document.body) document.body.style.overflow = 'hidden';
@@ -9894,13 +10630,34 @@
     window.addEventListener('beforeprint', () => {
       const panel = document.getElementById('panel-report');
       const mekPanel = document.getElementById('panel-mekanikal');
+      const mitraPanel = document.getElementById('panel-mitra');
       const pdfModal = document.getElementById('rpt-pdf-preview-modal');
       const modalOpen = Boolean(pdfModal && !pdfModal.classList.contains('hidden'));
-      if (modalOpen && activeCustomPdfMeta && activeCustomPdfMeta.pages && document.body && !document.body.classList.contains('rpt-pdf-active')) {
+      applyPdfOrientationDom();
+      if (modalOpen && pdfPreviewPagesMeta && pdfPreviewPagesMeta.length && document.body && !document.body.classList.contains('rpt-pdf-active')) {
         if (pdfPrevTitle === null) pdfPrevTitle = document.title;
-        document.title = activeCustomPdfMeta.fileTitle || 'Laporan_Mekanikal';
-        preparePdfPagesIntoRoot(activeCustomPdfMeta.pages);
+        if (activeCustomPdfMeta && activeCustomPdfMeta.fileTitle) {
+          document.title = activeCustomPdfMeta.fileTitle;
+        } else {
+          const mCur = lastReportModel || buildReportModel(window.EXCEL_DATA || {});
+          document.title = `Laporan_LnD_${mCur.bounds.shortFile}`;
+        }
+        // Gunakan halaman persis seperti yang tampil di Pratinjau Dokumen (tanpa membangun ulang)
+        if (!syncPrintRootFromPreview()) {
+          preparePdfPagesIntoRoot(activeCustomPdfMeta ? activeCustomPdfMeta.pages : pdfPreviewPagesMeta);
+        }
         document.body.classList.add('rpt-pdf-active');
+        return;
+      }
+      if (!modalOpen && mitraPanel && !mitraPanel.classList.contains('hidden') && typeof window.__mitraPdfPages === 'function' && typeof window.__mitraCurrentModel === 'function') {
+        const mm = window.__mitraCurrentModel();
+        const mPages = wrapPdfSheets(window.__mitraPdfPages(mm, { prefix: '' }).map((sp, i) => ({
+          isHero: i === 0, tag: sp.tag, bodyHtml: sp.bodyHtml, widths: sp.widths
+        })), { kicker: 'LAPORAN MONITORING MITRA & KONTRAKTOR', title: 'Laporan Monitoring Mitra & Kontraktor — Pani Gold Project', label: `${mm.periodLabel} · ${mm.companyLabel}`, generatedAt: new Date() });
+        if (pdfPrevTitle === null) pdfPrevTitle = document.title;
+        document.title = 'Laporan_Mitra_Kontraktor_Pani_Gold_Project';
+        preparePdfPagesIntoRoot(mPages);
+        if (document.body) document.body.classList.add('rpt-pdf-active');
         return;
       }
       if (!modalOpen && mekPanel && !mekPanel.classList.contains('hidden') && typeof window.__mekanikalPdfPages === 'function' && (typeof window.__mekanikalCurrentModel === 'function' || typeof window.__mekanikalReportModel === 'function')) {
@@ -9939,10 +10696,16 @@
     const pdfModal = document.getElementById('rpt-pdf-preview-modal');
     const modalOpen = Boolean(pdfModal && !pdfModal.classList.contains('hidden'));
     let pageCount = 0;
-    if (modalOpen && activeCustomPdfMeta && activeCustomPdfMeta.pages) {
-      pageCount = preparePdfPagesIntoRoot(activeCustomPdfMeta.pages);
+    if (modalOpen && pdfPreviewPagesMeta && pdfPreviewPagesMeta.length) {
+      // Cetak persis sama dengan halaman yang sedang ditampilkan di Pratinjau Dokumen (tidak dibangun/diukur ulang)
+      pageCount = syncPrintRootFromPreview() || preparePdfPagesIntoRoot(activeCustomPdfMeta ? activeCustomPdfMeta.pages : pdfPreviewPagesMeta);
       if (pdfPrevTitle === null) pdfPrevTitle = document.title;
-      document.title = activeCustomPdfMeta.fileTitle || 'Asesmen_Mekanikal';
+      if (activeCustomPdfMeta && activeCustomPdfMeta.fileTitle) {
+        document.title = activeCustomPdfMeta.fileTitle;
+      } else {
+        const mCur = lastReportModel || buildReportModel(window.EXCEL_DATA || {});
+        document.title = `Laporan_LnD_${mCur.bounds.shortFile}`;
+      }
     } else {
       activeCustomPdfMeta = null;
       renderReportDashboard(window.EXCEL_DATA || {});
@@ -9951,6 +10714,7 @@
       if (pdfPrevTitle === null) pdfPrevTitle = document.title;
       document.title = `Laporan_LnD_${model.bounds.shortFile}`;
     }
+    applyPdfOrientationDom();
     if (document.body) document.body.classList.add('rpt-pdf-active');
     try {
       window.print();
@@ -9960,7 +10724,8 @@
       return;
     }
     if (pageCount > 0) {
-      notify(`Dokumen PDF disiapkan (${pageCount} halaman A4 Portrait, auto-fit).`, 'success');
+      const orientLbl = RPT_STATE.pdfOrientation === 'landscape' ? 'A4 Landscape' : 'A4 Portrait';
+      notify(`Dokumen PDF disiapkan (${pageCount} halaman ${orientLbl}, auto-fit).`, 'success');
     }
   };
 
@@ -10000,6 +10765,332 @@
         .catch(fallbackCopy);
     } else {
       fallbackCopy();
+    }
+  };
+  // =========================================================================
+  // MODAL DETAIL IKON MATA (Pelatihan, Departemen & Breakdown Bulanan)
+  // =========================================================================
+  window.closeLndEyeDetailModal = function () {
+    const m = document.getElementById('lnd-eye-detail-modal');
+    if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') {
+        const m = document.getElementById('lnd-eye-detail-modal');
+        if (m && !m.classList.contains('hidden')) window.closeLndEyeDetailModal();
+      }
+    });
+  }
+
+  window.openLndEyeDetail = function (kind, keyOrIdx, extra) {
+    const modal = document.getElementById('lnd-eye-detail-modal');
+    if (!modal) return;
+    const badgeEl = document.getElementById('lnd-eye-modal-badge');
+    const codeEl = document.getElementById('lnd-eye-modal-code');
+    const titleEl = document.getElementById('lnd-eye-modal-title');
+    const subEl = document.getElementById('lnd-eye-modal-sub');
+    const bodyEl = document.getElementById('lnd-eye-modal-body');
+    const actEl = document.getElementById('lnd-eye-modal-actions');
+
+    const statBox = (lbl, val, cls, sub) => `<div class="rounded-lg border border-[#E7E2D6] bg-[#FAF9F5] p-2.5 text-center">
+      <div class="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">${esc(lbl)}</div>
+      <div class="text-base font-bold tabular-nums mt-0.5 ${cls || 'text-[#1D3B2F]'}">${val}</div>
+      ${sub ? `<div class="text-[10px] text-[#6B7280] mt-0.5">${esc(sub)}</div>` : ''}
+    </div>`;
+
+    const showModal = ({ badge, badgeCls, code, title, sub, bodyHtml, actionsHtml }) => {
+      if (badgeEl) {
+        badgeEl.textContent = badge || 'Detail';
+        badgeEl.className = 'inline-flex px-2 py-0.5 rounded border text-[10.5px] font-semibold ' + (badgeCls || 'bg-[#ECFDF5] border-[#BBF7D0] text-[#065F46]');
+      }
+      if (codeEl) {
+        codeEl.textContent = code || '';
+        codeEl.classList.toggle('hidden', !code);
+      }
+      if (titleEl) titleEl.textContent = title || '—';
+      if (subEl) subEl.textContent = sub || '';
+      if (bodyEl) bodyEl.innerHTML = bodyHtml || '';
+      if (actEl) actEl.innerHTML = actionsHtml || '';
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    };
+
+    if (kind === 'manpower') {
+      const rows = window.__lndSummaryManpowerRows || [];
+      const d = rows[Number(keyOrIdx)];
+      if (!d) return;
+      const intPct = d.total ? (d.internal / d.total) * 100 : 0;
+      const mitPct = d.total ? (d.mitra / d.total) * 100 : 0;
+      showModal({
+        badge: 'Manpower Departemen',
+        title: d.name,
+        sub: `Kontribusi ${d.share.toFixed(1)}% dari total ${fmtInt(d.grandTotal)} personel aktif`,
+        bodyHtml: `
+          <div class="grid grid-cols-3 gap-2">
+            ${statBox('Total Aktif', fmtInt(d.total), 'text-[#1D3B2F]')}
+            ${statBox('Internal', fmtInt(d.internal), 'text-[#1D3B2F]', intPct.toFixed(1) + '%')}
+            ${statBox('Mitra', fmtInt(d.mitra), 'text-[#8A5F0F]', mitPct.toFixed(1) + '%')}
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between text-[11px] font-semibold"><span>Proporsi Internal vs Mitra</span><span class="tabular-nums">${intPct.toFixed(1)}% / ${mitPct.toFixed(1)}%</span></div>
+            <div class="h-3 rounded-full bg-[#EFECE6] overflow-hidden flex">
+              <div class="h-full bg-[#1D3B2F]" style="width:${intPct.toFixed(1)}%"></div>
+              <div class="h-full bg-[#B8862D]" style="width:${mitPct.toFixed(1)}%"></div>
+            </div>
+          </div>`,
+        actionsHtml: `<button type="button" onclick="closeLndEyeDetailModal(); jumpToEmpMatrixDept(${JSON.stringify(d.name).replace(/"/g, '&quot;')})" class="px-3 py-1.5 rounded-md border border-[#D8D3C8] bg-white hover:bg-[#F3F1EC] text-xs font-semibold text-[#1D3B2F] cursor-pointer">Buka Matriks Karyawan ↗</button>`
+      });
+      return;
+    }
+
+    if (kind === 'summary-safety') {
+      const rows = window.__lndSummarySafetyRows || [];
+      const r = rows[Number(keyOrIdx)];
+      if (!r) return;
+      const depts = (r.deptBreakdown || []).slice().sort((a, b) => (b.pending || b.undone || 0) - (a.pending || a.undone || 0)).slice(0, 8);
+      const maxPend = Math.max(1, ...depts.map(x => x.pending || x.undone || 0));
+      const deptHtml = depts.length ? `<div class="flex flex-col gap-1.5 pt-1">
+        <div class="text-[11px] font-bold text-[#1D3B2F]">Departemen Belum Selesai Terbanyak</div>
+        ${depts.filter(x => (x.pending || x.undone || 0) > 0).map(x => {
+          const pend = x.pending != null ? x.pending : (x.undone || 0);
+          const w = Math.max(4, (pend / maxPend) * 100);
+          return `<div class="grid grid-cols-[minmax(0,42%)_1fr_auto] items-center gap-2 text-[11px]">
+            <span class="truncate font-medium">${esc(x.dept || x.name || '-')}</span>
+            <div class="h-2 rounded-full bg-[#EFECE6] overflow-hidden"><div class="h-full rounded-full bg-[#C83232]" style="width:${w.toFixed(1)}%"></div></div>
+            <span class="font-mono font-semibold text-[#C83232] tabular-nums">${fmtInt(pend)} belum</span>
+          </div>`;
+        }).join('') || '<p class="text-[11px] text-[#15803D] font-medium">Semua departemen sudah selesai 100%.</p>'}
+      </div>` : '';
+      showModal({
+        badge: 'Safety Mandatory (JCS Internal)',
+        code: r.code && r.code !== '-' ? r.code : '',
+        title: r.title,
+        sub: 'Data live Matriks JCS × Manpower Internal × Training Realization',
+        bodyHtml: `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            ${statBox('Target Wajib', fmtInt(r.target))}
+            ${statBox('Selesai (Done)', fmtInt(r.done), 'text-[#15803D]')}
+            ${statBox('Belum (Undone)', fmtInt(r.undone), r.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]')}
+            ${statBox('Pencapaian', r.pct.toFixed(1) + '%', r.pct >= 75 ? 'text-[#15803D]' : (r.pct >= 50 ? 'text-[#B45309]' : 'text-[#C83232]'))}
+          </div>
+          <div class="h-2.5 rounded-full bg-[#EFECE6] overflow-hidden"><div class="h-full rounded-full" style="width:${Math.min(100, r.pct).toFixed(1)}%;background:${r.pct >= 75 ? '#15803D' : (r.pct >= 50 ? '#C2923E' : '#C83232')}"></div></div>
+          ${deptHtml}`,
+        actionsHtml: `<button type="button" onclick="closeLndEyeDetailModal(); jumpToComplianceSearch(${JSON.stringify(r.title).replace(/"/g, '&quot;')})" class="px-3 py-1.5 rounded-md border border-[#D8D3C8] bg-white hover:bg-[#F3F1EC] text-xs font-semibold text-[#1D3B2F] cursor-pointer">Buka di Kepatuhan Pelatihan ↗</button>`
+      });
+      return;
+    }
+
+    if (kind === 'rpt-safety-mod') {
+      const pack = window.__lndScopeEyeData || {};
+      const m = pack.sm && pack.sm.jcsModules && pack.sm.jcsModules[Number(keyOrIdx)];
+      if (!m) return;
+      const topDepts = m.topPendingDepts || [];
+      const maxPend = Math.max(1, ...topDepts.map(d => d.undone || 0));
+      showModal({
+        badge: 'Safety Mandatory · JCS Internal',
+        code: m.code && m.code !== '-' ? m.code : '',
+        title: m.title,
+        sub: `Periode ${pack.periodLabel || ''}`,
+        bodyHtml: `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            ${statBox('Target Wajib', m.mapped ? fmtInt(m.target) : '—')}
+            ${statBox('Done (JCS)', m.mapped ? fmtInt(m.done) : '—', 'text-[#15803D]')}
+            ${statBox('Undone', m.mapped ? fmtInt(m.undone) : '—', m.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]')}
+            ${statBox('% Done', m.mapped && m.target > 0 ? Number(m.pct || 0).toFixed(1) + '%' : '—', m.pct >= 75 ? 'text-[#15803D]' : (m.pct >= 50 ? 'text-[#B45309]' : 'text-[#C83232]'))}
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            ${statBox('Sesi Periode', fmtInt(m.sessions || 0))}
+            ${statBox('Jam Belajar', fmtHrs(m.hours || 0) + ' j', 'text-[#8A5F0F]')}
+            ${statBox('Realisasi Int / Mitra', `${fmtInt(m.realInt || 0)} / ${fmtInt(m.realExt || 0)}`, 'text-[#1D3B2F]', `Total ${fmtInt(m.realTotal || 0)}`)}
+          </div>
+          ${topDepts.length ? `<div class="flex flex-col gap-1.5 pt-1">
+            <div class="text-[11px] font-bold text-[#1D3B2F]">Departemen Belum Ambil Terbanyak</div>
+            ${topDepts.map(d => `<div class="grid grid-cols-[minmax(0,45%)_1fr_auto] items-center gap-2 text-[11px]">
+              <span class="truncate font-medium">${esc(d.name)}</span>
+              <div class="h-2 rounded-full bg-[#EFECE6] overflow-hidden"><div class="h-full rounded-full bg-[#C83232]" style="width:${Math.max(5, (d.undone / maxPend) * 100).toFixed(1)}%"></div></div>
+              <span class="font-mono font-semibold text-[#C83232] tabular-nums">${fmtInt(d.undone)}</span>
+            </div>`).join('')}
+          </div>` : ''}`,
+        actionsHtml: `<button type="button" onclick="closeLndEyeDetailModal(); jumpToComplianceSearch(${JSON.stringify(m.title).replace(/"/g, '&quot;')})" class="px-3 py-1.5 rounded-md border border-[#D8D3C8] bg-white hover:bg-[#F3F1EC] text-xs font-semibold text-[#1D3B2F] cursor-pointer">Buka di Kepatuhan Pelatihan ↗</button>`
+      });
+      return;
+    }
+
+    if (kind === 'rpt-safety-dept') {
+      const pack = window.__lndScopeEyeData || {};
+      const d = pack.sm && pack.sm.jcsDepts && pack.sm.jcsDepts[Number(keyOrIdx)];
+      if (!d) return;
+      showModal({
+        badge: 'Departemen · Safety Mandatory',
+        title: d.name,
+        sub: `Matriks JCS Internal · ${fmtInt(d.mp || 0)} Manpower Internal`,
+        bodyHtml: `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            ${statBox('Manpower', fmtInt(d.mp || 0))}
+            ${statBox('Target Wajib', fmtInt(d.target || 0))}
+            ${statBox('Done', fmtInt(d.done || 0), 'text-[#15803D]')}
+            ${statBox('Undone', fmtInt(d.undone || 0), d.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]', d.target > 0 ? Number(d.pct || 0).toFixed(1) + '% selesai' : '')}
+          </div>`,
+        actionsHtml: `<button type="button" onclick="closeLndEyeDetailModal(); jumpToEmpMatrixDept(${JSON.stringify(d.name).replace(/"/g, '&quot;')})" class="px-3 py-1.5 rounded-md border border-[#D8D3C8] bg-white hover:bg-[#F3F1EC] text-xs font-semibold text-[#1D3B2F] cursor-pointer">Buka Matriks Karyawan ↗</button>`
+      });
+      return;
+    }
+
+    if (kind === 'rpt-ind-topic') {
+      const pack = window.__lndScopeEyeData || {};
+      const tp = pack.ind && pack.ind.topicDetail && pack.ind.topicDetail[Number(keyOrIdx)];
+      if (!tp) return;
+      const depts = tp.depts || [];
+      const trainers = tp.trainers || [];
+      showModal({
+        badge: 'Induksi (Induction)',
+        badgeCls: 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]',
+        title: tp.label,
+        sub: `Periode ${pack.periodLabel || ''}`,
+        bodyHtml: `
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            ${statBox('Sesi', fmtInt(tp.sessions || 0))}
+            ${statBox('Orang Unik', fmtInt(tp.people || 0))}
+            ${statBox('Peserta', fmtInt(tp.total || 0))}
+            ${statBox('Done', fmtInt(tp.done || 0), 'text-[#15803D]', fmtPct(tp.pct, tp.total > 0))}
+            ${statBox('Jam Belajar', fmtHrs(tp.hours || 0) + ' j', 'text-[#8A5F0F]')}
+          </div>
+          ${depts.length ? `<div><div class="text-[11px] font-bold text-[#1D3B2F] mb-1.5">Departemen Terlibat (${depts.length})</div><div class="flex flex-wrap gap-1.5">${depts.map(x => `<span class="px-2 py-0.5 rounded-full bg-[#F3F1EC] border border-[#E5E0D5] text-[11px] font-medium text-[#374151]">${esc(x)}</span>`).join('')}</div></div>` : ''}
+          ${trainers.length ? `<div><div class="text-[11px] font-bold text-[#1D3B2F] mb-1.5">Trainer (${trainers.length})</div><div class="flex flex-wrap gap-1.5">${trainers.map(x => `<span class="px-2 py-0.5 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8]">${esc(x)}</span>`).join('')}</div></div>` : ''}`,
+        actionsHtml: ''
+      });
+      return;
+    }
+
+    if (kind === 'rpt-ind-dept') {
+      const pack = window.__lndScopeEyeData || {};
+      const d = pack.ind && pack.ind.deptDetail && pack.ind.deptDetail[Number(keyOrIdx)];
+      if (!d) return;
+      showModal({
+        badge: 'Departemen · Induksi',
+        badgeCls: 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]',
+        title: d.name,
+        sub: `Periode ${pack.periodLabel || ''}`,
+        bodyHtml: `
+          <div class="grid grid-cols-3 gap-2">
+            ${statBox('Total Peserta', fmtInt(d.total || 0))}
+            ${statBox('Done', fmtInt(d.done || 0), 'text-[#15803D]')}
+            ${statBox('% Done', fmtPct(d.pct, d.total > 0), 'text-[#15803D]')}
+          </div>`,
+        actionsHtml: ''
+      });
+      return;
+    }
+
+    if (kind === 'month') {
+      const store = (window.__lndMonthlyModalData && window.__lndMonthlyModalData[extra || 'summary']) || null;
+      if (!store) return;
+      const found = store.rowsData.find(x => x.m.monthKey === keyOrIdx);
+      if (!found) return;
+      const { m, g } = found;
+      const sc = store.sc;
+      const compTxt = (store.activeProg === 'all' || store.activeProg === 'safety')
+        ? (m.jcsPct != null && m.jcsTarget > 0 ? `${m.jcsPct.toFixed(1)}%` : '—')
+        : (g.recTotal > 0 ? `${calcPct(g.recDone, g.recTotal).toFixed(0)}%` : '—');
+      const compSub = (store.activeProg === 'all' || store.activeProg === 'safety')
+        ? `${fmtInt(m.jcsDone || 0)}/${fmtInt(m.jcsTarget || 0)} JCS${m.jcsAdded > 0 ? ` (+${fmtInt(m.jcsAdded)})` : ''}${m.mitraSafetyTotal > 0 ? ` · Mitra ${fmtInt(m.mitraSafetyDone)}/${fmtInt(m.mitraSafetyTotal)}` : ''}`
+        : `Int ${fmtInt(g.recIntDone)}/${fmtInt(g.recIntTotal)} · Mitra ${fmtInt(g.recExtDone)}/${fmtInt(g.recExtTotal)}`;
+      const drillFn = store.srcKind === 'report' ? 'drilldownReportMonth' : 'drilldownExecScorecardMonth';
+      showModal({
+        badge: 'Detail Bulanan',
+        title: `${m.fullLabel || (m.label + ' ' + sc.period)}`,
+        sub: `Filter program: ${store.activeProg === 'all' ? 'Semua Program' : store.activeProg.toUpperCase()}`,
+        bodyHtml: `
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            ${statBox('Training Sessions', fmtInt(g.sessions || 0) + ' sesi', 'text-[#1D3B2F]', `Kh. Int ${fmtInt(g.sessionsIntOnly || 0)} · Mitra ${fmtInt(g.sessionsExtOnly || 0)} · Camp ${fmtInt(g.sessionsMixed || 0)}${g.planned > 0 ? ` · Jdwl ${fmtInt(g.planned)}` : ''}`)}
+            ${statBox('Learning Hours', fmtHrs(g.manHours || 0) + ' j', 'text-[#8A5F0F]', `Int ${fmtHrs(g.intHours || 0)} · Mitra ${fmtHrs(g.extHours || 0)}${g.teachHours > 0 ? ` · Ajar ${fmtHrs(g.teachHours)}` : ''}`)}
+            ${statBox('Employees Trained', fmtInt(g.unique || 0) + ' org', 'text-[#1D3B2F]', `Int ${fmtInt(g.intUnique || 0)} · Mitra ${fmtInt(g.extUnique || 0)} · Hadir ${fmtInt(g.attDone || 0)}`)}
+            ${statBox('Kepatuhan', compTxt, 'text-[#15803D]', compSub)}
+            ${statBox('Assessments', fmtInt(g.assessTotal || 0), 'text-[#1D4ED8]', `Int ${fmtInt(g.assessInt || 0)} · Mitra ${fmtInt(g.assessExt || 0)}${g.assessEval > 0 ? ` · Lulus ${calcPct(g.assessPass, g.assessEval).toFixed(0)}%` : ''}`)}
+            ${statBox('Program Aktif', fmtInt(g.initiativesCount || 0) + ' prog', 'text-[#1D3B2F]')}
+          </div>`,
+        actionsHtml: `<button type="button" onclick="closeLndEyeDetailModal(); ${drillFn}('${esc(m.monthKey)}')" class="px-3 py-1.5 rounded-md bg-[#1D3B2F] text-white hover:bg-[#2A5241] text-xs font-semibold cursor-pointer">Buka Snapshot ${esc(m.label)} ${esc(sc.period)} ↗</button>`
+      });
+      return;
+    }
+
+    if (kind === 'month-table') {
+      const store = (window.__lndMonthlyModalData && window.__lndMonthlyModalData[extra || 'summary']) || null;
+      if (!store) return;
+      const drillFn = store.srcKind === 'report' ? 'drilldownReportMonth' : 'drilldownExecScorecardMonth';
+      const rowsHtml = store.rowsData.map(({ m, g }) => {
+        const compTxt = (store.activeProg === 'all' || store.activeProg === 'safety')
+          ? (m.jcsPct != null && m.jcsTarget > 0 ? `${m.jcsPct.toFixed(1)}%` : '—')
+          : (g.recTotal > 0 ? `${calcPct(g.recDone, g.recTotal).toFixed(0)}%` : '—');
+        return `<tr class="hover:bg-[#FAF9F5] cursor-pointer" onclick="closeLndEyeDetailModal(); ${drillFn}('${esc(m.monthKey)}')">
+          <td class="py-1.5 px-2 font-semibold text-[#1D3B2F]">${esc(m.label)} ${esc(store.sc.period)}</td>
+          <td class="py-1.5 px-2 text-right font-mono">${fmtInt(g.sessions || 0)}</td>
+          <td class="py-1.5 px-2 text-right font-mono">${fmtHrs(g.manHours || 0)} j</td>
+          <td class="py-1.5 px-2 text-right font-mono">${fmtInt(g.unique || 0)}</td>
+          <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#15803D]">${compTxt}</td>
+          <td class="py-1.5 px-2 text-right font-mono">${fmtInt(g.assessTotal || 0)}</td>
+        </tr>`;
+      }).join('');
+      const t = store.totals;
+      showModal({
+        badge: 'Rekap Tabel Bulanan',
+        title: `Breakdown Bulanan — Tahun ${store.sc.period}`,
+        sub: 'Klik baris bulan untuk langsung membuka snapshot Monthly bulan tersebut.',
+        bodyHtml: `<div class="overflow-x-auto rounded border border-[#E7E2D6]">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#F6F4EC] text-[10.5px] uppercase text-[#4B5563]">
+              <tr><th class="py-1.5 px-2">Bulan</th><th class="py-1.5 px-2 text-right">Sesi</th><th class="py-1.5 px-2 text-right">Jam</th><th class="py-1.5 px-2 text-right">Peserta</th><th class="py-1.5 px-2 text-right">Kepatuhan</th><th class="py-1.5 px-2 text-right">Asesmen</th></tr>
+            </thead>
+            <tbody class="divide-y divide-[#F1EEE6]">${rowsHtml}</tbody>
+            <tfoot class="bg-[#F5F2EA] font-bold text-[#1D3B2F] border-t border-[#DED7C6]">
+              <tr><td class="py-1.5 px-2">Total ${esc(store.sc.period)}</td><td class="py-1.5 px-2 text-right font-mono">${fmtInt(t.totSess)}</td><td class="py-1.5 px-2 text-right font-mono">${fmtHrs(t.totHrs)} j</td><td class="py-1.5 px-2 text-right font-mono">${fmtInt(t.totEmp)}</td><td class="py-1.5 px-2 text-right font-mono">${esc(t.totCompVal)}</td><td class="py-1.5 px-2 text-right font-mono">${fmtInt(t.totAss)}</td></tr>
+            </tfoot>
+          </table>
+        </div>`,
+        actionsHtml: ''
+      });
+      return;
+    }
+
+    if (kind === 'daily-day') {
+      const payload = keyOrIdx || {};
+      const day = payload.day;
+      if (!day) return;
+      const sessions = day.sessionList || [];
+      const uLbl = payload.unitLabel || 'peserta';
+      const rowsHtml = sessions.length ? sessions.map((s, idx) => `<tr>
+        <td class="py-1.5 px-2 text-center font-mono text-[#6B7280]">${idx + 1}</td>
+        <td class="py-1.5 px-2">
+          <div class="font-semibold text-[#1F2937]">${esc(s.topic)}</div>
+          ${s.trainer || s.source ? `<div class="text-[10px] text-[#6B7280]">${esc([s.trainer ? 'Trainer: ' + s.trainer : '', s.source].filter(Boolean).join(' · '))}</div>` : ''}
+        </td>
+        <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#1D3B2F]">${fmtInt(s.total)}</td>
+        <td class="py-1.5 px-2 text-right font-mono text-[#4B5563]">${s.hours > 0 ? fmtHrs(s.hours) + ' j' : '—'}</td>
+      </tr>`).join('') : '<tr><td colspan="4" class="py-4 text-center text-[#6B7280]">Tidak ada sesi tercatat pada tanggal ini.</td></tr>';
+
+      showModal({
+        badge: 'Rincian Harian',
+        badgeCls: 'bg-[#F8ECD0] border-[#DFC994] text-[#7A5208]',
+        title: day.fullDateLabel,
+        sub: payload.title || 'Rincian jumlah peserta & sesi training pada tanggal ini',
+        bodyHtml: `
+          <div class="grid grid-cols-3 gap-2">
+            ${statBox('Jumlah Sesi', fmtInt(day.sessions) + ' sesi', 'text-[#8A5F0F]')}
+            ${statBox('Jumlah ' + uLbl, fmtInt(day.total), 'text-[#1D3B2F]')}
+            ${statBox('Jam Belajar', day.hours > 0 ? fmtHrs(day.hours) + ' j' : '—', 'text-[#8A5F0F]')}
+          </div>
+          <div class="overflow-x-auto rounded border border-[#E7E2D6]">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#F6F4EC] text-[10.5px] uppercase text-[#4B5563]">
+                <tr><th class="py-1.5 px-2 w-8 text-center">No</th><th class="py-1.5 px-2">Sesi / Topik Pelatihan</th><th class="py-1.5 px-2 text-right">Peserta</th><th class="py-1.5 px-2 text-right">Jam</th></tr>
+              </thead>
+              <tbody class="divide-y divide-[#F1EEE6]">${rowsHtml}</tbody>
+            </table>
+          </div>`,
+        actionsHtml: ''
+      });
     }
   };
 })();
