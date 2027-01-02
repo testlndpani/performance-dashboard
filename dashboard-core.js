@@ -1151,14 +1151,22 @@ const FORMULA_REGISTRY = {
       .filter(Boolean)
   ));
 
+  const __matchDepartmentCache = new Map();
   function matchDepartment(rawDept) {
     if (!rawDept) return null;
-    const clean = String(rawDept).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-    if (DEPT_MATCH_IGNORED.has(clean)) return null;
+    const rawKey = typeof rawDept === 'string' ? rawDept : String(rawDept);
+    if (__matchDepartmentCache.has(rawKey)) return __matchDepartmentCache.get(rawKey);
+    const save = val => {
+      if (__matchDepartmentCache.size >= 5000) __matchDepartmentCache.clear();
+      __matchDepartmentCache.set(rawKey, val);
+      return val;
+    };
+    const clean = rawKey.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (DEPT_MATCH_IGNORED.has(clean)) return save(null);
 
     // Pass 1: Cocok persis dengan key, name, shortName, atau alias
     for (const d of DEPT_DEFINITIONS) {
-      if (getDeptCandidates(d).includes(clean)) return d;
+      if (getDeptCandidates(d).includes(clean)) return save(d);
     }
 
     // Pass 2: Frasa alias/nama muncul utuh pada batas kata (pilih frasa terpanjang agar lebih spesifik)
@@ -1172,7 +1180,7 @@ const FORMULA_REGISTRY = {
         }
       }
     }
-    if (bestMatch) return bestMatch;
+    if (bestMatch) return save(bestMatch);
 
     // Pass 3: Cadangan sub-frasa multi-kata atau bentuk tunggal/jamak yang aman (menghindari kecocokan substring pendek seperti "IT" -> "pit")
     const words = clean.split(/[^a-z0-9]+/).filter(Boolean);
@@ -1180,12 +1188,12 @@ const FORMULA_REGISTRY = {
       for (const d of DEPT_DEFINITIONS) {
         for (const cand of getDeptCandidates(d)) {
           if (hasDeptPhrase(cand, clean) || cand === `${clean}s` || clean === `${cand}s`) {
-            return d;
+            return save(d);
           }
         }
       }
     }
-    return null;
+    return save(null);
   }
 
   // Pembantu penyelesaian data merentas pelbagai nama helaian (camelCase, Bahasa Melayu & Excel asal)

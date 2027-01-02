@@ -21,7 +21,7 @@
  * PERBAIKAN v2:
  * - ?sheet=all (atau ?sheets=a,b,c) -> SEMUA tab dalam 1 request (jauh lebih cepat
  *   daripada 12 request terpisah). Spreadsheet hanya dibuka 1x.
- * - Cache server (CacheService, 2 menit). Tambah &nocache=1 untuk paksa baca ulang.
+ * - Cache server (CacheService, 15 menit). Tambah &nocache=1 untuk paksa baca ulang.
  * - Tanggal teks "dd-MM-yyyy" / "dd/MM/yyyy" otomatis jadi "yyyy-MM-dd".
  * - Deteksi baris header otomatis (tahan baris judul / baris kosong di atas header).
  * - Perbaikan bentrok alias (mis. kolom "Status" tidak lagi salah petak).
@@ -46,7 +46,7 @@
  */
 
 const SPREADSHEET_ID = '1RE8UpWaGAL_PHEuP0PguZlUkFR9AA4cF_n44GJ-ghr4';
-const CACHE_SECONDS = 120;          // lama cache server (detik)
+const CACHE_SECONDS = 900;          // lama cache server (15 menit; manual Refresh kirim &nocache=1)
 const CACHE_CHUNK = 90000;          // batas aman CacheService per kunci (~100KB)
 // Manpower dibaca per sumber; endpoint gabungan tetap tersedia untuk kompatibilitas.
 const BATCH_KEYS = ['trainingRealization', 'manpower', 'manpowerInternal', 'manpowerMitra', 'competencyList',

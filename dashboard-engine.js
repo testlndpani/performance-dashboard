@@ -4,28 +4,38 @@
 
   /** Normalisasi fleksibel nama topik pelatihan (tanda baca, typo umum, spasi, Romawi LOTO, singkatan & ID↔EN)
    *  dengan pemisahan tegas antara Induksi, 18 Modul Safety Mandatory, LOTO 1 vs LOTO 2, dan pelatihan lanjutan/khusus. */
+  const __canonTopicCache = new Map();
   function canonicalTrainingTopic(str) {
-    let s = (str || '')
-      .toString()
+    if (str == null || str === '') return '';
+    const rawKey = typeof str === 'string' ? str : String(str);
+    const cached = __canonTopicCache.get(rawKey);
+    if (cached !== undefined) return cached;
+
+    let s = rawKey
       .toLowerCase()
       .replace(/\u00a0/g, ' ')
       .replace(/&/g, ' ')
       .replace(/[^a-z0-9]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!s) return '';
+    const save = val => {
+      if (__canonTopicCache.size >= 20000) __canonTopicCache.clear();
+      __canonTopicCache.set(rawKey, val);
+      return val;
+    };
+    if (!s) return save('');
 
     // 1. Pisahkan tegas topik Induksi (tidak pernah dipetakan ke Safety Mandatory)
     if (/\b(induction|induksi|orientasi|orientation)\b|^general\s+ohs(?:e)?\b/.test(s)) {
-      if (/\b(general\s+)?ohs(?:e)?\b/.test(s) && !/\b(hr|opp|hlo|adr|mining|processing|specific)\b/.test(s)) return 'general ohse induction';
-      if (/\bhr\b/.test(s)) return 'hr induction';
-      if (/\bopp\b/.test(s)) return 'induksi opp';
-      if (/\bhlo\b/.test(s)) return 'induksi hlo';
-      if (/\badr\b/.test(s)) return 'induksi adr';
-      if (/\bmining\b/.test(s)) return 'induksi mining';
-      if (/\bprocessing\b/.test(s)) return 'induksi processing';
-      if (/\bspecific\s+area\b/.test(s)) return 'induksi specific area';
-      return s.replace(/\b(and|dan|the|di|at|for|untuk)\b/g, ' ').replace(/\s+/g, ' ').trim();
+      if (/\b(general\s+)?ohs(?:e)?\b/.test(s) && !/\b(hr|opp|hlo|adr|mining|processing|specific)\b/.test(s)) return save('general ohse induction');
+      if (/\bhr\b/.test(s)) return save('hr induction');
+      if (/\bopp\b/.test(s)) return save('induksi opp');
+      if (/\bhlo\b/.test(s)) return save('induksi hlo');
+      if (/\badr\b/.test(s)) return save('induksi adr');
+      if (/\bmining\b/.test(s)) return save('induksi mining');
+      if (/\bprocessing\b/.test(s)) return save('induksi processing');
+      if (/\bspecific\s+area\b/.test(s)) return save('induksi specific area');
+      return save(s.replace(/\b(and|dan|the|di|at|for|untuk)\b/g, ' ').replace(/\s+/g, ' ').trim());
     }
 
     // 2. Normalisasi ejaan, spasi gabungan, jamak, Romawi LOTO, dan padanan kata ID <-> EN
@@ -47,32 +57,32 @@
 
     // 3. Pemetaan fleksibel resmi 18 Modul Safety Mandatory (semua kunci >= 6 char agar lolos guard di seluruh modul)
     const isAdvSpec = /\b(rescue|penyelamatan|advance|advanced|ert|brigade|lead|inspector|pengawas|scaffolding|scaffolder|tot|trainer|medical|doctor|paramedic)\b/.test(s);
-    if (/^broa$|\bbaseline\s+risk\b.*\bopportunity\b|\bbroa\b/.test(s)) return 'baseline risk opportunity assessment';
-    if (!isAdvSpec && (/^bff$|\bbasic\s+fire\s*fighting\b|\bfire\s*fighting\b|\bpemadam\s+kebakaran\b/.test(s))) return 'basic fire fighting';
-    if (!isAdvSpec && (/^bfa$|\bbhd$|\bbasic\s+first\s+aid\b|\bfirst\s+aid\b|\bpertolongan\s+pertama\b|\bbantuan\s+hidup\s+dasar\b/.test(s))) return 'basic first aid';
-    if (/\bcritical\s+risk\s+management\b|\bcrm\b.*\bperiksa\b|^crm$|\bperiksa\b/.test(s)) return 'critical risk management periksa';
-    if (/\bfatigue\b.*\bfit\s+(?:to|for)\s+work\b|\bfatigue\s+management\b|\bfit\s+to\s+work\b/.test(s)) return 'fatigue management fit to work';
-    if (/\bgeotechnical\s+hazard\b|\bbahaya\s+geoteknik\b/.test(s)) return 'geotechnical hazard';
-    if (/\bhand\s+injury\b|\bcedera\s+tangan\b/.test(s)) return 'hand injury prevention';
-    if (/\bradiasi\b.*\bchemical\b|\bchemical\b.*\bradiasi\b/.test(s)) return 'hazard radiasi chemical';
-    if (/\bhazardous\s+(?:material|waste)\b|\bpengelolaan\s+(?:bahan|limbah)\s+b3\b|\blimbah\s+b3\b|\bbahan\s+b3\b/.test(s)) return 'hazardous material waste management';
-    if (/\bloto\s+1\b/.test(s)) return 'isolation lock out tag out loto 1';
-    if (/\bloto\s+2\b/.test(s)) return 'isolation lock out tag out loto 2';
-    if (/\bmanual\s+handling\b/.test(s)) return 'manual handling ergonomic';
-    if (/\bsafety\s+data\s+sheet\b|\bsds\b/.test(s)) return 'safety data sheet';
-    if (/\bspotter\b.*\bblind\s+spot\b|\bblind\s+spot\b.*\bspotter\b|^spotter$|^blind\s+spot$/.test(s)) return 'spotter blind spot';
-    if (/\btraffic\s+management\b|\bmanajemen\s+lalu\s+lintas\b/.test(s)) return 'traffic management';
-    if (!isAdvSpec && /\bconfined\s+space\b|\bruang\s+terbatas\b/.test(s)) return 'working confined space';
-    if (!isAdvSpec && (/^wah$|\bworking\s+(?:at\s+)?height\b|\bbekerja\s+(?:di\s+)?ketinggian\b/.test(s))) return 'working height';
-    if (!isAdvSpec && /\bnear\s+water\b|\bdekat\s+air\b/.test(s)) return 'working near water';
+    if (/^broa$|\bbaseline\s+risk\b.*\bopportunity\b|\bbroa\b/.test(s)) return save('baseline risk opportunity assessment');
+    if (!isAdvSpec && (/^bff$|\bbasic\s+fire\s*fighting\b|\bfire\s*fighting\b|\bpemadam\s+kebakaran\b/.test(s))) return save('basic fire fighting');
+    if (!isAdvSpec && (/^bfa$|\bbhd$|\bbasic\s+first\s+aid\b|\bfirst\s+aid\b|\bpertolongan\s+pertama\b|\bbantuan\s+hidup\s+dasar\b/.test(s))) return save('basic first aid');
+    if (/\bcritical\s+risk\s+management\b|\bcrm\b.*\bperiksa\b|^crm$|\bperiksa\b/.test(s)) return save('critical risk management periksa');
+    if (/\bfatigue\b.*\bfit\s+(?:to|for)\s+work\b|\bfatigue\s+management\b|\bfit\s+to\s+work\b/.test(s)) return save('fatigue management fit to work');
+    if (/\bgeotechnical\s+hazard\b|\bbahaya\s+geoteknik\b/.test(s)) return save('geotechnical hazard');
+    if (/\bhand\s+injury\b|\bcedera\s+tangan\b/.test(s)) return save('hand injury prevention');
+    if (/\bradiasi\b.*\bchemical\b|\bchemical\b.*\bradiasi\b/.test(s)) return save('hazard radiasi chemical');
+    if (/\bhazardous\s+(?:material|waste)\b|\bpengelolaan\s+(?:bahan|limbah)\s+b3\b|\blimbah\s+b3\b|\bbahan\s+b3\b/.test(s)) return save('hazardous material waste management');
+    if (/\bloto\s+1\b/.test(s)) return save('isolation lock out tag out loto 1');
+    if (/\bloto\s+2\b/.test(s)) return save('isolation lock out tag out loto 2');
+    if (/\bmanual\s+handling\b/.test(s)) return save('manual handling ergonomic');
+    if (/\bsafety\s+data\s+sheet\b|\bsds\b/.test(s)) return save('safety data sheet');
+    if (/\bspotter\b.*\bblind\s+spot\b|\bblind\s+spot\b.*\bspotter\b|^spotter$|^blind\s+spot$/.test(s)) return save('spotter blind spot');
+    if (/\btraffic\s+management\b|\bmanajemen\s+lalu\s+lintas\b/.test(s)) return save('traffic management');
+    if (!isAdvSpec && /\bconfined\s+space\b|\bruang\s+terbatas\b/.test(s)) return save('working confined space');
+    if (!isAdvSpec && (/^wah$|\bworking\s+(?:at\s+)?height\b|\bbekerja\s+(?:di\s+)?ketinggian\b/.test(s))) return save('working height');
+    if (!isAdvSpec && /\bnear\s+water\b|\bdekat\s+air\b/.test(s)) return save('working near water');
 
     // 4. Normalisasi umum untuk topik di luar 18 Safety Mandatory & Induksi
-    return s
+    return save(s
       .replace(/\b(and|dan|the|di|at|for|untuk)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .replace(/\s+(training|pelatihan|awareness|sosialisasi)$/, '')
-      .trim();
+      .trim());
   }
 
   /** Deteksi kategori Mandatory pada JCS secara konsisten (termasuk pengaman typo umum seperti "Mandaory"). */
@@ -221,10 +231,20 @@
     };
   }
 
-  /** Kumpulkan gabungan aturan JCS untuk satu karyawan across all 3 JCS rule tiers. */
+  /** Kumpulkan gabungan aturan JCS untuk satu karyawan across all 3 JCS rule tiers (dimemoisasi per jcsIndex & profil). */
+  const __jcsRuleResolveCache = new WeakMap();
+  const __jcsRuleRawCache = new WeakMap();
   function resolveEmployeeJcsRuleMap(jcsIndex, employee) {
-    const rules = new Map();
-    if (!jcsIndex || !employee) return { rules, matchedByPosition: false, matchedByLevel: false };
+    if (!jcsIndex || !employee) return { rules: new Map(), matchedByPosition: false, matchedByLevel: false };
+
+    let rawCache = __jcsRuleRawCache.get(jcsIndex);
+    if (!rawCache) {
+      rawCache = new Map();
+      __jcsRuleRawCache.set(jcsIndex, rawCache);
+    }
+    const rawKey = `${employee.department || ''}\x01${employee.position || ''}\x01${employee.level || ''}`;
+    const rawHit = rawCache.get(rawKey);
+    if (rawHit) return rawHit;
 
     const deptKey = canonicalJcsDeptKey(employee.department);
     const posKey = cleanJcsText(employee.position);
@@ -233,6 +253,19 @@
       lvlKey = 'manager';
     }
 
+    let idxCache = __jcsRuleResolveCache.get(jcsIndex);
+    if (!idxCache) {
+      idxCache = new Map();
+      __jcsRuleResolveCache.set(jcsIndex, idxCache);
+    }
+    const cacheKey = `${deptKey}|${posKey}|${lvlKey}`;
+    const cached = idxCache.get(cacheKey);
+    if (cached) {
+      if (rawCache.size < 10000) rawCache.set(rawKey, cached);
+      return cached;
+    }
+
+    const rules = new Map();
     const mergeMap = src => {
       if (!src) return false;
       let added = false;
@@ -261,7 +294,10 @@
       if (mergeMap(jcsIndex.byLevelGeneral.get(lvlKey))) matchedByLevel = true;
     }
 
-    return { rules, matchedByPosition, matchedByLevel };
+    const result = { rules, matchedByPosition, matchedByLevel };
+    idxCache.set(cacheKey, result);
+    if (rawCache.size < 10000) rawCache.set(rawKey, result);
+    return result;
   }
 
 // FUNGSI UTAMA: KIRA SEMULA & PAPARKAN KESELURUHAN PAPAN PEMUKA DARI EXCEL / SPREADSHEET
@@ -530,8 +566,11 @@
         })
       : [];
 
+    // Cache ringkasan kepatuhan per personel dalam satu siklus render agar personel Internal tidak dihitung 2x (statsInternal + statsTotal)
+    const empComplianceSummaryCache = new Map();
+
     // Fungsi Inti Kalkulasi Kepatuhan
-    function calculateComplianceStats(targetList, collectTopicStats) {
+    function calculateComplianceStats(targetList, collectTopicStats, collectPending) {
       const deptStats = {};
       DEPT_DEFINITIONS.forEach(d => {
         deptStats[d.key] = { total: 0, done: 0, pending: 0, mp: 0, mappedNoTargetMp: 0 };
@@ -597,6 +636,27 @@
         const targetDeptStat = matchedKey ? deptStats[matchedKey] : sharedSiteStats;
         targetDeptStat.mp++;
 
+        const summaryKey = `${empId}|${matchedKey || rawDept}|${pos}|${String(m.level || '')}`;
+        if (!collectTopicStats && !collectPending) {
+          const cachedEmp = empComplianceSummaryCache.get(summaryKey);
+          if (cachedEmp) {
+            if (cachedEmp.reqCount > 0) {
+              totalTarget += cachedEmp.reqCount;
+              totalDone += cachedEmp.empCompleted;
+              targetDeptStat.total += cachedEmp.reqCount;
+              targetDeptStat.done += cachedEmp.empCompleted;
+              targetDeptStat.pending += (cachedEmp.reqCount - cachedEmp.empCompleted);
+            } else if (cachedEmp.mappedNoTarget) {
+              targetDeptStat.mappedNoTargetMp++;
+            } else {
+              unmappedManpowerCount++;
+              if (pos) unmappedPositions.add(pos);
+              else unmappedWithoutPositionCount++;
+            }
+            return;
+          }
+        }
+
         const resolvedJcs = resolveEmployeeJcsRuleMap(jcsIndex, m);
         const reqSet = new Set();
         const mandatoryReqSet = collectTopicStats ? new Set() : null;
@@ -621,14 +681,14 @@
             const pickTs = v => { if (v != null && (doneTs == null || v < doneTs)) doneTs = v; };
             if (empDones && empDones.size > 0) {
               isDone = empDones.has(reqTopic);
-              if (isDone) pickTs(trDoneDateMap.get(empId)?.get(reqTopic));
+              if (isDone && topicStats) pickTs(trDoneDateMap.get(empId)?.get(reqTopic));
             }
             if (!isDone && empDoneCodes && empDoneCodes.size > 0) {
               const reqCodes = competencyCodesByName.get(reqTopic);
               if (reqCodes) {
                 for (const code of reqCodes) {
                   if (empDoneCodes.has(code)) {
-                    pickTs(trDoneCodeDateMap.get(empId)?.get(code));
+                    if (topicStats) pickTs(trDoneCodeDateMap.get(empId)?.get(code));
                     isDone = true;
                     break;
                   }
@@ -638,14 +698,14 @@
             if (!isDone && empCanonDones && empCanonDones.size > 0) {
               const canonReq = canonicalTrainingTopic(reqTopic);
               if (canonReq && canonReq.length >= 6 && empCanonDones.has(canonReq)) {
-                pickTs(trDoneCanonDateMap.get(empId)?.get(canonReq));
+                if (topicStats) pickTs(trDoneCanonDateMap.get(empId)?.get(canonReq));
                 isDone = true;
               }
             }
 
             if (isDone) {
               empCompleted++;
-            } else {
+            } else if (collectPending) {
               pendingList.push({
                 employeeId: empId || '-',
                 employeeName: m.employeeName || m.name || '-',
@@ -670,14 +730,17 @@
           totalDone += empCompleted;
           targetDeptStat.done += empCompleted;
           targetDeptStat.pending += (reqCount - empCompleted);
+          empComplianceSummaryCache.set(summaryKey, { reqCount, empCompleted, mappedNoTarget: false });
         } else {
-          if (resolvedJcs.rules.size > 0 || (pos && mappedPositionSet.has(pos))) {
+          const mappedNoTarget = Boolean(resolvedJcs.rules.size > 0 || (pos && mappedPositionSet.has(pos)));
+          if (mappedNoTarget) {
             targetDeptStat.mappedNoTargetMp++;
           } else {
             unmappedManpowerCount++;
             if (pos) unmappedPositions.add(pos);
             else unmappedWithoutPositionCount++;
           }
+          empComplianceSummaryCache.set(summaryKey, { reqCount: 0, empCompleted: 0, mappedNoTarget });
         }
 
         // Hitung realisasi selesai Non-Wajib / Luar JCS per modul Training Matrix untuk karyawan aktif ini (tanpa double counting)
@@ -709,8 +772,9 @@
       return { count, complianceManpowerCount, totalTarget, totalDone, pending, rate, unmappedManpowerCount, unmappedPositionCount: unmappedPositions.size, unmappedWithoutPositionCount, identityUnverifiedManpowerCount, deptStats, sharedSiteStats, pendingList, topicStats, mandatoryTopicStats, extraTopicStats, extraMandatoryTopicStats, topicDates, mandatoryTopicDates };
     }
 
-    const statsTotal = calculateComplianceStats(allManpower);
-    const statsInternal = calculateComplianceStats(internalManpower, true);
+    // Hitung statsInternal lebih dulu agar ringkasan per personel Internal bisa langsung dipakai ulang oleh statsTotal (tanpa hitung ulang 2x)
+    const statsInternal = calculateComplianceStats(internalManpower, true, false);
+    const statsTotal = calculateComplianceStats(allManpower, false, false);
     // Pencocokan modul -> topik JCS: kode dulu, judul persis, lalu kanonik unik. Dipakai SEMUA penghitung agar angkanya sama.
     const buildCanonTopicLookup = sourceTopicStats => {
       const idx = new Map();
@@ -1598,28 +1662,43 @@
     return null;
   }
 
+  const __hireDateCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+  let __hireYearsCache = { intRef: null, mitRef: null, allRef: null, curYr: null, years: null };
+
   function extractHireYearMonth(row) {
     if (!row || typeof row !== 'object') return null;
+    if (__hireDateCache && __hireDateCache.has(row)) return __hireDateCache.get(row);
     const raw = row.hireDate || row.dateOfHire || row.Date_Of_Hire || row['Date Of Hire'] || row['Hire Date'] || row['Tanggal Masuk'] || row.additionDate;
-    if (raw == null || raw === '') return null;
-    const d = parseHireDateObj(raw);
-    if (d && !isNaN(d)) {
-      const y = d.getFullYear();
-      if (y < 1990 || y > 2100) return null;
-      const mo = String(d.getMonth() + 1).padStart(2, '0');
-      const dy = String(d.getDate()).padStart(2, '0');
-      const monInfo = HIRE_MONTH_LIST[d.getMonth()];
-      return {
-        year: String(y),
-        month: mo,
-        ym: `${y}-${mo}`,
-        iso: `${y}-${mo}-${dy}`,
-        display: `${dy} ${monInfo ? monInfo.short : mo} ${y}`
-      };
+    let res = null;
+    if (raw != null && raw !== '') {
+      const d = parseHireDateObj(raw);
+      if (d && !isNaN(d)) {
+        const y = d.getFullYear();
+        if (y >= 1990 && y <= 2100) {
+          const mo = String(d.getMonth() + 1).padStart(2, '0');
+          const dy = String(d.getDate()).padStart(2, '0');
+          const monInfo = HIRE_MONTH_LIST[d.getMonth()];
+          res = {
+            year: String(y),
+            month: mo,
+            ymNum: y * 100 + (d.getMonth() + 1),
+            yrNum: y,
+            ym: `${y}-${mo}`,
+            iso: `${y}-${mo}-${dy}`,
+            display: `${dy} ${monInfo ? monInfo.short : mo} ${y}`
+          };
+        }
+      }
+      if (!res) {
+        const yOnly = extractYearFromDateVal(raw);
+        if (yOnly) {
+          const yn = parseInt(yOnly, 10);
+          res = { year: yOnly, month: '', ymNum: 0, yrNum: yn, ym: '', iso: '', display: yOnly };
+        }
+      }
     }
-    const yOnly = extractYearFromDateVal(raw);
-    if (yOnly) return { year: yOnly, month: '', ym: '', iso: '', display: yOnly };
-    return null;
+    if (__hireDateCache) __hireDateCache.set(row, res);
+    return res;
   }
   window.extractHireYearMonth = extractHireYearMonth;
 
@@ -1627,14 +1706,20 @@
     const hy = String(hireYear == null ? (window.GLOBAL_HIRE_YEAR || 'ALL') : hireYear).trim() || 'ALL';
     const hm = String(hireMonth == null ? (window.GLOBAL_HIRE_MONTH || 'ALL') : hireMonth).trim() || 'ALL';
     if (hy === 'ALL' && hm === 'ALL') return null;
-    const availYears = getAvailableHireYears(window.EXCEL_DATA_RAW);
-    const yrNum = hy !== 'ALL' ? parseInt(hy, 10) : (availYears.length ? parseInt(availYears[0], 10) : new Date().getFullYear());
+    let yrNum;
+    if (hy !== 'ALL') {
+      yrNum = parseInt(hy, 10);
+    } else {
+      const availYears = getAvailableHireYears(window.EXCEL_DATA_RAW);
+      yrNum = availYears.length ? parseInt(availYears[0], 10) : new Date().getFullYear();
+    }
     if (!Number.isFinite(yrNum)) return null;
     const hasMonth = hm !== 'ALL' && /^\d{2}$/.test(hm);
     const moNum = hasMonth ? parseInt(hm, 10) : 12;
     const monObj = HIRE_MONTH_LIST[moNum - 1];
     return {
       year: String(yrNum),
+      yrNum,
       month: String(moNum).padStart(2, '0'),
       ymNum: yrNum * 100 + moNum,
       label: hasMonth
@@ -1645,18 +1730,17 @@
   }
   window.getManpowerHireCutoff = getManpowerHireCutoff;
 
+  function matchRowAgainstCutoff(row, cutoff) {
+    const info = extractHireYearMonth(row);
+    if (!info || !info.yrNum) return false;
+    if (info.ymNum) return info.ymNum <= cutoff.ymNum;
+    return info.yrNum <= cutoff.yrNum;
+  }
+
   function matchesManpowerHireFilter(row, hireYear, hireMonth) {
     const cutoff = getManpowerHireCutoff(hireYear, hireMonth);
     if (!cutoff) return true;
-    const info = extractHireYearMonth(row);
-    if (!info || !info.year) return false;
-    const rowY = parseInt(info.year, 10);
-    if (!Number.isFinite(rowY)) return false;
-    if (info.month && /^\d{2}$/.test(info.month)) {
-      const rowYmNum = rowY * 100 + parseInt(info.month, 10);
-      return rowYmNum <= cutoff.ymNum;
-    }
-    return rowY <= parseInt(cutoff.year, 10);
+    return matchRowAgainstCutoff(row, cutoff);
   }
   window.matchesManpowerHireFilter = matchesManpowerHireFilter;
 
@@ -1664,7 +1748,11 @@
     const arr = Array.isArray(rows) ? rows : [];
     const cutoff = getManpowerHireCutoff(hireYear, hireMonth);
     if (!cutoff) return arr.slice();
-    return arr.filter(r => matchesManpowerHireFilter(r, cutoff.year, cutoff.month));
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      if (matchRowAgainstCutoff(arr[i], cutoff)) out.push(arr[i]);
+    }
+    return out;
   }
   window.filterManpowerByHireDate = filterManpowerByHireDate;
 
@@ -1681,22 +1769,34 @@
 
   function getAvailableHireYears(rawData) {
     const src = rawData || window.EXCEL_DATA_RAW || {};
+    const intRef = src.manpowerInternal || null;
+    const mitRef = src.manpowerMitra || null;
+    const allRef = src.manpower || null;
+    const curYr = window.GLOBAL_HIRE_YEAR || 'ALL';
+    if (
+      __hireYearsCache.years &&
+      __hireYearsCache.intRef === intRef &&
+      __hireYearsCache.mitRef === mitRef &&
+      __hireYearsCache.allRef === allRef &&
+      __hireYearsCache.curYr === curYr
+    ) {
+      return __hireYearsCache.years;
+    }
     const currentYear = new Date().getFullYear();
     const yearSet = new Set([String(currentYear)]);
-    ['manpowerInternal', 'manpowerMitra', 'manpower'].forEach(k => {
-      const rows = Array.isArray(src[k]) ? src[k] : [];
+    [intRef, mitRef, allRef].forEach(rows => {
+      if (!Array.isArray(rows)) return;
       for (let i = 0; i < rows.length; i++) {
         const info = extractHireYearMonth(rows[i]);
-        if (info && info.year) {
-          const yn = Number(info.year);
-          if (yn >= 1990 && yn <= currentYear + 1) yearSet.add(info.year);
+        if (info && info.yrNum >= 1990 && info.yrNum <= currentYear + 1) {
+          yearSet.add(info.year);
         }
       }
     });
-    if (window.GLOBAL_HIRE_YEAR && window.GLOBAL_HIRE_YEAR !== 'ALL') {
-      yearSet.add(String(window.GLOBAL_HIRE_YEAR));
-    }
-    return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+    if (curYr !== 'ALL') yearSet.add(String(curYr));
+    const sorted = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+    __hireYearsCache = { intRef, mitRef, allRef, curYr, years: sorted };
+    return sorted;
   }
   window.getAvailableHireYears = getAvailableHireYears;
 
@@ -1711,12 +1811,18 @@
       + HIRE_MONTH_LIST.map(m => `<option value="${m.val}"${m.val === hm ? ' selected' : ''}>s.d. ${esc(m.label)}</option>`).join('');
 
     document.querySelectorAll('[data-manpower-hire-year]').forEach(sel => {
-      sel.innerHTML = yearOpts;
-      sel.value = hy;
+      if (sel.dataset.hireOptsSig !== years.join(',')) {
+        sel.innerHTML = yearOpts;
+        sel.dataset.hireOptsSig = years.join(',');
+      }
+      if (sel.value !== hy) sel.value = hy;
     });
     document.querySelectorAll('[data-manpower-hire-month]').forEach(sel => {
-      sel.innerHTML = monthOpts;
-      sel.value = hm;
+      if (!sel.dataset.hireMonthInit) {
+        sel.innerHTML = monthOpts;
+        sel.dataset.hireMonthInit = '1';
+      }
+      if (sel.value !== hm) sel.value = hm;
     });
     document.querySelectorAll('[data-manpower-hire-reset]').forEach(btn => {
       btn.classList.toggle('hidden', !isActive);
@@ -1736,6 +1842,7 @@
   }
   window.syncManpowerHireFilterUI = syncManpowerHireFilterUI;
 
+  let __hireApplyTimer = null;
   window.setManpowerHireFilter = function (year, month, opts) {
     const curY = window.GLOBAL_HIRE_YEAR || 'ALL';
     const curM = window.GLOBAL_HIRE_MONTH || 'ALL';
@@ -1765,17 +1872,22 @@
     exPage = 0;
     empMatrixPage = 1;
     window.manpowerRosterCurrentPage = 1;
+    syncManpowerHireFilterUI();
 
-    rebuildActiveExcelData();
-    if (Object.keys(window.EXCEL_DATA_RAW || {}).length > 0) {
-      renderNow();
-    }
-    if (!(opts && opts.silent) && typeof showToastNotification === 'function') {
-      const lbl = formatManpowerHireFilterLabel(nextY, nextM);
-      showToastNotification(lbl
-        ? `Date Cut-Off Manpower (${lbl}) aktif: menampilkan total kapasitas manpower dengan Date of Hire maksimal ${lbl.replace(/^s\.d\.\s*/i, '')}.`
-        : 'Date Cut-Off Manpower direset: menampilkan seluruh kapasitas manpower.');
-    }
+    clearTimeout(__hireApplyTimer);
+    __hireApplyTimer = setTimeout(() => {
+      if (Object.keys(window.EXCEL_DATA_RAW || {}).length > 0) {
+        renderNow();
+      } else {
+        rebuildActiveExcelData();
+      }
+      if (!(opts && opts.silent) && typeof showToastNotification === 'function') {
+        const lbl = formatManpowerHireFilterLabel(nextY, nextM);
+        showToastNotification(lbl
+          ? `Date Cut-Off Manpower (${lbl}) aktif: menampilkan total kapasitas manpower dengan Date of Hire maksimal ${lbl.replace(/^s\.d\.\s*/i, '')}.`
+          : 'Date Cut-Off Manpower direset: menampilkan seluruh kapasitas manpower.');
+      }
+    }, 0);
   };
   window.setManpowerHireYear = function (year) { window.setManpowerHireFilter(year, undefined); };
   window.setManpowerHireMonth = function (month) { window.setManpowerHireFilter(undefined, month); };
@@ -2185,10 +2297,69 @@
   }
 
   function payloadSig(o) {
-    const str = JSON.stringify(SHEET_KEYS.map(k => { const p = o && o[k]; return p ? [p.headers, p.rows] : null; }));
     let h = 5381;
-    for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
-    return str.length + ':' + h;
+    let totalRows = 0;
+    const mixInt = n => { h = ((h << 5) + h + (n | 0)) | 0; };
+    const mixStr = s => {
+      const len = s.length;
+      mixInt(len);
+      for (let i = 0; i < len; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    };
+    const mixCellFast = v => {
+      if (v == null || v === '') { mixInt(0); return; }
+      const t = typeof v;
+      if (t === 'string') {
+        const len = v.length;
+        mixInt(len);
+        mixInt(v.charCodeAt(0));
+        if (len > 1) mixInt(v.charCodeAt(len - 1));
+        if (len > 3) mixInt(v.charCodeAt(len >> 1));
+      } else if (t === 'number') {
+        mixInt(Math.round(v * 100));
+      } else if (t === 'boolean') {
+        mixInt(v ? 1 : 2);
+      } else {
+        mixStr(String(v));
+      }
+    };
+    const mixRowFull = row => {
+      if (!Array.isArray(row)) { mixCellFast(row); return; }
+      mixInt(row.length);
+      for (let c = 0; c < row.length; c++) {
+        const v = row[c];
+        if (v == null || v === '') mixInt(0);
+        else if (typeof v === 'string') mixStr(v);
+        else if (typeof v === 'number') mixInt(Math.round(v * 100));
+        else mixStr(String(v));
+      }
+    };
+    for (let si = 0; si < SHEET_KEYS.length; si++) {
+      const k = SHEET_KEYS[si];
+      const p = o && o[k];
+      if (!p) { mixInt(-1); continue; }
+      const headers = Array.isArray(p.headers) ? p.headers : [];
+      const rows = Array.isArray(p.rows) ? p.rows : [];
+      totalRows += rows.length;
+      mixStr(k);
+      mixInt(headers.length);
+      for (let hi = 0; hi < headers.length; hi++) mixStr(String(headers[hi] == null ? '' : headers[hi]));
+      mixInt(rows.length);
+      if (rows.length <= 200) {
+        for (let r = 0; r < rows.length; r++) mixRowFull(rows[r]);
+      } else {
+        const step = Math.max(1, Math.floor((rows.length - 40) / 100));
+        for (let r = 0; r < rows.length; r++) {
+          const row = rows[r];
+          if (r < 20 || r >= rows.length - 20 || (r - 20) % step === 0) {
+            mixRowFull(row);
+          } else if (Array.isArray(row)) {
+            mixInt(row.length);
+            for (let c = 0; c < row.length; c++) mixCellFast(row[c]);
+          }
+        }
+      }
+    }
+    return totalRows + ':' + h;
   }
   async function fetchBatch(force, keys) {
     const j = await fetchJson('sheets=' + (keys || SHEET_KEYS).map(encodeURIComponent).join(','), force, 120000, 1);
@@ -2754,8 +2925,9 @@
   window.toggleRefreshMenu = toggleRefreshMenu;
   window.closeRefreshMenu = closeRefreshMenu;
 
-  // Auto-refresh: tiap 5 menit (saat tab terlihat) dan saat tab dibuka kembali
-  const AUTO_REFRESH_MS = 5 * 60 * 1000;
+  // Auto-refresh: tiap 15 menit (saat tab terlihat) dan saat tab dibuka kembali setelah jeda >= 5 menit
+  const AUTO_REFRESH_MS = 15 * 60 * 1000;
+  const VISIBILITY_REFRESH_MIN_MS = 5 * 60 * 1000;
   let lastAutoLoad = Date.now();
   function autoRefresh() {
     if (document.hidden || isLoading) return;
@@ -2764,7 +2936,7 @@
   }
   setInterval(autoRefresh, AUTO_REFRESH_MS);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && Date.now() - lastAutoLoad > 60 * 1000) autoRefresh();
+    if (!document.hidden && Date.now() - lastAutoLoad > VISIBILITY_REFRESH_MIN_MS) autoRefresh();
   });
 
   // =========================================================================
