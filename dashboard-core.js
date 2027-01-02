@@ -4291,7 +4291,7 @@ function renderManpowerSubTabData(subTabKey) {
   const sourceQualityNote = sourceQualityNotes.length ? ` • ${sourceQualityNotes.join(', ')} perlu verifikasi` : '';
   const hireFilterLbl = typeof window.formatManpowerHireFilterLabel === 'function' ? window.formatManpowerHireFilterLabel() : '';
   const mpYearPrefix = hireFilterLbl
-    ? `Date of Hire ${hireFilterLbl} (${totalMp.toLocaleString('id-ID')} personel) • `
+    ? `Date Cut-Off ${hireFilterLbl} (Kapasitas ${totalMp.toLocaleString('id-ID')} personel) • `
     : (activeMpYear !== 'ALL'
       ? `Tahun Masuk ${activeMpYear} (${totalMp.toLocaleString('id-ID')} dari ${rawTargetList.length.toLocaleString('id-ID')}) • `
       : '');

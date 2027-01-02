@@ -2340,7 +2340,7 @@
     const indProg = model.programSummary.find(p => p.key === 'induction') || { total: 0, done: 0, undone: 0, pct: 0, hours: 0, uniquePeople: 0, sessions: 0, companyCount: 0, topics: [] };
     const nonHeProg = model.programSummary.find(p => p.key === 'non_he') || { total: 0, done: 0, undone: 0, pct: 0, hours: 0, uniquePeople: 0, sessions: 0, companyCount: 0, topics: [] };
     const mitraHireLbl = typeof window.formatManpowerHireFilterLabel === 'function' ? window.formatManpowerHireFilterLabel() : '';
-    setTxt('mitra-status-pill', `${fmtInt(t.companies)} PT Mitra · ${model.modeLabel}: ${model.periodLabel}${mitraHireLbl ? ` · Hire MP: ${mitraHireLbl}` : ''}`);
+    setTxt('mitra-status-pill', `${fmtInt(t.companies)} PT Mitra · ${model.modeLabel}: ${model.periodLabel}${mitraHireLbl ? ` · Cut-Off MP ${mitraHireLbl}` : ''}`);
 
     // --- 6 Kartu KPI Mitra (Terpisah: Non-Induksi, Safety Mandatory, Induksi, HE) ---
     const kpiHost = document.getElementById('mitra-kpi-grid');
@@ -2358,13 +2358,42 @@
           <div class="esc-tile-detail" title="${esc(foot)}">${esc(foot)}</div>
         </div>`;
 
+      const nonSafetyTopicsMap = new Map();
+      (model.filteredNonHeReal || []).forEach(r => {
+        const lbl = cleanText(r.topicLabel) || 'Pelatihan Lainnya';
+        nonSafetyTopicsMap.set(lbl, (nonSafetyTopicsMap.get(lbl) || 0) + 1);
+      });
+      const nonSafetyTopics = Array.from(nonSafetyTopicsMap.entries())
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'));
+      const nonSafetyShort = nonSafetyTopics.length
+        ? nonSafetyTopics.slice(0, 2).map(([lbl, cnt]) => `${lbl} (${fmtInt(cnt)})`).join(', ')
+          + (nonSafetyTopics.length > 2 ? ` +${nonSafetyTopics.length - 2} topik` : '')
+        : '';
+      const nonSafetyFull = nonSafetyTopics.map(([lbl, cnt]) => `${lbl} (${fmtInt(cnt)})`).join(', ');
+      const nonIndDetailText = nonSafetyShort
+        ? `Safety Mandatory: ${fmtInt(smProg.total)} · Di luar Safety: ${nonSafetyShort} · Total jam (+Induksi): ${fmtHrs(t.hours)}j`
+        : `Semua dari Safety Mandatory (${fmtInt(smProg.total)}) · Total jam (+Induksi): ${fmtHrs(t.hours)}j`;
+      const nonIndDetailTitle = nonSafetyFull
+        ? `Safety Mandatory: ${fmtInt(smProg.total)} · Di luar Safety Mandatory: ${nonSafetyFull} · Jam Non-Induksi: ${fmtHrs(t.nonIndHours)}j · Jam Induksi: ${fmtHrs(indProg.hours)}j · Total: ${fmtHrs(t.hours)}j`
+        : nonIndDetailText;
+
       kpiHost.innerHTML = [
-        kpiCard(CLR.gold, 'PERUSAHAAN MITRA AKTIF', `${fmtInt(t.companies)} PT`, model.mode === 'all' ? 'Total perusahaan mitra & kontraktor' : `PT aktif pada periode ${model.modeLabel}`, `${fmtInt(t.lsCompanyCount)} Labour Supply · ${fmtInt(t.extCompanyCount)} Eksternal · ${fmtInt(t.totalRosterCompanies)} PT roster`, model.company === 'ALL' ? model.modeLabel : '1 PT dipilih'),
-        kpiCard(CLR.primary, 'MANPOWER & PESERTA UNIK', fmtInt(t.uniquePeople), `Non-Induksi ${fmtInt(t.nonIndUniquePeople)} · Induksi ${fmtInt(indProg.uniquePeople)}`, `Roster mitra aktif: ${fmtInt(t.manpower)} personel · Periode: ${model.periodLabel}`, ''),
-        kpiCard(CLR.primary, 'TRAINING NON-INDUKSI & JAM', `${fmtInt(t.nonIndRealTotal)} Peserta`, `${fmtHrs(t.nonIndHours)} jam belajar (di luar Induksi)`, `Done ${fmtInt(t.nonIndRealDone)} (${fmtPct(t.nonIndRealPct, t.nonIndRealTotal > 0)}) · Non-HE ${fmtInt(nonHeProg.total)} · Total semua ${fmtHrs(t.hours)}j`, t.avgRating != null ? `★ ${t.avgRating.toFixed(2)}` : ''),
-        kpiCard(CLR.done, 'SAFETY MANDATORY (18 MODUL)', `${fmtInt(smProg.total)} Peserta`, `Done ${fmtInt(smProg.done)} (${fmtPct(smProg.pct, smProg.total > 0)}) · ${fmtHrs(smProg.hours)} jam`, `${fmtInt(smProg.sessions)} sesi · ${fmtInt(smProg.uniquePeople)} org · ${fmtInt(smProg.companyCount)} PT` + (t.jcsTarget > 0 ? ` · JCS ${t.asOfLabel}: ${t.jcsPct.toFixed(1)}%` : ''), t.jcsTarget > 0 ? `JCS ${t.jcsPct.toFixed(1)}%` : '18 Modul'),
-        kpiCard(CLR.blue, 'INDUKSI (INDUCTION) MITRA', `${fmtInt(indProg.total)} Peserta`, `Done ${fmtInt(indProg.done)} (${fmtPct(indProg.pct, indProg.total > 0)}) · ${fmtHrs(indProg.hours)} jam`, `${fmtInt(indProg.sessions)} sesi · ${fmtInt(indProg.uniquePeople)} org · ${fmtInt(indProg.companyCount)} PT · Undone ${fmtInt(indProg.undone)}`, 'Terpisah'),
-        kpiCard(CLR.goldDeep, 'OPERATOR HE & KIMPER MITRA', `${fmtInt(h.refresh.total + h.training.total + h.assessment.total)} Rekaman`, `Refresh ${fmtPct(calcPct(h.refresh.done, h.refresh.total), h.refresh.total > 0)} · KIMPER ${fmtPct(calcPct(h.assessment.done, h.assessment.total), h.assessment.total > 0)}`, `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · Assess ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}` + (h.avgPost != null ? ` · Post ${h.avgPost.toFixed(1)}` : ''), h.avgPre != null && h.avgPost != null ? `Pre ${h.avgPre.toFixed(0)}→${h.avgPost.toFixed(0)}` : '')
+        kpiCard(CLR.gold, 'PERUSAHAAN MITRA AKTIF', `${fmtInt(t.companies)} PT`, model.mode === 'all' ? 'Total perusahaan mitra & kontraktor' : `PT aktif pada periode ${model.modeLabel}`, `Labour Supply: ${fmtInt(t.lsCompanyCount)} PT · Eksternal: ${fmtInt(t.extCompanyCount)} PT · Roster: ${fmtInt(t.totalRosterCompanies)} PT`, model.company === 'ALL' ? model.modeLabel : '1 PT dipilih'),
+        kpiCard(CLR.primary, 'PESERTA UNIK & MANPOWER', `${fmtInt(t.uniquePeople)} Orang`, `Peserta unik: Pelatihan ${fmtInt(t.nonIndUniquePeople)} · Induksi ${fmtInt(indProg.uniquePeople)}`, `Kapasitas roster mitra: ${fmtInt(t.manpower)} personel` + (mitraHireLbl ? ` (${mitraHireLbl})` : ''), ''),
+        `<div class="esc-tile" style="border-left-color:${CLR.primary}">
+          <div>
+            <div class="esc-tile-head">
+              <span class="esc-tile-label">PELATIHAN (TANPA INDUKSI)</span>
+              ${t.avgRating != null ? `<span class="esc-tile-badge">Rating ★ ${esc(t.avgRating.toFixed(2))}</span>` : ''}
+            </div>
+            <div class="esc-tile-val">${esc(fmtInt(t.nonIndRealTotal))} Peserta</div>
+            <div class="esc-tile-sub">Selesai ${esc(fmtInt(t.nonIndRealDone))} dari ${esc(fmtInt(t.nonIndRealTotal))} (${esc(fmtPct(t.nonIndRealPct, t.nonIndRealTotal > 0))})${t.nonIndRealUndone > 0 ? ` · Belum ${esc(fmtInt(t.nonIndRealUndone))}` : ''} · ${esc(fmtHrs(t.nonIndHours))} jam</div>
+          </div>
+          <div class="esc-tile-detail" title="${esc(nonIndDetailTitle)}">${esc(nonIndDetailText)}</div>
+        </div>`,
+        kpiCard(CLR.done, 'SAFETY MANDATORY (18 MODUL)', `${fmtInt(smProg.total)} Peserta`, `Selesai ${fmtInt(smProg.done)} (${fmtPct(smProg.pct, smProg.total > 0)}) · Belum ${fmtInt(smProg.undone)} · ${fmtHrs(smProg.hours)} jam`, `${fmtInt(smProg.sessions)} sesi · ${fmtInt(smProg.uniquePeople)} org · ${fmtInt(smProg.companyCount)} PT` + (t.jcsTarget > 0 ? ` · JCS ${t.asOfLabel}: ${fmtInt(t.jcsDone)}/${fmtInt(t.jcsTarget)}` : ''), t.jcsTarget > 0 ? `JCS ${t.jcsPct.toFixed(1)}%` : '18 Modul'),
+        kpiCard(CLR.blue, 'INDUKSI (OHSE, HR & AREA)', `${fmtInt(indProg.total)} Peserta`, `Selesai ${fmtInt(indProg.done)} (${fmtPct(indProg.pct, indProg.total > 0)}) · Belum ${fmtInt(indProg.undone)} · ${fmtHrs(indProg.hours)} jam`, `${fmtInt(indProg.sessions)} sesi · ${fmtInt(indProg.uniquePeople)} org · ${fmtInt(indProg.companyCount)} PT`, 'Terpisah'),
+        kpiCard(CLR.goldDeep, 'OPERATOR HE & KIMPER MITRA', `${fmtInt(h.refresh.total + h.training.total + h.assessment.total)} Rekaman`, `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · Training ${fmtInt(h.training.total)} · KIMPER ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}`, `Jam HE: ${fmtHrs(h.hours)} jam` + (h.avgPost != null ? ` · Rata-rata Post-Test: ${h.avgPost.toFixed(1)}` : ''), h.avgPre != null && h.avgPost != null ? `Tes ${h.avgPre.toFixed(0)}→${h.avgPost.toFixed(0)}` : '')
       ].join('');
     }
 
@@ -3162,6 +3191,16 @@
       </div>`;
     }).join('');
 
+    const pdfNonSafMap = new Map();
+    (model.filteredNonHeReal || []).forEach(r => {
+      const lbl = cleanText(r.topicLabel) || 'Pelatihan Lainnya';
+      pdfNonSafMap.set(lbl, (pdfNonSafMap.get(lbl) || 0) + 1);
+    });
+    const pdfNonSafArr = Array.from(pdfNonSafMap.entries()).sort((a, b) => b[1] - a[1]);
+    const pdfNonSafTxt = pdfNonSafArr.length
+      ? `Safety ${fmtInt(smProg.total)} · ${pdfNonSafArr[0][0].slice(0, 22)} (${fmtInt(pdfNonSafArr[0][1])})${pdfNonSafArr.length > 1 ? ` +${pdfNonSafArr.length - 1}` : ''}`
+      : `Safety ${fmtInt(smProg.total)} · ${fmtHrs(t.nonIndHours)}j`;
+
     pages.push({
       tag: `${pTag('A')} · Mitra & Kontraktor — Ringkasan & Tren`,
       widths: [780, 860, 960],
@@ -3175,11 +3214,11 @@
         </div>
         <div class="pdf-strip pdf-strip-6">
           ${stripCell('Perusahaan Mitra', `${fmtInt(t.companies)} PT`, `${model.modeLabel} · ${fmtInt(t.withRosterCount)} roster`, '#2B190B')}
-          ${stripCell('Peserta Unik & MP', fmtInt(t.uniquePeople), `Non-Ind ${fmtInt(t.nonIndUniquePeople)} · Ind ${fmtInt(indProg.uniquePeople)}`, '#1D3B2F')}
-          ${stripCell('Training Non-Induksi', fmtInt(t.nonIndRealTotal), `${fmtHrs(t.nonIndHours)}j · Done ${fmtPct(t.nonIndRealPct, t.nonIndRealTotal > 0)}`, '#1D3B2F')}
-          ${stripCell('Safety Mandatory', `${fmtInt(smProg.total)} pes`, t.jcsTarget > 0 ? `JCS ${t.jcsPct.toFixed(1)}% (${t.asOfLabel}) · ${fmtHrs(smProg.hours)}j` : `Done ${fmtInt(smProg.done)} · ${fmtHrs(smProg.hours)}j`, '#15803D')}
-          ${stripCell('Induksi (Terpisah)', `${fmtInt(indProg.total)} pes`, `Done ${fmtInt(indProg.done)} (${fmtPct(indProg.pct, indProg.total > 0)}) · ${fmtHrs(indProg.hours)}j`, '#1D4ED8')}
-          ${stripCell('Operator HE & KIMPER', fmtInt(heTotalRecs), `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · KIMPER ${fmtPct(calcPct(h.assessment.done, h.assessment.total), h.assessment.total > 0)}`, '#8A5F0F')}
+          ${stripCell('Peserta Unik', `${fmtInt(t.uniquePeople)} org`, `Pelatihan ${fmtInt(t.nonIndUniquePeople)} · Induksi ${fmtInt(indProg.uniquePeople)}`, '#1D3B2F')}
+          ${stripCell('Pelatihan (Tanpa Induksi)', `${fmtInt(t.nonIndRealTotal)} pes`, pdfNonSafTxt, '#1D3B2F')}
+          ${stripCell('Safety Mandatory', `${fmtInt(smProg.total)} pes`, t.jcsTarget > 0 ? `Selesai ${fmtInt(smProg.done)} · JCS ${t.jcsPct.toFixed(1)}% (${t.asOfLabel})` : `Selesai ${fmtInt(smProg.done)} · ${fmtHrs(smProg.hours)}j`, '#15803D')}
+          ${stripCell('Induksi (Terpisah)', `${fmtInt(indProg.total)} pes`, `Selesai ${fmtInt(indProg.done)} (${fmtPct(indProg.pct, indProg.total > 0)}) · ${fmtHrs(indProg.hours)}j`, '#1D4ED8')}
+          ${stripCell('Operator HE & KIMPER', `${fmtInt(heTotalRecs)} rek`, `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · KIMPER ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}`, '#8A5F0F')}
         </div>
         <div class="pdf-grid-2-eq">
           <div class="pdf-card" style="border-top:2.5px solid #15803D">
@@ -3577,13 +3616,22 @@
     setT('rpt-mitra-badge', `${fmtInt(t.companies)} PT · ${fmtInt(t.uniquePeople)} Unik · ${fmtHrs(t.hours)} j`);
 
     const tile = (l, v, s, cls) => `<div class="rpt-metric-cell"><span class="text-[10.5px] text-[#6B7280] font-medium">${esc(l)}</span><span class="text-base font-bold tabular-nums ${cls || 'text-[#1F2937]'}">${v}</span><span class="text-[10.5px] text-[#6B7280] tabular-nums">${esc(s)}</span></div>`;
+    const rptNonSafMap = new Map();
+    (model.filteredNonHeReal || []).forEach(r => {
+      const lbl = cleanText(r.topicLabel) || 'Pelatihan Lainnya';
+      rptNonSafMap.set(lbl, (rptNonSafMap.get(lbl) || 0) + 1);
+    });
+    const rptNonSafArr = Array.from(rptNonSafMap.entries()).sort((a, b) => b[1] - a[1]);
+    const rptNonSafSub = rptNonSafArr.length
+      ? `Safety ${fmtInt(sm.total)} · ${rptNonSafArr[0][0].slice(0, 22)} (${fmtInt(rptNonSafArr[0][1])})${rptNonSafArr.length > 1 ? ` +${rptNonSafArr.length - 1}` : ''}`
+      : `Safety ${fmtInt(sm.total)} · ${fmtHrs(t.nonIndHours)}j`;
     setH('rpt-mitra-kpis', [
       tile('Perusahaan Mitra', `${fmtInt(t.companies)} PT`, `${model.modeLabel} · ${fmtInt(t.withRosterCount)} roster`),
-      tile('Peserta Unik', fmtInt(t.uniquePeople), `Non-Ind ${fmtInt(t.nonIndUniquePeople)} · Ind ${fmtInt(ind.uniquePeople || 0)}`, 'text-[#1D3B2F]'),
-      tile('Training Non-Induksi', fmtInt(t.nonIndRealTotal), `${fmtHrs(t.nonIndHours)}j · Done ${fmtPct(t.nonIndRealPct, t.nonIndRealTotal > 0)}`, 'text-[#1D3B2F]'),
-      tile('Safety Mandatory', `${fmtInt(sm.total)} pes`, t.jcsTarget > 0 ? `JCS ${t.jcsPct.toFixed(1)}% (${t.asOfLabel}) · ${fmtHrs(sm.hours)}j` : `Done ${fmtInt(sm.done)} · ${fmtHrs(sm.hours)}j`, 'text-[#15803D]'),
-      tile('Induksi (Terpisah)', `${fmtInt(ind.total)} pes`, `Done ${fmtInt(ind.done)} (${fmtPct(ind.pct, ind.total > 0)}) · ${fmtHrs(ind.hours)}j`, 'text-[#1D4ED8]'),
-      tile('Operator HE Mitra', fmtInt(h.refresh.total + h.training.total + h.assessment.total), `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · KIMPER ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}`, 'text-[#8A5F0F]')
+      tile('Peserta Unik', `${fmtInt(t.uniquePeople)} org`, `Pelatihan ${fmtInt(t.nonIndUniquePeople)} · Induksi ${fmtInt(ind.uniquePeople || 0)}`, 'text-[#1D3B2F]'),
+      tile('Pelatihan (Tanpa Induksi)', `${fmtInt(t.nonIndRealTotal)} pes`, rptNonSafSub, 'text-[#1D3B2F]'),
+      tile('Safety Mandatory', `${fmtInt(sm.total)} pes`, t.jcsTarget > 0 ? `Selesai ${fmtInt(sm.done)} · JCS ${t.jcsPct.toFixed(1)}% (${t.asOfLabel})` : `Selesai ${fmtInt(sm.done)} · ${fmtHrs(sm.hours)}j`, 'text-[#15803D]'),
+      tile('Induksi (Terpisah)', `${fmtInt(ind.total)} pes`, `Selesai ${fmtInt(ind.done)} (${fmtPct(ind.pct, ind.total > 0)}) · ${fmtHrs(ind.hours)}j`, 'text-[#1D4ED8]'),
+      tile('Operator HE Mitra', `${fmtInt(h.refresh.total + h.training.total + h.assessment.total)} rek`, `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · KIMPER ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}`, 'text-[#8A5F0F]')
     ].join(''));
 
     const smRowsRpt = (model.safetyCompanyRows || []).slice(0, 8);

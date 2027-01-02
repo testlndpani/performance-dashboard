@@ -1623,24 +1623,48 @@
   }
   window.extractHireYearMonth = extractHireYearMonth;
 
-  function matchesManpowerHireFilter(row, hireYear, hireMonth) {
+  function getManpowerHireCutoff(hireYear, hireMonth) {
     const hy = String(hireYear == null ? (window.GLOBAL_HIRE_YEAR || 'ALL') : hireYear).trim() || 'ALL';
     const hm = String(hireMonth == null ? (window.GLOBAL_HIRE_MONTH || 'ALL') : hireMonth).trim() || 'ALL';
-    if (hy === 'ALL' && hm === 'ALL') return true;
+    if (hy === 'ALL' && hm === 'ALL') return null;
+    const availYears = getAvailableHireYears(window.EXCEL_DATA_RAW);
+    const yrNum = hy !== 'ALL' ? parseInt(hy, 10) : (availYears.length ? parseInt(availYears[0], 10) : new Date().getFullYear());
+    if (!Number.isFinite(yrNum)) return null;
+    const hasMonth = hm !== 'ALL' && /^\d{2}$/.test(hm);
+    const moNum = hasMonth ? parseInt(hm, 10) : 12;
+    const monObj = HIRE_MONTH_LIST[moNum - 1];
+    return {
+      year: String(yrNum),
+      month: String(moNum).padStart(2, '0'),
+      ymNum: yrNum * 100 + moNum,
+      label: hasMonth
+        ? `s.d. ${monObj ? monObj.label : moNum} ${yrNum}`
+        : `s.d. Desember ${yrNum}`,
+      shortLabel: `s.d. ${monObj ? monObj.short : moNum} ${yrNum}`
+    };
+  }
+  window.getManpowerHireCutoff = getManpowerHireCutoff;
+
+  function matchesManpowerHireFilter(row, hireYear, hireMonth) {
+    const cutoff = getManpowerHireCutoff(hireYear, hireMonth);
+    if (!cutoff) return true;
     const info = extractHireYearMonth(row);
-    if (!info) return false;
-    if (hy !== 'ALL' && info.year !== hy) return false;
-    if (hm !== 'ALL' && info.month !== hm) return false;
-    return true;
+    if (!info || !info.year) return false;
+    const rowY = parseInt(info.year, 10);
+    if (!Number.isFinite(rowY)) return false;
+    if (info.month && /^\d{2}$/.test(info.month)) {
+      const rowYmNum = rowY * 100 + parseInt(info.month, 10);
+      return rowYmNum <= cutoff.ymNum;
+    }
+    return rowY <= parseInt(cutoff.year, 10);
   }
   window.matchesManpowerHireFilter = matchesManpowerHireFilter;
 
   function filterManpowerByHireDate(rows, hireYear, hireMonth) {
     const arr = Array.isArray(rows) ? rows : [];
-    const hy = String(hireYear == null ? (window.GLOBAL_HIRE_YEAR || 'ALL') : hireYear).trim() || 'ALL';
-    const hm = String(hireMonth == null ? (window.GLOBAL_HIRE_MONTH || 'ALL') : hireMonth).trim() || 'ALL';
-    if (hy === 'ALL' && hm === 'ALL') return arr.slice();
-    return arr.filter(r => matchesManpowerHireFilter(r, hy, hm));
+    const cutoff = getManpowerHireCutoff(hireYear, hireMonth);
+    if (!cutoff) return arr.slice();
+    return arr.filter(r => matchesManpowerHireFilter(r, cutoff.year, cutoff.month));
   }
   window.filterManpowerByHireDate = filterManpowerByHireDate;
 
@@ -1650,28 +1674,22 @@
   window.isManpowerHireFilterActive = isManpowerHireFilterActive;
 
   function formatManpowerHireFilterLabel(hireYear, hireMonth) {
-    const hy = String(hireYear == null ? (window.GLOBAL_HIRE_YEAR || 'ALL') : hireYear).trim() || 'ALL';
-    const hm = String(hireMonth == null ? (window.GLOBAL_HIRE_MONTH || 'ALL') : hireMonth).trim() || 'ALL';
-    if (hy === 'ALL' && hm === 'ALL') return '';
-    const monObj = HIRE_MONTH_LIST.find(x => x.val === hm);
-    if (hy !== 'ALL' && monObj) return `${monObj.label} ${hy}`;
-    if (hy !== 'ALL') return `Tahun ${hy}`;
-    if (monObj) return `Bulan ${monObj.label} (Semua Tahun)`;
-    return '';
+    const cutoff = getManpowerHireCutoff(hireYear, hireMonth);
+    return cutoff ? cutoff.label : '';
   }
   window.formatManpowerHireFilterLabel = formatManpowerHireFilterLabel;
 
   function getAvailableHireYears(rawData) {
     const src = rawData || window.EXCEL_DATA_RAW || {};
-    const yearSet = new Set();
     const currentYear = new Date().getFullYear();
+    const yearSet = new Set([String(currentYear)]);
     ['manpowerInternal', 'manpowerMitra', 'manpower'].forEach(k => {
       const rows = Array.isArray(src[k]) ? src[k] : [];
       for (let i = 0; i < rows.length; i++) {
         const info = extractHireYearMonth(rows[i]);
         if (info && info.year) {
           const yn = Number(info.year);
-          if (yn >= 1990 && yn <= currentYear) yearSet.add(info.year);
+          if (yn >= 1990 && yn <= currentYear + 1) yearSet.add(info.year);
         }
       }
     });
@@ -1687,10 +1705,10 @@
     const hm = window.GLOBAL_HIRE_MONTH || 'ALL';
     const isActive = hy !== 'ALL' || hm !== 'ALL';
     const years = getAvailableHireYears(window.EXCEL_DATA_RAW);
-    const yearOpts = '<option value="ALL">Semua Tahun</option>'
+    const yearOpts = '<option value="ALL">Tanpa Cut-Off</option>'
       + years.map(y => `<option value="${esc(y)}"${y === hy ? ' selected' : ''}>${esc(y)}</option>`).join('');
-    const monthOpts = '<option value="ALL">Semua Bulan</option>'
-      + HIRE_MONTH_LIST.map(m => `<option value="${m.val}"${m.val === hm ? ' selected' : ''}>${esc(m.label)}</option>`).join('');
+    const monthOpts = '<option value="ALL">s.d. Akhir Tahun</option>'
+      + HIRE_MONTH_LIST.map(m => `<option value="${m.val}"${m.val === hm ? ' selected' : ''}>s.d. ${esc(m.label)}</option>`).join('');
 
     document.querySelectorAll('[data-manpower-hire-year]').forEach(sel => {
       sel.innerHTML = yearOpts;
@@ -1705,7 +1723,7 @@
     });
     const lbl = formatManpowerHireFilterLabel(hy, hm);
     document.querySelectorAll('[data-manpower-hire-badge]').forEach(badge => {
-      badge.textContent = isActive ? `Hire: ${lbl}` : 'Semua Hire Date';
+      badge.textContent = isActive ? `Cut-Off ${lbl}` : 'Tanpa Cut-Off';
       badge.classList.toggle('bg-[#1D3B2F]', isActive);
       badge.classList.toggle('text-white', isActive);
       badge.classList.toggle('bg-surface-container', !isActive);
@@ -1721,9 +1739,20 @@
   window.setManpowerHireFilter = function (year, month, opts) {
     const curY = window.GLOBAL_HIRE_YEAR || 'ALL';
     const curM = window.GLOBAL_HIRE_MONTH || 'ALL';
-    const nextY = year === undefined ? curY : (String(year || 'ALL').trim().toUpperCase() === 'ALL' ? 'ALL' : String(year).trim());
+    let nextY = year === undefined ? curY : (String(year || 'ALL').trim().toUpperCase() === 'ALL' ? 'ALL' : String(year).trim());
     let nextM = month === undefined ? curM : (String(month || 'ALL').trim().toUpperCase() === 'ALL' ? 'ALL' : String(month).trim().padStart(2, '0'));
     if (nextM !== 'ALL' && !HIRE_MONTH_LIST.some(x => x.val === nextM)) nextM = 'ALL';
+
+    // Jika user memilih bulan cut-off saat tahun masih "Tanpa Cut-Off", otomatis pilih tahun terbaru agar cut-off jelas
+    if (month !== undefined && nextM !== 'ALL' && nextY === 'ALL') {
+      const avail = getAvailableHireYears(window.EXCEL_DATA_RAW);
+      nextY = avail.length ? avail[0] : String(new Date().getFullYear());
+    }
+    // Jika user mereset tahun ke "Tanpa Cut-Off", ikut reset bulan cut-off
+    if (year !== undefined && nextY === 'ALL') {
+      nextM = 'ALL';
+    }
+
     const changed = nextY !== curY || nextM !== curM;
     window.GLOBAL_HIRE_YEAR = nextY;
     window.GLOBAL_HIRE_MONTH = nextM;
@@ -1744,8 +1773,8 @@
     if (!(opts && opts.silent) && typeof showToastNotification === 'function') {
       const lbl = formatManpowerHireFilterLabel(nextY, nextM);
       showToastNotification(lbl
-        ? `Filter Date of Hire Manpower (${lbl}) diterapkan ke semua panel terkait.`
-        : 'Filter Date of Hire Manpower direset: menampilkan semua manpower.');
+        ? `Date Cut-Off Manpower (${lbl}) aktif: menampilkan total kapasitas manpower dengan Date of Hire maksimal ${lbl.replace(/^s\.d\.\s*/i, '')}.`
+        : 'Date Cut-Off Manpower direset: menampilkan seluruh kapasitas manpower.');
     }
   };
   window.setManpowerHireYear = function (year) { window.setManpowerHireFilter(year, undefined); };
@@ -2089,7 +2118,7 @@
     if (noteEl) {
       if (info.byHire && hireLbl) {
         noteEl.classList.remove('hidden');
-        noteEl.textContent = `Filter Date of Hire Manpower (${hireLbl}) aktif • Menampilkan ${info.rows.length.toLocaleString('id-ID')} dari ${info.rawCount.toLocaleString('id-ID')} baris pada tab ${TAB_LABELS[exKey] || exKey}.`;
+        noteEl.textContent = `Date Cut-Off Manpower (${hireLbl}) aktif • Menampilkan total kapasitas ${info.rows.length.toLocaleString('id-ID')} dari ${info.rawCount.toLocaleString('id-ID')} baris pada tab ${TAB_LABELS[exKey] || exKey}.`;
       } else if (yr !== 'ALL') {
         noteEl.classList.remove('hidden');
         noteEl.textContent = info.hasDates
@@ -2134,7 +2163,7 @@
     const found = SHEET_KEYS.filter(k => ((window.EXCEL_DATA_RAW && window.EXCEL_DATA_RAW[k]) || window.EXCEL_DATA[k] || []).length).length;
     const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
     const hireLbl = formatManpowerHireFilterLabel();
-    document.getElementById('explorer-subtitle').textContent = `${found} dari ${SHEET_KEYS.length} tab berisi data` + (yr !== 'ALL' ? ` • Filter Tahun ${yr}` : '') + (hireLbl ? ` • Date of Hire MP: ${hireLbl}` : '') + ' • klik nama tab untuk melihat seluruh kolom dan baris';
+    document.getElementById('explorer-subtitle').textContent = `${found} dari ${SHEET_KEYS.length} tab berisi data` + (yr !== 'ALL' ? ` • Filter Tahun ${yr}` : '') + (hireLbl ? ` • Cut-Off MP ${hireLbl}` : '') + ' • klik nama tab untuk melihat seluruh kolom dan baris';
   }
   document.getElementById('explorer-search').addEventListener('input', e => { clearTimeout(exTimer); exTimer = setTimeout(() => { exQuery = e.target.value; exPage = 0; exFilter(); renderExplorerTable(); }, 250); });
   document.getElementById('explorer-prev').onclick = () => { if (exPage > 0) { exPage--; renderExplorerTable(); } };
@@ -3267,7 +3296,7 @@
     if (countLabel) {
       const yrTag = window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL' ? ` · Tahun ${window.GLOBAL_YEAR_FILTER}` : '';
       const hireLbl = typeof window.formatManpowerHireFilterLabel === 'function' ? window.formatManpowerHireFilterLabel() : '';
-      const hireTag = hireLbl ? ` · Hire: ${hireLbl}` : '';
+      const hireTag = hireLbl ? ` · Cut-Off MP ${hireLbl}` : '';
       countLabel.textContent = `${filtered.length.toLocaleString('id-ID')} dari ${empMatrixCachedRows.length.toLocaleString('id-ID')} karyawan · ${mods.length} modul di tabel · ${sourceName}${yrTag}${hireTag}`;
     }
 
