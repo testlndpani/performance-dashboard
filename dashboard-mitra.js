@@ -17,7 +17,15 @@
     search: '',
     heSubFilter: 'all',   // 'all' | 'refresh' | 'training' | 'assessment'
     heGroup: 'company',   // 'company' | 'training'
+    safetyGroup: 'company', // 'company' | 'topic'
+    indGroup: 'company',    // 'company' | 'topic'
+    realSubFilter: 'non_he', // 'non_he' | 'all'
     realGroup: 'company', // 'company' | 'training'
+    weeklyProg: 'all',    // 'all' | 'safety_mandatory' | 'induction' | 'he_training' | 'non_he'
+    dailyProg: 'all',     // 'all' | 'safety_mandatory' | 'induction' | 'he_training' | 'non_he'
+    topCoProg: 'all',     // 'all' | 'safety_mandatory' | 'induction' | 'he_training'
+    safetyPage: 1,
+    indPage: 1,
     hePage: 1,
     realPage: 1,
     pageSize: 25
@@ -33,6 +41,8 @@
     mpIntWinRef: null,
     mpMitWinRef: null,
     jcsRef: null,
+    yearKey: null,
+    hireKey: null,
     parsed: null
   };
 
@@ -297,8 +307,58 @@
     return `${pad2(d)} ${MON_SHORT[m - 1] || m} ${y}`;
   }
 
+  function countUpTo(sortedTs, maxTs) {
+    if (!Array.isArray(sortedTs) || !sortedTs.length) return 0;
+    let lo = 0, hi = sortedTs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sortedTs[mid] <= maxTs) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  function modeLabelText(mode) {
+    if (mode === 'week') return 'Weekly';
+    if (mode === 'month') return 'Monthly';
+    if (mode === 'year') return 'Yearly';
+    return 'Semua';
+  }
+
+  function periodBounds(mode, period) {
+    if (mode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(period)) {
+      const [y, m, d] = period.split('-').map(Number);
+      const start = new Date(y, m - 1, d, 0, 0, 0, 0);
+      const end = new Date(y, m - 1, d + 6, 23, 59, 59, 999);
+      return { start, end, startTs: start.getTime(), endTs: end.getTime() };
+    }
+    if (mode === 'month' && /^\d{4}-\d{2}$/.test(period)) {
+      const [y, m] = period.split('-').map(Number);
+      const start = new Date(y, m - 1, 1, 0, 0, 0, 0);
+      const end = new Date(y, m, 0, 23, 59, 59, 999);
+      return { start, end, startTs: start.getTime(), endTs: end.getTime() };
+    }
+    if (mode === 'year' && /^\d{4}$/.test(period)) {
+      const y = parseInt(period, 10);
+      const start = new Date(y, 0, 1, 0, 0, 0, 0);
+      const end = new Date(y, 11, 31, 23, 59, 59, 999);
+      return { start, end, startTs: start.getTime(), endTs: end.getTime() };
+    }
+    const activeYr = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+      ? String(window.GLOBAL_YEAR_FILTER)
+      : '';
+    if (activeYr && /^\d{4}$/.test(activeYr)) {
+      const y = parseInt(activeYr, 10);
+      const start = new Date(y, 0, 1, 0, 0, 0, 0);
+      const end = new Date(y, 11, 31, 23, 59, 59, 999);
+      return { start, end, startTs: start.getTime(), endTs: end.getTime() };
+    }
+    return { start: null, end: null, startTs: null, endTs: null };
+  }
+
   function inPeriod(item, mode, period) {
     if (mode === 'all') return true;
+    if (!period) return false;
     if (mode === 'week') return item.weekKey === period;
     if (mode === 'month') return item.monthKey === period;
     if (mode === 'year') {
@@ -365,6 +425,8 @@
     const mpIntWinRef = Array.isArray(window.internalManpowerList) ? window.internalManpowerList : null;
     const mpMitWinRef = Array.isArray(window.mitraManpowerList) ? window.mitraManpowerList : null;
     const jcsRaw = Array.isArray(src.jobCompetencyStandards) ? src.jobCompetencyStandards : [];
+    const curYearFilterKey = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER) ? String(window.GLOBAL_YEAR_FILTER) : 'ALL';
+    const curHireFilterKey = (typeof window !== 'undefined' ? `${window.GLOBAL_HIRE_YEAR || 'ALL'}-${window.GLOBAL_HIRE_MONTH || 'ALL'}` : 'ALL-ALL');
 
     if (
       MITRA_CACHE.parsed &&
@@ -376,16 +438,21 @@
       MITRA_CACHE.mpMitRef === mpMitRaw &&
       MITRA_CACHE.mpIntWinRef === mpIntWinRef &&
       MITRA_CACHE.mpMitWinRef === mpMitWinRef &&
-      MITRA_CACHE.jcsRef === jcsRaw
+      MITRA_CACHE.jcsRef === jcsRaw &&
+      MITRA_CACHE.yearKey === curYearFilterKey &&
+      MITRA_CACHE.hireKey === curHireFilterKey
     ) {
       return MITRA_CACHE.parsed;
     }
 
-    // --- Indeks Manpower Internal (untuk eksklusi ketat ID, Nama, & Perusahaan Internal) ---
+    // --- Indeks Manpower Internal (pakai roster penuh agar filter Date of Hire tidak salah mengelompokkan karyawan internal sebagai kontraktor) ---
     const internalIdSet = new Set();
     const internalNameSet = new Set();
     const internalCompanyCounts = new Map();
-    const internalSrc = (mpIntWinRef && mpIntWinRef.length) ? mpIntWinRef : mpIntRaw;
+    const rawIntAll = (typeof window !== 'undefined' && window.EXCEL_DATA_RAW)
+      ? (Array.isArray(window.EXCEL_DATA_RAW.manpowerInternal) ? window.EXCEL_DATA_RAW.manpowerInternal : (Array.isArray(window.EXCEL_DATA_RAW.manpower_internal) ? window.EXCEL_DATA_RAW.manpower_internal : []))
+      : [];
+    const internalSrc = rawIntAll.length ? rawIntAll : ((mpIntWinRef && mpIntWinRef.length) ? mpIntWinRef : mpIntRaw);
     internalSrc.forEach(m => {
       if (!m || typeof m !== 'object') return;
       const id = compactId(m.employeeId || m.id);
@@ -847,7 +914,8 @@
 
     // --- D. Hitung Kepatuhan Safety Mandatory JCS per Personel Mitra (manpower_mitra ber-ID) ---
     const jcsIndex = typeof buildJcsRuleIndex === 'function' ? buildJcsRuleIndex(jcsRaw) : null;
-    const mitraJcsByCompany = new Map(); // companyKey -> { target, done, mpWithTarget }
+    const mitraJcsByCompany = new Map(); // companyKey -> { target, done, mpWithTarget, events, undated }
+    const mitraJcsRecords = [];          // per personel agar bisa difilter periode (Weekly/Monthly/Yearly), dept & pencarian
     if (jcsIndex && typeof resolveEmployeeJcsRuleMap === 'function') {
       mitraRoster.forEach(m => {
         if (!m.empIdComp) return;
@@ -877,6 +945,9 @@
         const dSet = doneByEmpId.get(m.empIdComp);
         const dcSet = doneCanonByEmpId.get(m.empIdComp);
         const dCodeSet = doneCodeByEmpId.get(m.empIdComp);
+        let empDoneAll = 0;
+        const empEvents = [];
+        let empUndated = 0;
 
         mandTopics.forEach(tKey => {
           compStat.target++;
@@ -907,9 +978,28 @@
           }
           if (ok) {
             compStat.done++;
-            if (doneTs != null) compStat.events.push(doneTs);
-            else compStat.undated++;
+            empDoneAll++;
+            if (doneTs != null) {
+              compStat.events.push(doneTs);
+              empEvents.push(doneTs);
+            } else {
+              compStat.undated++;
+              empUndated++;
+            }
           }
+        });
+        empEvents.sort((a, b) => a - b);
+        mitraJcsRecords.push({
+          companyKey: m.companyKey,
+          companyRaw: m.companyRaw,
+          department: m.department,
+          empId: m.empId,
+          empName: m.empName,
+          position: m.position,
+          target: mandTopics.length,
+          doneAll: empDoneAll,
+          events: empEvents,
+          undated: empUndated
         });
       });
     }
@@ -939,6 +1029,7 @@
       heRows,
       evalRows,
       mitraJcsByCompany,
+      mitraJcsRecords,
       companyDisplayMap,
       weeks: Array.from(weekSet).sort().reverse(),
       months: Array.from(monthSet).sort().reverse(),
@@ -954,6 +1045,8 @@
     MITRA_CACHE.mpIntWinRef = mpIntWinRef;
     MITRA_CACHE.mpMitWinRef = mpMitWinRef;
     MITRA_CACHE.jcsRef = jcsRaw;
+    MITRA_CACHE.yearKey = curYearFilterKey;
+    MITRA_CACHE.hireKey = curHireFilterKey;
     MITRA_CACHE.parsed = parsed;
     return parsed;
   }
@@ -1054,11 +1147,60 @@
 
     const filteredEval = evalInPeriodCat.filter(r => matchCompany(r.companyKey));
 
+    const bounds = periodBounds(mode, period);
+    const nowNow = new Date();
+    const endTodayNow = new Date(nowNow.getFullYear(), nowNow.getMonth(), nowNow.getDate(), 23, 59, 59, 999);
+    const usePeriodCutoff = mode !== 'all' && bounds.endTs != null;
+    const activeYrGlobal = (typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+      ? String(window.GLOBAL_YEAR_FILTER)
+      : '';
+    let asOfLabel = activeYrGlobal ? `Tahun ${activeYrGlobal}` : 'Kumulatif YTD';
+    if (usePeriodCutoff && bounds.end) {
+      const effEnd = bounds.end > endTodayNow ? endTodayNow : bounds.end;
+      asOfLabel = `per ${effEnd.getDate()} ${MON_SHORT[effEnd.getMonth()]} ${effEnd.getFullYear()}`;
+    }
+
+    // --- Hitung Kepatuhan JCS Safety Mandatory Mitra sesuai periode (Weekly / Monthly / Yearly / Semua) & filter ---
+    const jcsByComp = new Map(); // companyKey -> { target, done, added, undated }
+    let jcsTargetAll = 0, jcsDoneAll = 0, jcsAddedAll = 0, jcsUndatedAll = 0;
+    const jcsEventsAll = [];
+    if (catFilter !== 'external_contractor' && Array.isArray(parsed.mitraJcsRecords)) {
+      parsed.mitraJcsRecords.forEach(rec => {
+        if (!matchCompany(rec.companyKey) || !matchDept(rec.department)) return;
+        if (!matchSearch([rec.empId, rec.empName, rec.companyRaw, rec.department, rec.position])) return;
+        let doneAsOf = Math.min(rec.target, rec.doneAll);
+        let added = rec.events.length;
+        if (usePeriodCutoff) {
+          const afterEnd = rec.events.length - countUpTo(rec.events, bounds.endTs);
+          doneAsOf = Math.max(0, Math.min(rec.target, rec.doneAll - afterEnd));
+          added = bounds.startTs != null
+            ? (countUpTo(rec.events, bounds.endTs) - countUpTo(rec.events, bounds.startTs - 1))
+            : countUpTo(rec.events, bounds.endTs);
+        }
+        jcsTargetAll += rec.target;
+        jcsDoneAll += doneAsOf;
+        jcsAddedAll += added;
+        jcsUndatedAll += rec.undated || 0;
+        for (let i = 0; i < rec.events.length; i++) {
+          const ts = rec.events[i];
+          if (!usePeriodCutoff || ts <= bounds.endTs) jcsEventsAll.push(ts);
+        }
+        let cj = jcsByComp.get(rec.companyKey);
+        if (!cj) { cj = { target: 0, done: 0, added: 0, undated: 0 }; jcsByComp.set(rec.companyKey, cj); }
+        cj.target += rec.target;
+        cj.done += doneAsOf;
+        cj.added += added;
+        cj.undated += rec.undated || 0;
+      });
+      jcsEventsAll.sort((a, b) => a - b);
+    }
+
     // --- Agregasi per Perusahaan (PT Mitra / Kontraktor) ---
     const compMap = new Map();
     const ensureComp = (key, catHint) => {
       let c = compMap.get(key);
       if (!c) {
+        const jcs = jcsByComp.get(key);
         c = {
           key,
           name: parsed.companyDisplayMap.get(key) || 'Kontraktor Lainnya',
@@ -1066,21 +1208,28 @@
           hasExt: false,
           manpower: 0,
           uniquePeople: new Set(),
+          nonIndPeople: new Set(),
+          safetyPeople: new Set(),
+          safetySessions: new Set(),
+          safetyTopics: new Set(),
+          safetyLastIso: '',
+          indPeople: new Set(),
+          indSessions: new Set(),
+          indTopics: new Set(),
+          indLastIso: '',
           realTotal: 0, realDone: 0, realUndone: 0,
-          safetyTotal: 0, safetyDone: 0, safetyUndone: 0,
-          indTotal: 0, indDone: 0, indUndone: 0,
+          safetyTotal: 0, safetyDone: 0, safetyUndone: 0, safetyHours: 0,
+          indTotal: 0, indDone: 0, indUndone: 0, indHours: 0,
+          nonHeTotal: 0, nonHeDone: 0, nonHeUndone: 0, nonHeHours: 0,
           heTrainTotal: 0, heTrainDone: 0,
           heRefreshTotal: 0, heRefreshDone: 0,
           heAssessTotal: 0, heAssessDone: 0,
           hours: 0,
           evalSum: 0, evalCount: 0,
-          jcsTarget: 0, jcsDone: 0
+          jcsTarget: jcs ? jcs.target : 0,
+          jcsDone: jcs ? jcs.done : 0,
+          jcsAdded: jcs ? jcs.added : 0
         };
-        const jcs = parsed.mitraJcsByCompany.get(key);
-        if (jcs && catFilter !== 'external_contractor') {
-          c.jcsTarget = jcs.target;
-          c.jcsDone = jcs.done;
-        }
         compMap.set(key, c);
       }
       if (catHint === 'labour_supply') c.hasLs = true;
@@ -1094,22 +1243,24 @@
     });
 
     const allUniquePeople = new Set();
+    const nonIndUniquePeople = new Set();
     const progBuckets = {
-      safety_mandatory: { key: 'safety_mandatory', label: 'Safety Mandatory', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set() },
-      induction: { key: 'induction', label: 'Induksi (Induction)', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set() },
-      he_training: { key: 'he_training', label: 'Training HE & KIMPER', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set() },
-      non_he: { key: 'non_he', label: 'Non-HE / Lainnya', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set() }
+      safety_mandatory: { key: 'safety_mandatory', label: 'Safety Mandatory', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set(), companies: new Set() },
+      induction: { key: 'induction', label: 'Induksi (Induction)', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set(), companies: new Set() },
+      he_training: { key: 'he_training', label: 'Training HE & KIMPER', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set(), companies: new Set() },
+      non_he: { key: 'non_he', label: 'Non-HE / Lainnya', total: 0, done: 0, undone: 0, hours: 0, topics: new Map(), people: new Set(), sessions: new Set(), companies: new Set() }
     };
 
     const pushProgTopic = (b, topicLbl, isDone, hours, personKey, iso, trainer, companyName) => {
       b.total++;
       if (isDone) { b.done++; b.hours += hours; } else b.undone++;
       if (personKey) b.people.add(personKey);
+      if (companyName) b.companies.add(companyName);
       const sk = iso ? `${iso}|${normKey(topicLbl)}|${normKey(trainer)}` : '';
       if (sk) b.sessions.add(sk);
       let t = b.topics.get(topicLbl);
       if (!t) {
-        t = { label: topicLbl, total: 0, done: 0, undone: 0, hours: 0, people: new Set(), sessions: new Set(), companies: new Set() };
+        t = { label: topicLbl, total: 0, done: 0, undone: 0, hours: 0, people: new Set(), sessions: new Set(), companies: new Set(), lastIso: '' };
         b.topics.set(topicLbl, t);
       }
       t.total++;
@@ -1117,19 +1268,45 @@
       if (personKey) t.people.add(personKey);
       if (sk) t.sessions.add(sk);
       if (companyName) t.companies.add(companyName);
+      if (iso && iso > t.lastIso) t.lastIso = iso;
     };
+
+    const filteredSafetyReal = [];
+    const filteredIndReal = [];
+    const filteredNonHeReal = [];
+    let nonIndRealTotal = 0, nonIndRealDone = 0, nonIndRealUndone = 0, nonIndHours = 0;
 
     filteredReal.forEach(r => {
       const c = ensureComp(r.companyKey, r.category);
       c.realTotal++;
       if (r.isDone) { c.realDone++; c.hours += r.hours; } else c.realUndone++;
       if (r.personKey) { c.uniquePeople.add(r.personKey); allUniquePeople.add(r.personKey); }
+      const sk = r.iso ? `${r.iso}|${normKey(r.topicLabel)}|${normKey(r.trainer)}` : '';
       if (r.progKey === 'safety_mandatory') {
+        filteredSafetyReal.push(r);
         c.safetyTotal++;
-        if (r.isDone) c.safetyDone++; else c.safetyUndone++;
+        if (r.isDone) { c.safetyDone++; c.safetyHours += r.hours; } else c.safetyUndone++;
+        if (r.personKey) { c.safetyPeople.add(r.personKey); c.nonIndPeople.add(r.personKey); nonIndUniquePeople.add(r.personKey); }
+        if (sk) c.safetySessions.add(sk);
+        if (r.topicLabel) c.safetyTopics.add(r.topicLabel);
+        if (r.iso && r.iso > c.safetyLastIso) c.safetyLastIso = r.iso;
+        nonIndRealTotal++;
+        if (r.isDone) { nonIndRealDone++; nonIndHours += r.hours; } else nonIndRealUndone++;
       } else if (r.progKey === 'induction') {
+        filteredIndReal.push(r);
         c.indTotal++;
-        if (r.isDone) c.indDone++; else c.indUndone++;
+        if (r.isDone) { c.indDone++; c.indHours += r.hours; } else c.indUndone++;
+        if (r.personKey) c.indPeople.add(r.personKey);
+        if (sk) c.indSessions.add(sk);
+        if (r.topicLabel) c.indTopics.add(r.topicLabel);
+        if (r.iso && r.iso > c.indLastIso) c.indLastIso = r.iso;
+      } else {
+        filteredNonHeReal.push(r);
+        c.nonHeTotal++;
+        if (r.isDone) { c.nonHeDone++; c.nonHeHours += r.hours; } else c.nonHeUndone++;
+        if (r.personKey) { c.nonIndPeople.add(r.personKey); nonIndUniquePeople.add(r.personKey); }
+        nonIndRealTotal++;
+        if (r.isDone) { nonIndRealDone++; nonIndHours += r.hours; } else nonIndRealUndone++;
       }
       const b = progBuckets[r.progKey] || progBuckets.non_he;
       pushProgTopic(b, r.topicLabel, r.isDone, r.hours, r.personKey, r.iso, r.trainer, c.name);
@@ -1146,8 +1323,13 @@
 
     filteredHe.forEach(r => {
       const c = ensureComp(r.companyKey, r.category);
-      if (r.personKey) { c.uniquePeople.add(r.personKey); allUniquePeople.add(r.personKey); }
-      if (r.isDone) { c.hours += r.hours; heSummary.hours += r.hours; }
+      if (r.personKey) {
+        c.uniquePeople.add(r.personKey);
+        c.nonIndPeople.add(r.personKey);
+        allUniquePeople.add(r.personKey);
+        nonIndUniquePeople.add(r.personKey);
+      }
+      if (r.isDone) { c.hours += r.hours; heSummary.hours += r.hours; nonIndHours += r.hours; }
       if (r.preScore != null) { heSummary.preSum += r.preScore; heSummary.preCnt++; }
       if (r.postScore != null) { heSummary.postSum += r.postScore; heSummary.postCnt++; }
 
@@ -1175,7 +1357,7 @@
       evalCntAll++;
     });
 
-    const companyRows = Array.from(compMap.values()).map(c => {
+    const allCompanyRows = Array.from(compMap.values()).map(c => {
       const cat = c.hasLs && c.hasExt ? 'both' : (c.hasLs ? 'labour_supply' : 'external_contractor');
       const totalActivities = c.realTotal + c.heRefreshTotal + c.heTrainTotal + c.heAssessTotal;
       const doneActivities = c.realDone + c.heRefreshDone + c.heTrainDone + c.heAssessDone;
@@ -1186,6 +1368,7 @@
         category: cat,
         manpower: c.manpower,
         uniquePeople: c.uniquePeople.size,
+        nonIndUniquePeople: c.nonIndPeople.size,
         totalActivities,
         doneActivities,
         undoneActivities,
@@ -1193,9 +1376,25 @@
         safetyTotal: c.safetyTotal,
         safetyDone: c.safetyDone,
         safetyUndone: c.safetyUndone,
+        safetyPct: calcPct(c.safetyDone, c.safetyTotal),
+        safetyHours: c.safetyHours,
+        safetyPeople: c.safetyPeople.size,
+        safetySessions: c.safetySessions.size,
+        safetyTopics: Array.from(c.safetyTopics).sort((a, x) => a.localeCompare(x, 'id')),
+        safetyLastIso: c.safetyLastIso,
         indTotal: c.indTotal,
         indDone: c.indDone,
         indUndone: c.indUndone,
+        indPct: calcPct(c.indDone, c.indTotal),
+        indHours: c.indHours,
+        indPeople: c.indPeople.size,
+        indSessions: c.indSessions.size,
+        indTopics: Array.from(c.indTopics).sort((a, x) => a.localeCompare(x, 'id')),
+        indLastIso: c.indLastIso,
+        nonHeTotal: c.nonHeTotal,
+        nonHeDone: c.nonHeDone,
+        nonHeUndone: c.nonHeUndone,
+        nonHeHours: c.nonHeHours,
         heOpsTotal: c.heRefreshTotal + c.heTrainTotal,
         heOpsDone: c.heRefreshDone + c.heTrainDone,
         heAssessTotal: c.heAssessTotal,
@@ -1203,77 +1402,120 @@
         hours: c.hours,
         jcsTarget: c.jcsTarget,
         jcsDone: c.jcsDone,
+        jcsUndone: Math.max(0, c.jcsTarget - c.jcsDone),
+        jcsAdded: c.jcsAdded,
         jcsPct: calcPct(c.jcsDone, c.jcsTarget),
         avgRating: c.evalCount > 0 ? c.evalSum / c.evalCount : null,
         evalCount: c.evalCount
       };
     }).sort((a, b) => b.totalActivities - a.totalActivities || b.manpower - a.manpower || a.name.localeCompare(b.name, 'id'));
 
-    // --- Tren Periode (Done vs Undone) ---
-    const trendBuckets = [];
-    const bucketMap = new Map();
-    if (mode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(period)) {
-      const [y, m, d] = period.split('-').map(Number);
-      for (let i = 0; i < 7; i++) {
-        const dt = new Date(y, m - 1, d + i);
-        const k = isoDate(dt);
-        const b = { key: k, label: `${DAY_SHORT[i]} ${dt.getDate()}`, fullLabel: `${DAY_SHORT[i]}, ${dt.getDate()} ${MON_SHORT[dt.getMonth()]} ${dt.getFullYear()}`, done: 0, undone: 0, total: 0, hours: 0 };
-        trendBuckets.push(b); bucketMap.set(k, b);
-      }
-    } else if (mode === 'month' && /^\d{4}-\d{2}$/.test(period)) {
-      const [y, m] = period.split('-').map(Number);
-      const lastDay = new Date(y, m, 0).getDate();
-      for (let w = 0; w < 5; w++) {
-        const d1 = w * 7 + 1; if (d1 > lastDay) break;
-        const d2 = Math.min(lastDay, d1 + 6);
-        trendBuckets.push({ key: 'W' + (w + 1), d1, d2, label: `Pekan ${w + 1}`, fullLabel: `Pekan ${w + 1} (${d1}–${d2} ${MON_SHORT[m - 1]} ${y})`, done: 0, undone: 0, total: 0, hours: 0 });
-      }
-    } else if (mode === 'year' && /^\d{4}$/.test(period)) {
-      const y = parseInt(period, 10);
-      for (let m = 1; m <= 12; m++) {
-        const mk = `${y}-${pad2(m)}`;
-        const b = { key: mk, label: MON_SHORT[m - 1], fullLabel: fmtMonthLabel(mk), done: 0, undone: 0, total: 0, hours: 0 };
-        trendBuckets.push(b); bucketMap.set(mk, b);
-      }
-    } else {
-      parsed.months.slice(0, 12).reverse().forEach(mk => {
-        const [y, m] = mk.split('-').map(Number);
-        const b = { key: mk, label: `${MON_SHORT[m - 1]} ${String(y).slice(2)}`, fullLabel: fmtMonthLabel(mk), done: 0, undone: 0, total: 0, hours: 0 };
-        trendBuckets.push(b); bucketMap.set(mk, b);
-      });
-    }
+    // Pada mode periode (Weekly/Monthly/Yearly), tampilkan perusahaan yang aktif pada periode terpilih agar angka menyesuaikan filter
+    const activeCompanyRows = allCompanyRows.filter(c => c.totalActivities > 0 || c.evalCount > 0 || c.jcsAdded > 0);
+    const companyRows = mode === 'all' ? allCompanyRows : activeCompanyRows;
 
-    const pushTrend = (dt, iso, mk, isDone, hours) => {
-      if (!dt || !iso) return;
-      let b = null;
-      if (mode === 'week') b = bucketMap.get(iso);
-      else if (mode === 'month') b = trendBuckets.find(x => dt.getDate() >= x.d1 && dt.getDate() <= x.d2);
-      else b = bucketMap.get(mk);
+    // Baris per Perusahaan terpisah: Safety Mandatory vs Induksi (ketat mengikuti filter periode)
+    const safetyCompanyRows = allCompanyRows
+      .filter(c => c.safetyTotal > 0 || (mode === 'all' && c.jcsTarget > 0) || c.jcsAdded > 0)
+      .sort((a, b) => b.safetyTotal - a.safetyTotal || b.jcsDone - a.jcsDone || a.name.localeCompare(b.name, 'id'));
+    const indCompanyRows = allCompanyRows
+      .filter(c => c.indTotal > 0)
+      .sort((a, b) => b.indTotal - a.indTotal || a.name.localeCompare(b.name, 'id'));
+
+    // --- Tren Periode: Terpisah Safety Mandatory, Induksi, dan Perbandingan 4 Program ---
+    const makeTrendSkeleton = () => {
+      const list = [];
+      const map = new Map();
+      if (mode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(period)) {
+        const [y, m, d] = period.split('-').map(Number);
+        for (let i = 0; i < 7; i++) {
+          const dt = new Date(y, m - 1, d + i);
+          const k = isoDate(dt);
+          const b = { key: k, label: `${DAY_SHORT[i]} ${dt.getDate()}`, fullLabel: `${DAY_SHORT[i]}, ${dt.getDate()} ${MON_SHORT[dt.getMonth()]} ${dt.getFullYear()}`, done: 0, undone: 0, total: 0, hours: 0, safety: 0, induction: 0, he: 0, nonHe: 0 };
+          list.push(b); map.set(k, b);
+        }
+      } else if (mode === 'month' && /^\d{4}-\d{2}$/.test(period)) {
+        const [y, m] = period.split('-').map(Number);
+        const lastDay = new Date(y, m, 0).getDate();
+        for (let w = 0; w < 5; w++) {
+          const d1 = w * 7 + 1; if (d1 > lastDay) break;
+          const d2 = Math.min(lastDay, d1 + 6);
+          list.push({ key: 'W' + (w + 1), d1, d2, label: `Pekan ${w + 1}`, fullLabel: `Pekan ${w + 1} (${d1}–${d2} ${MON_SHORT[m - 1]} ${y})`, done: 0, undone: 0, total: 0, hours: 0, safety: 0, induction: 0, he: 0, nonHe: 0 });
+        }
+      } else if (mode === 'year' && /^\d{4}$/.test(period)) {
+        const y = parseInt(period, 10);
+        for (let m = 1; m <= 12; m++) {
+          const mk = `${y}-${pad2(m)}`;
+          const b = { key: mk, label: MON_SHORT[m - 1], fullLabel: fmtMonthLabel(mk), done: 0, undone: 0, total: 0, hours: 0, safety: 0, induction: 0, he: 0, nonHe: 0 };
+          list.push(b); map.set(mk, b);
+        }
+      } else {
+        parsed.months.slice(0, 12).reverse().forEach(mk => {
+          const [y, m] = mk.split('-').map(Number);
+          const b = { key: mk, label: `${MON_SHORT[m - 1]} ${String(y).slice(2)}`, fullLabel: fmtMonthLabel(mk), done: 0, undone: 0, total: 0, hours: 0, safety: 0, induction: 0, he: 0, nonHe: 0 };
+          list.push(b); map.set(mk, b);
+        });
+      }
+      return { list, map };
+    };
+
+    const skAll = makeTrendSkeleton();
+    const skSafety = makeTrendSkeleton();
+    const skInd = makeTrendSkeleton();
+    const trendBuckets = skAll.list;
+    const safetyTrendBuckets = skSafety.list;
+    const indTrendBuckets = skInd.list;
+
+    const findBucket = (sk, dt, iso, mk) => {
+      if (!dt || !iso) return null;
+      if (mode === 'week') return sk.map.get(iso);
+      if (mode === 'month') return sk.list.find(x => dt.getDate() >= x.d1 && dt.getDate() <= x.d2);
+      return sk.map.get(mk);
+    };
+    const pushTrendRec = (sk, dt, iso, mk, isDone, hours, progField) => {
+      const b = findBucket(sk, dt, iso, mk);
       if (!b) return;
       if (isDone) { b.done++; b.hours += hours; } else b.undone++;
+      if (progField) b[progField] = (b[progField] || 0) + 1;
     };
-    filteredReal.forEach(r => pushTrend(r.date, r.iso, r.monthKey, r.isDone, r.hours));
-    filteredHe.forEach(r => pushTrend(r.date, r.iso, r.monthKey, r.isDone, r.hours));
-    trendBuckets.forEach(b => { b.total = b.done + b.undone; b.pct = calcPct(b.done, b.total); });
+    filteredReal.forEach(r => {
+      const pf = r.progKey === 'safety_mandatory' ? 'safety' : (r.progKey === 'induction' ? 'induction' : (r.progKey === 'he_training' ? 'he' : 'nonHe'));
+      pushTrendRec(skAll, r.date, r.iso, r.monthKey, r.isDone, r.hours, pf);
+      if (r.progKey === 'safety_mandatory') pushTrendRec(skSafety, r.date, r.iso, r.monthKey, r.isDone, r.hours, 'safety');
+      else if (r.progKey === 'induction') pushTrendRec(skInd, r.date, r.iso, r.monthKey, r.isDone, r.hours, 'induction');
+    });
+    filteredHe.forEach(r => pushTrendRec(skAll, r.date, r.iso, r.monthKey, r.isDone, r.hours, 'he'));
+    [trendBuckets, safetyTrendBuckets, indTrendBuckets].forEach(arr => {
+      arr.forEach(b => { b.total = b.done + b.undone; b.pct = calcPct(b.done, b.total); });
+    });
 
-    // --- Timeline Lengkap Per Minggu & Harian Mitra ---
+    // --- Timeline Lengkap Per Minggu (4 Seri Warna Program) & Harian Mitra ---
     let weeklyTimeline = null;
     let dailyTimeline = null;
+    const wtItems = [];
+    const wtYearFilter = (mode === 'year' && /^\d{4}$/.test(period))
+      ? period
+      : ((typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
+        ? String(window.GLOBAL_YEAR_FILTER)
+        : '');
+    const dtFocusMonth = (mode === 'month' && /^\d{4}-\d{2}$/.test(period))
+      ? period
+      : ((mode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(period)) ? period.slice(0, 7) : '');
     if (typeof window !== 'undefined' && (window.LndWeeklyTimeline || window.LndDailyTimeline)) {
-      const wtItems = [];
       parsed.realRows.forEach(r => {
         if (!r.date || !r.iso) return;
         if (!matchCat(r.category) || !matchCompany(r.companyKey) || !matchDept(r.department)) return;
         if (!matchSearch([r.empId, r.empName, r.companyRaw, r.department, r.topicLabel, r.trainer, r.progLabel])) return;
         wtItems.push({
           date: r.date,
+          progKey: r.progKey || 'non_he',
           done: r.isDone ? 1 : 0,
           undone: r.isDone ? 0 : 1,
           hours: r.isDone ? Number(r.hours || 0) : 0,
           topic: r.topicLabel || r.progLabel || 'Pelatihan Mitra',
           trainer: r.trainer || '',
           source: r.companyRaw || 'Mitra',
-          sessionKey: 'mreal|' + normKey(r.topicLabel || r.progLabel || 'mitra')
+          sessionKey: 'mreal|' + (r.progKey || 'non_he') + '|' + normKey(r.topicLabel || r.progLabel || 'mitra')
         });
       });
       parsed.heRows.forEach(r => {
@@ -1282,6 +1524,7 @@
         if (!matchSearch([r.empId, r.empName, r.companyRaw, r.department, r.unit, r.trainingType, r.trainer, r.statusText])) return;
         wtItems.push({
           date: r.date,
+          progKey: 'he_training',
           done: r.isDone ? 1 : 0,
           undone: r.isDone ? 0 : 1,
           hours: r.isDone ? Number(r.hours || 0) : 0,
@@ -1291,19 +1534,25 @@
           sessionKey: 'mhe|' + normKey(r.trainingType || 'he') + '|' + normKey(r.trainer || '')
         });
       });
-      const wtYearFilter = (mode === 'year' && /^\d{4}$/.test(period))
-        ? period
-        : ((typeof window !== 'undefined' && window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL')
-          ? String(window.GLOBAL_YEAR_FILTER)
-          : '');
       if (window.LndWeeklyTimeline) {
         weeklyTimeline = window.LndWeeklyTimeline.buildCountTimeline({
           items: wtItems,
           getDate: it => it.date,
-          getValues: it => [it.done + it.undone],
+          getValues: it => {
+            const n = it.done + it.undone;
+            return [
+              it.progKey === 'safety_mandatory' ? n : 0,
+              it.progKey === 'induction' ? n : 0,
+              it.progKey === 'he_training' ? n : 0,
+              (it.progKey !== 'safety_mandatory' && it.progKey !== 'induction' && it.progKey !== 'he_training') ? n : 0
+            ];
+          },
           getHours: it => it.hours,
           series: [
-            { key: 'total', label: 'Jumlah Peserta Mitra', color: '#1D3B2F' }
+            { key: 'safety', label: 'Safety Mandatory', color: '#15803D' },
+            { key: 'induction', label: 'Induksi', color: '#1D4ED8' },
+            { key: 'he', label: 'HE & KIMPER', color: '#B8862D' },
+            { key: 'non_he', label: 'Non-HE', color: '#475569' }
           ],
           unitLabel: 'peserta',
           showHours: true,
@@ -1313,9 +1562,6 @@
         });
       }
       if (window.LndDailyTimeline) {
-        const dtFocusMonth = (mode === 'month' && /^\d{4}-\d{2}$/.test(period))
-          ? period
-          : ((mode === 'week' && /^\d{4}-\d{2}-\d{2}$/.test(period)) ? period.slice(0, 7) : '');
         dailyTimeline = window.LndDailyTimeline.build({
           items: wtItems,
           getDate: it => it.date,
@@ -1345,6 +1591,7 @@
       hours: b.hours,
       uniquePeople: b.people.size,
       sessions: b.sessions.size,
+      companyCount: b.companies.size,
       topics: Array.from(b.topics.values()).map(t => ({
         label: t.label,
         total: t.total,
@@ -1354,6 +1601,7 @@
         hours: t.hours,
         people: t.people.size,
         sessions: t.sessions.size,
+        lastIso: t.lastIso || '',
         companies: Array.from(t.companies).sort((a, x) => a.localeCompare(x, 'id'))
       })).sort((a, x) => x.total - a.total || a.label.localeCompare(x.label, 'id'))
     });
@@ -1369,22 +1617,9 @@
     const totReal = filteredReal.length;
     const totRealDone = filteredReal.filter(r => r.isDone).length;
     const totRealUndone = totReal - totRealDone;
-    const totHours = companyRows.reduce((s, c) => s + c.hours, 0);
-    const jcsTargetAll = companyRows.reduce((s, c) => s + c.jcsTarget, 0);
-    const jcsDoneAll = companyRows.reduce((s, c) => s + c.jcsDone, 0);
-    const jcsEventsAll = [];
-    let jcsUndatedAll = 0;
-    if (catFilter !== 'external_contractor') {
-      companyRows.forEach(c => {
-        const jcs = parsed.mitraJcsByCompany.get(c.key);
-        if (jcs && Array.isArray(jcs.events)) {
-          jcs.events.forEach(t => jcsEventsAll.push(t));
-          jcsUndatedAll += jcs.undated || 0;
-        }
-      });
-      jcsEventsAll.sort((a, b) => a - b);
-    }
+    const totHours = allCompanyRows.reduce((s, c) => s + c.hours, 0);
     const safetyCumTrend = { target: jcsTargetAll, events: jcsEventsAll, undated: jcsUndatedAll };
+    const totalRosterCompanies = allCompanyRows.filter(c => c.manpower > 0).length;
     const withRosterCount = companyRows.filter(c => c.manpower > 0).length;
     const lsCompanyCount = companyRows.filter(c => c.category === 'labour_supply' || c.category === 'both').length;
     const extCompanyCount = companyRows.filter(c => c.category === 'external_contractor' || c.category === 'both').length;
@@ -1392,9 +1627,11 @@
     return {
       generatedAt: new Date(),
       mode,
+      modeLabel: modeLabelText(mode),
       period,
       periods,
       periodLabel: periodLabelText(mode, period),
+      asOfLabel,
       category: catFilter,
       company: compFilter,
       companyLabel: compFilter === 'ALL' ? 'Semua Perusahaan' : (parsed.companyDisplayMap.get(compFilter) || compFilter),
@@ -1404,19 +1641,31 @@
       deptOptions,
       totals: {
         companies: companyRows.length,
+        activeCompanies: activeCompanyRows.length,
+        totalRegisteredCompanies: allCompanyRows.length,
+        totalRosterCompanies,
         withRosterCount,
         lsCompanyCount,
         extCompanyCount,
         manpower: totManpower,
         uniquePeople: allUniquePeople.size,
+        nonIndUniquePeople: nonIndUniquePeople.size,
         realTotal: totReal,
         realDone: totRealDone,
         realUndone: totRealUndone,
         realPct: calcPct(totRealDone, totReal),
+        nonIndRealTotal,
+        nonIndRealDone,
+        nonIndRealUndone,
+        nonIndRealPct: calcPct(nonIndRealDone, nonIndRealTotal),
+        nonIndHours,
         hours: totHours,
         jcsTarget: jcsTargetAll,
         jcsDone: jcsDoneAll,
+        jcsUndone: Math.max(0, jcsTargetAll - jcsDoneAll),
+        jcsAddedInPeriod: jcsAddedAll,
         jcsPct: calcPct(jcsDoneAll, jcsTargetAll),
+        asOfLabel,
         avgRating: evalCntAll > 0 ? evalSumAll / evalCntAll : null,
         evalCount: evalCntAll
       },
@@ -1427,10 +1676,21 @@
       },
       programSummary,
       trendBuckets,
+      safetyTrendBuckets,
+      indTrendBuckets,
       safetyCumTrend,
       weeklyTimeline,
       dailyTimeline,
+      wtItems,
+      wtYearFilter,
+      dtFocusMonth,
       companyRows,
+      allCompanyRows,
+      safetyCompanyRows,
+      indCompanyRows,
+      filteredSafetyReal: filteredSafetyReal.slice().sort((a, b) => (b.iso || '').localeCompare(a.iso || '') || a.companyRaw.localeCompare(b.companyRaw, 'id')),
+      filteredIndReal: filteredIndReal.slice().sort((a, b) => (b.iso || '').localeCompare(a.iso || '') || a.companyRaw.localeCompare(b.companyRaw, 'id')),
+      filteredNonHeReal: filteredNonHeReal.slice().sort((a, b) => (b.iso || '').localeCompare(a.iso || '') || a.companyRaw.localeCompare(b.companyRaw, 'id')),
       filteredHe: filteredHe.slice().sort((a, b) => (b.iso || '').localeCompare(a.iso || '') || a.companyRaw.localeCompare(b.companyRaw, 'id')),
       filteredReal: filteredReal.slice().sort((a, b) => (b.iso || '').localeCompare(a.iso || '') || a.companyRaw.localeCompare(b.companyRaw, 'id'))
     };
@@ -1439,20 +1699,23 @@
   // =========================================================================
   // 3. GENERATOR GRAFIK SVG KHUSUS MITRA
   // =========================================================================
-  function svgMitraTrend(buckets) {
+  function svgMitraTrend(buckets, opts) {
+    const o = opts || {};
+    const doneClr = o.doneColor || CLR.done;
+    const aria = o.ariaLabel || 'Tren Peserta Mitra Done vs Undone';
     if (!buckets || !buckets.length) {
       return '<p class="py-8 text-center text-xs text-[#6B7280]">Belum ada data bertanggal pada periode &amp; filter ini.</p>';
     }
     const maxVal = Math.max(...buckets.map(b => b.total), 1);
     const step = maxVal <= 10 ? 2 : maxVal <= 25 ? 5 : maxVal <= 60 ? 10 : maxVal <= 150 ? 25 : maxVal <= 400 ? 50 : Math.ceil(maxVal / 5 / 50) * 50;
     const yMax = Math.max(step * 2, Math.ceil((maxVal * 1.18) / step) * step);
-    const W = 700, H = 230, ml = 42, mr = 14, mt = 24, mb = 30;
+    const W = o.width || 700, H = o.height || 220, ml = 40, mr = 14, mt = 24, mb = 30;
     const iw = W - ml - mr, ih = H - mt - mb, baseY = mt + ih;
     const slotW = iw / buckets.length;
     const barW = Math.min(46, Math.max(14, slotW * 0.56));
     const yAt = v => mt + (1 - Math.max(0, Math.min(yMax, v)) / yMax) * ih;
 
-    let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Tren Peserta Mitra Done vs Undone" xmlns="http://www.w3.org/2000/svg">`;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="${esc(aria)}" xmlns="http://www.w3.org/2000/svg">`;
     for (let g = 0; g <= yMax; g += step) {
       const y = yAt(g).toFixed(1);
       svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="${g === 0 ? '#BEB7AA' : CLR.grid}" stroke-width="${g === 0 ? '1.2' : '1'}"${g === 0 ? '' : ' stroke-dasharray="3 3"'}/>`;
@@ -1468,9 +1731,58 @@
       if (b.total === 0) {
         svg += `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="#E2DDD3"/>`;
       } else {
-        if (doneH > 0) svg += `<rect x="${x.toFixed(1)}" y="${yDone.toFixed(1)}" width="${barW.toFixed(1)}" height="${doneH.toFixed(1)}" rx="2" fill="${CLR.done}"/>`;
+        if (doneH > 0) svg += `<rect x="${x.toFixed(1)}" y="${yDone.toFixed(1)}" width="${barW.toFixed(1)}" height="${doneH.toFixed(1)}" rx="2" fill="${doneClr}"/>`;
         if (undoneH > 0) svg += `<rect x="${x.toFixed(1)}" y="${yUndone.toFixed(1)}" width="${barW.toFixed(1)}" height="${undoneH.toFixed(1)}" rx="2" fill="${CLR.undone}"/>`;
         svg += `<text x="${cx.toFixed(1)}" y="${Math.max(12, yUndone - 6).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="10.5" font-weight="600" fill="${CLR.ink}">${fmtInt(b.total)}</text>`;
+      }
+      svg += `<text x="${cx.toFixed(1)}" y="${(baseY + 16).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="10.5" fill="${CLR.ink}">${esc(b.label)}</text></g>`;
+    });
+    svg += '</svg>';
+    return svg;
+  }
+
+  function svgMitraProgramTrend(buckets, opts) {
+    const o = opts || {};
+    if (!buckets || !buckets.length) {
+      return '<p class="py-8 text-center text-xs text-[#6B7280]">Belum ada data bertanggal pada periode &amp; filter ini.</p>';
+    }
+    const maxVal = Math.max(...buckets.map(b => b.total), 1);
+    const step = maxVal <= 10 ? 2 : maxVal <= 25 ? 5 : maxVal <= 60 ? 10 : maxVal <= 150 ? 25 : maxVal <= 400 ? 50 : Math.ceil(maxVal / 5 / 50) * 50;
+    const yMax = Math.max(step * 2, Math.ceil((maxVal * 1.18) / step) * step);
+    const W = o.width || 700, H = o.height || 230, ml = 42, mr = 14, mt = 24, mb = 30;
+    const iw = W - ml - mr, ih = H - mt - mb, baseY = mt + ih;
+    const slotW = iw / buckets.length;
+    const barW = Math.min(46, Math.max(14, slotW * 0.56));
+    const yAt = v => mt + (1 - Math.max(0, Math.min(yMax, v)) / yMax) * ih;
+    const segSpecs = [
+      { key: 'safety', label: 'Safety Mand.', color: CLR.done },
+      { key: 'induction', label: 'Induksi', color: CLR.blue },
+      { key: 'he', label: 'HE & KIMPER', color: CLR.gold },
+      { key: 'nonHe', label: 'Non-HE', color: CLR.slate }
+    ];
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-auto" role="img" aria-label="Perbandingan Tren per Program Mitra" xmlns="http://www.w3.org/2000/svg">`;
+    for (let g = 0; g <= yMax; g += step) {
+      const y = yAt(g).toFixed(1);
+      svg += `<line x1="${ml}" x2="${W - mr}" y1="${y}" y2="${y}" stroke="${g === 0 ? '#BEB7AA' : CLR.grid}" stroke-width="${g === 0 ? '1.2' : '1'}"${g === 0 ? '' : ' stroke-dasharray="3 3"'}/>`;
+      svg += `<text x="${ml - 7}" y="${y}" text-anchor="end" dominant-baseline="central" font-family="${FONT_FAM}" font-size="10.5" fill="${CLR.mute}">${fmtInt(g)}</text>`;
+    }
+    buckets.forEach((b, i) => {
+      const cx = ml + slotW * i + slotW / 2, x = cx - barW / 2;
+      const tip = `${b.fullLabel}: Total ${fmtInt(b.total)} · Safety Mand. ${fmtInt(b.safety || 0)} · Induksi ${fmtInt(b.induction || 0)} · HE ${fmtInt(b.he || 0)} · Non-HE ${fmtInt(b.nonHe || 0)}`;
+      svg += `<g><title>${esc(tip)}</title>`;
+      if (b.total === 0) {
+        svg += `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="#E2DDD3"/>`;
+      } else {
+        let curY = baseY;
+        segSpecs.forEach(sp => {
+          const v = Number(b[sp.key] || 0);
+          if (v <= 0) return;
+          const h = Math.max(2.5, (v / yMax) * ih);
+          curY -= h;
+          svg += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${sp.color}"/>`;
+        });
+        svg += `<text x="${cx.toFixed(1)}" y="${Math.max(12, curY - 6).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="10.5" font-weight="600" fill="${CLR.ink}">${fmtInt(b.total)}</text>`;
       }
       svg += `<text x="${cx.toFixed(1)}" y="${(baseY + 16).toFixed(1)}" text-anchor="middle" font-family="${FONT_FAM}" font-size="10.5" fill="${CLR.ink}">${esc(b.label)}</text></g>`;
     });
@@ -1564,6 +1876,176 @@
       if (next) next.disabled = MITRA_STATE[pageKey] >= totalPages;
       return { start, slice };
     };
+
+    // =====================================================================
+    // Tabel 2A: Tabel Khusus Safety Mandatory — Mitra & Kontraktor
+    // =====================================================================
+    const smProg = model.programSummary.find(p => p.key === 'safety_mandatory') || { total: 0, done: 0, undone: 0, pct: 0, hours: 0, uniquePeople: 0, sessions: 0, companyCount: 0, topics: [] };
+    const indProg = model.programSummary.find(p => p.key === 'induction') || { total: 0, done: 0, undone: 0, pct: 0, hours: 0, uniquePeople: 0, sessions: 0, companyCount: 0, topics: [] };
+    const stripBox = (lbl, val, sub, valCls) => `<div class="rounded border border-surface-container bg-surface-container-low/60 px-2.5 py-1.5 flex flex-col gap-0.5">
+      <span class="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">${esc(lbl)}</span>
+      <span class="text-sm font-bold tabular-nums ${valCls || 'text-[#1F2937]'}">${val}</span>
+      <span class="text-[10px] text-[#6B7280] tabular-nums truncate" title="${esc(sub)}">${esc(sub)}</span>
+    </div>`;
+
+    const safetyGroup = MITRA_STATE.safetyGroup === 'topic' ? 'topic' : 'company';
+    syncSeg('data-mitra-safety-group', safetyGroup);
+    setTxt('mitra-safety-period-badge', `${model.modeLabel} · ${model.periodLabel}`);
+    setTxt('mitra-safety-title', `Tabel Safety Mandatory — ${safetyGroup === 'company' ? 'Per Perusahaan' : 'Per Modul (18 Modul)'}`);
+    setTxt('mitra-safety-subtitle', safetyGroup === 'company'
+      ? `Rekap pelatihan 18 modul Safety Mandatory per perusahaan Mitra & Kontraktor pada periode ${model.periodLabel}. Klik baris untuk filter PT.`
+      : `Rekap per modul Safety Mandatory (18 modul wajib) khusus Mitra & Kontraktor pada periode ${model.periodLabel}.`);
+    setHtml('mitra-safety-strip', [
+      stripBox('Peserta Periode', fmtInt(smProg.total), `${fmtInt(smProg.uniquePeople)} org unik`, 'text-[#1F2937]'),
+      stripBox('Done (Selesai)', fmtInt(smProg.done), `${fmtPct(smProg.pct, smProg.total > 0)}`, 'text-[#15803D]'),
+      stripBox('Belum (Undone)', fmtInt(smProg.undone), `${fmtInt(smProg.sessions)} sesi · ${fmtInt(smProg.topics.length)} modul`, smProg.undone > 0 ? 'text-[#C83232]' : 'text-[#6B7280]'),
+      stripBox('Jam Safety', `${fmtHrs(smProg.hours)} j`, `${fmtInt(smProg.companyCount)} PT aktif`, 'text-[#8A5F0F]'),
+      stripBox('JCS Safety %', model.totals.jcsTarget > 0 ? `${model.totals.jcsPct.toFixed(1)}%` : '—', `${fmtInt(model.totals.jcsDone)}/${fmtInt(model.totals.jcsTarget)} (${model.totals.asOfLabel})`, 'text-[#15803D]'),
+      stripBox('Tambahan JCS', model.mode === 'all' ? fmtInt(model.totals.jcsDone) : `+${fmtInt(model.totals.jcsAddedInPeriod)}`, model.mode === 'all' ? 'Total JCS selesai' : `Selesai di ${model.modeLabel}`, 'text-[#1D3B2F]')
+    ].join(''));
+
+    const safetyList = safetyGroup === 'company' ? (model.safetyCompanyRows || []) : (smProg.topics || []);
+    if (safetyGroup === 'company') {
+      setHtml('mitra-safety-thead', `<tr><th class="py-2.5 px-2 w-10 text-center">No</th><th class="py-2.5 px-2.5">Perusahaan Mitra / Kontraktor</th>${th('Orang Unik', true)}${th('Sesi', true)}${th('Peserta', true)}${th('Done', true)}${th('Belum', true)}${th('% Done', true)}${th('Jam', true)}${th('JCS % (' + esc(model.totals.asOfLabel) + ')', true)}${th('Modul Diikuti')}</tr>`);
+    } else {
+      setHtml('mitra-safety-thead', `<tr><th class="py-2.5 px-2 w-10 text-center">No</th><th class="py-2.5 px-2.5">Modul Safety Mandatory &amp; PT Terlibat</th>${th('Sesi', true)}${th('Orang Unik', true)}${th('PT', true)}${th('Peserta', true)}${th('Done', true)}${th('Belum', true)}${th('% Done', true)}${th('Jam', true)}${th('Terakhir')}</tr>`);
+    }
+    const smPg = paginate(safetyList, 'safetyPage', 'mitra-safety', safetyGroup === 'company' ? 'perusahaan (Safety Mandatory)' : 'modul Safety Mandatory');
+    const smBody = document.getElementById('mitra-safety-tbody');
+    if (smBody) {
+      smBody.innerHTML = smPg.slice.length ? smPg.slice.map((item, i) => {
+        if (safetyGroup === 'company') {
+          return `<tr class="hover:bg-surface-container-low cursor-pointer ${model.company === item.key ? 'bg-[#FAF6EC]' : ''}" ${coClick(item.key)} title="Klik untuk filter ke ${esc(item.name)}">
+            <td class="py-2 px-2 text-center font-mono text-[#6B7280] tabular-nums">${smPg.start + i + 1}</td>
+            <td class="py-2 px-2.5"><div class="font-semibold text-[#1F2937]">${esc(item.name)}</div>${item.jcsAdded > 0 && model.mode !== 'all' ? `<div class="text-[10px] text-[#15803D] font-medium">+${fmtInt(item.jcsAdded)} JCS periode ini</div>` : ''}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(item.safetyPeople)}</td>
+            <td class="py-2 px-2 text-right tabular-nums">${fmtInt(item.safetySessions)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-bold">${fmtInt(item.safetyTotal)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(item.safetyDone)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold ${item.safetyUndone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${fmtInt(item.safetyUndone)}</td>
+            <td class="py-2 px-2 text-right whitespace-nowrap">${pctPill(item.safetyPct, item.safetyTotal > 0)}</td>
+            <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F] font-semibold">${item.safetyHours > 0 ? fmtHrs(item.safetyHours) + ' j' : '—'}</td>
+            <td class="py-2 px-2 text-right whitespace-nowrap">${item.jcsTarget > 0 ? `${pctPill(item.jcsPct, true)} <span class="text-[10px] text-[#6B7280] tabular-nums">${fmtInt(item.jcsDone)}/${fmtInt(item.jcsTarget)}</span>` : '<span class="text-[#9CA3AF] text-[10.5px]">Non-JCS</span>'}</td>
+            <td class="py-2 px-2 text-[11px] text-[#4B5563]">${listNames(new Set(item.safetyTopics || []), 2)}</td>
+          </tr>`;
+        }
+        return `<tr class="hover:bg-surface-container-low">
+          <td class="py-2 px-2 text-center font-mono text-[#6B7280] tabular-nums">${smPg.start + i + 1}</td>
+          <td class="py-2 px-2.5 max-w-[340px]"><div class="font-semibold text-[#1F2937] leading-snug">${esc(item.label)}</div><div class="text-[10px] text-[#6B7280] mt-0.5">${listNames(new Set(item.companies || []), 3)}</div></td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(item.sessions)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(item.people)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt((item.companies || []).length)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-bold">${fmtInt(item.total)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(item.done)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold ${item.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${fmtInt(item.undone)}</td>
+          <td class="py-2 px-2 text-right whitespace-nowrap">${pctPill(item.pct, item.total > 0)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F] font-semibold">${fmtHrs(item.hours)} j</td>
+          <td class="py-2 px-2 whitespace-nowrap tabular-nums">${esc(fmtDateShort(item.lastIso))}</td>
+        </tr>`;
+      }).join('') : `<tr><td colspan="11" class="py-6 text-center text-[#6B7280]">Belum ada data Safety Mandatory Mitra pada periode ${esc(model.periodLabel)}.</td></tr>`;
+    }
+    setHtml('mitra-safety-tfoot', safetyList.length ? (safetyGroup === 'company'
+      ? `<tr class="bg-surface-container-high font-semibold"><td class="py-2 px-2.5" colspan="2">Total Safety Mandatory (${fmtInt(safetyList.length)} PT)</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(smProg.uniquePeople)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(smProg.sessions)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(smProg.total)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(smProg.done)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(smProg.undone)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtPct(smProg.pct, smProg.total > 0)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F]">${fmtHrs(smProg.hours)} j</td>
+          <td class="py-2 px-2 text-right tabular-nums">${model.totals.jcsTarget > 0 ? `${model.totals.jcsPct.toFixed(1)}%` : '—'}</td>
+          <td class="py-2 px-2 text-[10.5px] text-[#6B7280]">${fmtInt(smProg.topics.length)} modul</td></tr>`
+      : `<tr class="bg-surface-container-high font-semibold"><td class="py-2 px-2.5" colspan="2">Total Safety Mandatory (${fmtInt(safetyList.length)} modul)</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(smProg.sessions)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(smProg.uniquePeople)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(smProg.companyCount)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(smProg.total)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(smProg.done)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(smProg.undone)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtPct(smProg.pct, smProg.total > 0)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F]">${fmtHrs(smProg.hours)} j</td>
+          <td class="py-2 px-2"></td></tr>`) : '');
+
+    // =====================================================================
+    // Tabel 2B: Tabel Khusus Induksi (Induction) — Mitra & Kontraktor
+    // =====================================================================
+    const indGroup = MITRA_STATE.indGroup === 'topic' ? 'topic' : 'company';
+    syncSeg('data-mitra-ind-group', indGroup);
+    setTxt('mitra-ind-period-badge', `${model.modeLabel} · ${model.periodLabel}`);
+    setTxt('mitra-ind-title', `Tabel Induksi (Induction) — ${indGroup === 'company' ? 'Per Perusahaan' : 'Per Topik Induksi'}`);
+    setTxt('mitra-ind-subtitle', indGroup === 'company'
+      ? `Rekap Induksi (General OHSE, HR, Site & Spesifik Area) per perusahaan Mitra & Kontraktor pada periode ${model.periodLabel}. Klik baris untuk filter PT.`
+      : `Rekap per topik Induksi khusus Mitra & Kontraktor pada periode ${model.periodLabel} (terpisah dari Safety Mandatory).`);
+    const topIndTopic = (indProg.topics && indProg.topics[0]) ? indProg.topics[0] : null;
+    setHtml('mitra-ind-strip', [
+      stripBox('Peserta Induksi', fmtInt(indProg.total), `${fmtInt(indProg.uniquePeople)} org unik`, 'text-[#1D4ED8]'),
+      stripBox('Done (Selesai)', fmtInt(indProg.done), `${fmtPct(indProg.pct, indProg.total > 0)}`, 'text-[#15803D]'),
+      stripBox('Belum (Undone)', fmtInt(indProg.undone), `${fmtInt(indProg.sessions)} sesi dilaksanakan`, indProg.undone > 0 ? 'text-[#C83232]' : 'text-[#6B7280]'),
+      stripBox('Jam Induksi', `${fmtHrs(indProg.hours)} j`, indProg.done > 0 ? `Avg ${fmtHrs(indProg.hours / indProg.done)} j/pes` : '—', 'text-[#8A5F0F]'),
+      stripBox('PT Terlibat', `${fmtInt(indProg.companyCount)} PT`, `${fmtInt(indProg.topics.length)} jenis induksi`, 'text-[#1F2937]'),
+      stripBox('Topik Terbanyak', topIndTopic ? fmtInt(topIndTopic.total) + ' pes' : '—', topIndTopic ? topIndTopic.label : 'Belum ada data', 'text-[#1D4ED8]')
+    ].join(''));
+
+    const indList = indGroup === 'company' ? (model.indCompanyRows || []) : (indProg.topics || []);
+    if (indGroup === 'company') {
+      setHtml('mitra-ind-thead', `<tr><th class="py-2.5 px-2 w-10 text-center">No</th><th class="py-2.5 px-2.5">Perusahaan Mitra / Kontraktor</th>${th('Orang Unik', true)}${th('Sesi', true)}${th('Peserta', true)}${th('Done', true)}${th('Belum', true)}${th('% Done', true)}${th('Jam', true)}${th('Jenis Induksi')}${th('Terakhir')}</tr>`);
+    } else {
+      setHtml('mitra-ind-thead', `<tr><th class="py-2.5 px-2 w-10 text-center">No</th><th class="py-2.5 px-2.5">Topik Induksi &amp; PT Terlibat</th>${th('Sesi', true)}${th('Orang Unik', true)}${th('PT', true)}${th('Peserta', true)}${th('Done', true)}${th('Belum', true)}${th('% Done', true)}${th('Jam', true)}${th('Terakhir')}</tr>`);
+    }
+    const indPg = paginate(indList, 'indPage', 'mitra-ind', indGroup === 'company' ? 'perusahaan (Induksi)' : 'topik Induksi');
+    const indBody = document.getElementById('mitra-ind-tbody');
+    if (indBody) {
+      indBody.innerHTML = indPg.slice.length ? indPg.slice.map((item, i) => {
+        if (indGroup === 'company') {
+          return `<tr class="hover:bg-surface-container-low cursor-pointer ${model.company === item.key ? 'bg-[#FAF6EC]' : ''}" ${coClick(item.key)} title="Klik untuk filter ke ${esc(item.name)}">
+            <td class="py-2 px-2 text-center font-mono text-[#6B7280] tabular-nums">${indPg.start + i + 1}</td>
+            <td class="py-2 px-2.5"><div class="font-semibold text-[#1F2937]">${esc(item.name)}</div></td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(item.indPeople)}</td>
+            <td class="py-2 px-2 text-right tabular-nums">${fmtInt(item.indSessions)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-bold text-[#1D4ED8]">${fmtInt(item.indTotal)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(item.indDone)}</td>
+            <td class="py-2 px-2 text-right tabular-nums font-semibold ${item.indUndone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${fmtInt(item.indUndone)}</td>
+            <td class="py-2 px-2 text-right whitespace-nowrap">${pctPill(item.indPct, item.indTotal > 0)}</td>
+            <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F] font-semibold">${item.indHours > 0 ? fmtHrs(item.indHours) + ' j' : '—'}</td>
+            <td class="py-2 px-2 text-[11px] text-[#4B5563]">${listNames(new Set(item.indTopics || []), 2)}</td>
+            <td class="py-2 px-2 whitespace-nowrap tabular-nums">${esc(fmtDateShort(item.indLastIso))}</td>
+          </tr>`;
+        }
+        return `<tr class="hover:bg-surface-container-low">
+          <td class="py-2 px-2 text-center font-mono text-[#6B7280] tabular-nums">${indPg.start + i + 1}</td>
+          <td class="py-2 px-2.5 max-w-[340px]"><div class="font-semibold text-[#1F2937] leading-snug">${esc(item.label)}</div><div class="text-[10px] text-[#6B7280] mt-0.5">${listNames(new Set(item.companies || []), 3)}</div></td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(item.sessions)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold">${fmtInt(item.people)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt((item.companies || []).length)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-bold text-[#1D4ED8]">${fmtInt(item.total)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(item.done)}</td>
+          <td class="py-2 px-2 text-right tabular-nums font-semibold ${item.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${fmtInt(item.undone)}</td>
+          <td class="py-2 px-2 text-right whitespace-nowrap">${pctPill(item.pct, item.total > 0)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F] font-semibold">${fmtHrs(item.hours)} j</td>
+          <td class="py-2 px-2 whitespace-nowrap tabular-nums">${esc(fmtDateShort(item.lastIso))}</td>
+        </tr>`;
+      }).join('') : `<tr><td colspan="11" class="py-6 text-center text-[#6B7280]">Belum ada data Induksi Mitra pada periode ${esc(model.periodLabel)}.</td></tr>`;
+    }
+    setHtml('mitra-ind-tfoot', indList.length ? (indGroup === 'company'
+      ? `<tr class="bg-surface-container-high font-semibold"><td class="py-2 px-2.5" colspan="2">Total Induksi (${fmtInt(indList.length)} PT)</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(indProg.uniquePeople)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(indProg.sessions)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#1D4ED8]">${fmtInt(indProg.total)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(indProg.done)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(indProg.undone)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtPct(indProg.pct, indProg.total > 0)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F]">${fmtHrs(indProg.hours)} j</td>
+          <td class="py-2 px-2 text-[10.5px] text-[#6B7280]" colspan="2">${fmtInt(indProg.topics.length)} jenis induksi</td></tr>`
+      : `<tr class="bg-surface-container-high font-semibold"><td class="py-2 px-2.5" colspan="2">Total Induksi (${fmtInt(indList.length)} topik)</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(indProg.sessions)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(indProg.uniquePeople)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtInt(indProg.companyCount)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#1D4ED8]">${fmtInt(indProg.total)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#15803D]">${fmtInt(indProg.done)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#C83232]">${fmtInt(indProg.undone)}</td>
+          <td class="py-2 px-2 text-right tabular-nums">${fmtPct(indProg.pct, indProg.total > 0)}</td>
+          <td class="py-2 px-2 text-right tabular-nums text-[#8A5F0F]">${fmtHrs(indProg.hours)} j</td>
+          <td class="py-2 px-2"></td></tr>`) : '');
 
     // =====================================================================
     // Tabel 3: Rekap Operator HE & KIMPER Mitra (Per Perusahaan / Per Pelatihan)
@@ -1677,17 +2159,27 @@
           <td class="py-2 px-2"></td></tr>`) : '');
 
     // =====================================================================
-    // Tabel 4: Rekap Realisasi Pelatihan Mitra (Per Perusahaan / Per Pelatihan)
+    // Tabel 4: Rekap Realisasi Pelatihan Lainnya (Non-HE / Umum) atau Semua
     // =====================================================================
+    const realSub = MITRA_STATE.realSubFilter === 'all' ? 'all' : 'non_he';
     const realGroup = MITRA_STATE.realGroup === 'training' ? 'training' : 'company';
     syncSeg('data-mitra-real-group', realGroup);
-    setTxt('mitra-real-title', `Rekap Realisasi Pelatihan Mitra — ${realGroup === 'company' ? 'Per Perusahaan' : 'Per Pelatihan'}`);
-    setTxt('mitra-real-subtitle', realGroup === 'company'
-      ? 'Ringkasan kehadiran pelatihan (Safety Mandatory, Induksi, Non-HE) per perusahaan mitra & kontraktor. Klik baris untuk filter PT.'
-      : 'Ringkasan per topik pelatihan: jumlah sesi, peserta unik, perusahaan terlibat, dan status penyelesaian.');
+    document.querySelectorAll('[data-mitra-real-sub]').forEach(btn => {
+      const on = btn.getAttribute('data-mitra-real-sub') === realSub;
+      btn.className = 'px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer transition-colors ' + (on
+        ? 'bg-[#1D3B2F] text-white'
+        : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container');
+    });
+    const realSource = realSub === 'all' ? model.filteredReal : (model.filteredNonHeReal || []);
+    setTxt('mitra-real-title', realSub === 'all'
+      ? `Rekap Semua Realisasi Pelatihan Mitra — ${realGroup === 'company' ? 'Per Perusahaan' : 'Per Pelatihan'}`
+      : `Rekap Pelatihan Lainnya (Non-HE / Umum) Mitra — ${realGroup === 'company' ? 'Per Perusahaan' : 'Per Pelatihan'}`);
+    setTxt('mitra-real-subtitle', realSub === 'all'
+      ? `Gabungan seluruh realisasi (Safety Mandatory, Induksi, Non-HE) pada periode ${model.periodLabel}. Safety Mandatory & Induksi juga tersedia terpisah di tabel di atas.`
+      : `Pelatihan Non-HE / Umum di luar Safety Mandatory & Induksi pada periode ${model.periodLabel}. Klik baris untuk filter PT.`);
 
     const realAgg = new Map();
-    model.filteredReal.forEach(r => {
+    realSource.forEach(r => {
       const key = realGroup === 'company' ? r.companyKey : normKey(r.topicLabel);
       let g = realAgg.get(key);
       if (!g) {
@@ -1758,8 +2250,8 @@
       s.total += g.total; s.done += g.done; s.undone += g.undone; s.hours += g.hours; s.sm += g.sm; s.ind += g.ind; s.oth += g.oth;
       return s;
     }, { total: 0, done: 0, undone: 0, hours: 0, sm: 0, ind: 0, oth: 0 });
-    const rPeople = new Set(model.filteredReal.map(r => r.personKey).filter(Boolean));
-    const rCos = new Set(model.filteredReal.map(r => r.companyKey).filter(Boolean));
+    const rPeople = new Set(realSource.map(r => r.personKey).filter(Boolean));
+    const rCos = new Set(realSource.map(r => r.companyKey).filter(Boolean));
     const rSess = realRows.reduce((s, g) => s + g.sessions.size, 0);
     setHtml('mitra-real-tfoot', realRows.length ? (realGroup === 'company'
       ? `<tr class="bg-surface-container-high font-semibold"><td class="py-2 px-2.5" colspan="2">Total (${fmtInt(realRows.length)} PT)</td>
@@ -1844,11 +2336,13 @@
 
     const t = model.totals;
     const h = model.heSummary;
-    const smProg = model.programSummary.find(p => p.key === 'safety_mandatory') || { total: 0, done: 0, undone: 0, hours: 0, topics: [] };
-    const indProg = model.programSummary.find(p => p.key === 'induction') || { total: 0, done: 0, undone: 0, hours: 0, topics: [] };
-    setTxt('mitra-status-pill', `${fmtInt(t.companies)} PT Mitra · ${model.periodLabel}`);
+    const smProg = model.programSummary.find(p => p.key === 'safety_mandatory') || { total: 0, done: 0, undone: 0, pct: 0, hours: 0, uniquePeople: 0, sessions: 0, companyCount: 0, topics: [] };
+    const indProg = model.programSummary.find(p => p.key === 'induction') || { total: 0, done: 0, undone: 0, pct: 0, hours: 0, uniquePeople: 0, sessions: 0, companyCount: 0, topics: [] };
+    const nonHeProg = model.programSummary.find(p => p.key === 'non_he') || { total: 0, done: 0, undone: 0, pct: 0, hours: 0, uniquePeople: 0, sessions: 0, companyCount: 0, topics: [] };
+    const mitraHireLbl = typeof window.formatManpowerHireFilterLabel === 'function' ? window.formatManpowerHireFilterLabel() : '';
+    setTxt('mitra-status-pill', `${fmtInt(t.companies)} PT Mitra · ${model.modeLabel}: ${model.periodLabel}${mitraHireLbl ? ` · Hire MP: ${mitraHireLbl}` : ''}`);
 
-    // --- 6 Kartu KPI Mitra ---
+    // --- 6 Kartu KPI Mitra (Terpisah: Non-Induksi, Safety Mandatory, Induksi, HE) ---
     const kpiHost = document.getElementById('mitra-kpi-grid');
     if (kpiHost) {
       const kpiCard = (accent, label, val, sub, foot, badge) => `
@@ -1865,19 +2359,110 @@
         </div>`;
 
       kpiHost.innerHTML = [
-        kpiCard(CLR.gold, 'PERUSAHAAN MITRA', `${fmtInt(t.companies)} PT`, 'Perusahaan di luar internal MDKA', `${fmtInt(t.withRosterCount)} PT dengan roster · ${fmtInt(Math.max(0, t.companies - t.withRosterCount))} PT non-roster`, model.company === 'ALL' ? 'Semua PT' : '1 PT dipilih'),
-        kpiCard(CLR.primary, 'MANPOWER & PESERTA UNIK', fmtInt(t.uniquePeople), 'Peserta unik terlatih pada periode', `Roster mitra aktif: ${fmtInt(t.manpower)} personel`, ''),
-        kpiCard(CLR.done, 'REALISASI & JAM BELAJAR', `${fmtInt(t.realTotal)} Peserta`, `${fmtHrs(t.hours)} total jam belajar`, `Done ${fmtInt(t.realDone)} (${fmtPct(t.realPct, t.realTotal > 0)}) · Undone ${fmtInt(t.realUndone)}`, t.avgRating != null ? `★ ${t.avgRating.toFixed(2)}` : ''),
-        kpiCard(CLR.done, 'KEPATUHAN SAFETY MANDATORY', t.jcsTarget > 0 ? `${t.jcsPct.toFixed(1)}%` : `${fmtInt(smProg.done)} Done`, t.jcsTarget > 0 ? 'Kepatuhan JCS roster mitra' : 'Realisasi 18 modul Safety Mandatory', t.jcsTarget > 0 ? `JCS: ${fmtInt(t.jcsDone)}/${fmtInt(t.jcsTarget)} · Periode: ${fmtInt(smProg.total)} peserta` : `${fmtInt(smProg.done)} selesai · ${fmtInt(smProg.undone)} belum`, '18 Modul'),
-        kpiCard(CLR.blue, 'INDUKSI & PROGRAM LAIN', `${fmtInt(indProg.total)} Induksi`, `${fmtInt(indProg.done)} selesai · ${fmtInt(indProg.undone)} belum`, `Jam Induksi: ${fmtHrs(indProg.hours)}j · Safety: ${fmtInt(smProg.total)} · Non-HE: ${fmtInt((model.programSummary[3] || {}).total || 0)}`, ''),
+        kpiCard(CLR.gold, 'PERUSAHAAN MITRA AKTIF', `${fmtInt(t.companies)} PT`, model.mode === 'all' ? 'Total perusahaan mitra & kontraktor' : `PT aktif pada periode ${model.modeLabel}`, `${fmtInt(t.lsCompanyCount)} Labour Supply · ${fmtInt(t.extCompanyCount)} Eksternal · ${fmtInt(t.totalRosterCompanies)} PT roster`, model.company === 'ALL' ? model.modeLabel : '1 PT dipilih'),
+        kpiCard(CLR.primary, 'MANPOWER & PESERTA UNIK', fmtInt(t.uniquePeople), `Non-Induksi ${fmtInt(t.nonIndUniquePeople)} · Induksi ${fmtInt(indProg.uniquePeople)}`, `Roster mitra aktif: ${fmtInt(t.manpower)} personel · Periode: ${model.periodLabel}`, ''),
+        kpiCard(CLR.primary, 'TRAINING NON-INDUKSI & JAM', `${fmtInt(t.nonIndRealTotal)} Peserta`, `${fmtHrs(t.nonIndHours)} jam belajar (di luar Induksi)`, `Done ${fmtInt(t.nonIndRealDone)} (${fmtPct(t.nonIndRealPct, t.nonIndRealTotal > 0)}) · Non-HE ${fmtInt(nonHeProg.total)} · Total semua ${fmtHrs(t.hours)}j`, t.avgRating != null ? `★ ${t.avgRating.toFixed(2)}` : ''),
+        kpiCard(CLR.done, 'SAFETY MANDATORY (18 MODUL)', `${fmtInt(smProg.total)} Peserta`, `Done ${fmtInt(smProg.done)} (${fmtPct(smProg.pct, smProg.total > 0)}) · ${fmtHrs(smProg.hours)} jam`, `${fmtInt(smProg.sessions)} sesi · ${fmtInt(smProg.uniquePeople)} org · ${fmtInt(smProg.companyCount)} PT` + (t.jcsTarget > 0 ? ` · JCS ${t.asOfLabel}: ${t.jcsPct.toFixed(1)}%` : ''), t.jcsTarget > 0 ? `JCS ${t.jcsPct.toFixed(1)}%` : '18 Modul'),
+        kpiCard(CLR.blue, 'INDUKSI (INDUCTION) MITRA', `${fmtInt(indProg.total)} Peserta`, `Done ${fmtInt(indProg.done)} (${fmtPct(indProg.pct, indProg.total > 0)}) · ${fmtHrs(indProg.hours)} jam`, `${fmtInt(indProg.sessions)} sesi · ${fmtInt(indProg.uniquePeople)} org · ${fmtInt(indProg.companyCount)} PT · Undone ${fmtInt(indProg.undone)}`, 'Terpisah'),
         kpiCard(CLR.goldDeep, 'OPERATOR HE & KIMPER MITRA', `${fmtInt(h.refresh.total + h.training.total + h.assessment.total)} Rekaman`, `Refresh ${fmtPct(calcPct(h.refresh.done, h.refresh.total), h.refresh.total > 0)} · KIMPER ${fmtPct(calcPct(h.assessment.done, h.assessment.total), h.assessment.total > 0)}`, `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · Assess ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}` + (h.avgPost != null ? ` · Post ${h.avgPost.toFixed(1)}` : ''), h.avgPre != null && h.avgPost != null ? `Pre ${h.avgPre.toFixed(0)}→${h.avgPost.toFixed(0)}` : '')
       ].join('');
     }
 
-    // --- Grafik 1: Tren Peserta Mitra ---
+    // --- Scorecard Terpisah: Safety Mandatory vs Induksi (Menyesuaikan Filter Weekly / Monthly / Yearly / Semua) ---
+    const scHost = document.getElementById('mitra-safety-ind-scorecards');
+    if (scHost) {
+      const scCell = (lbl, val, sub, cls) => `<div class="rounded-md bg-white border border-[#E6E2DA] px-2.5 py-2 flex flex-col gap-0.5">
+        <span class="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">${esc(lbl)}</span>
+        <span class="text-lg font-extrabold tabular-nums leading-tight ${cls || 'text-[#1F2937]'}">${val}</span>
+        <span class="text-[10.5px] text-[#6B7280] tabular-nums truncate" title="${esc(sub)}">${esc(sub)}</span>
+      </div>`;
+      const smTopChips = (smProg.topics || []).slice(0, 4).map(tp =>
+        `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#BBF7D0] text-[10.5px] text-[#065F46] font-medium">${esc(tp.label)} <strong class="tabular-nums">(${fmtInt(tp.total)})</strong></span>`
+      ).join('') || '<span class="text-[11px] text-[#6B7280]">Belum ada sesi Safety Mandatory pada periode ini.</span>';
+      const indTopChips = (indProg.topics || []).slice(0, 4).map(tp =>
+        `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#BFDBFE] text-[10.5px] text-[#1E40AF] font-medium">${esc(tp.label)} <strong class="tabular-nums">(${fmtInt(tp.total)})</strong></span>`
+      ).join('') || '<span class="text-[11px] text-[#6B7280]">Belum ada sesi Induksi pada periode ini.</span>';
+      const topIndCo = (model.indCompanyRows && model.indCompanyRows[0]) ? model.indCompanyRows[0] : null;
+      const topSmCo = (model.safetyCompanyRows && model.safetyCompanyRows[0] && model.safetyCompanyRows[0].safetyTotal > 0) ? model.safetyCompanyRows[0] : null;
+
+      const safetyScorecardHtml = `<div class="rounded-lg border border-[#B7E4CC] shadow-sm p-3.5 sm:p-4 flex flex-col gap-3" style="background:linear-gradient(180deg,#F3FCF7 0%,#FFFFFF 100%);border-left:4px solid #15803D">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#15803D]"></span>
+              <h3 class="text-sm font-extrabold uppercase tracking-wide text-[#14532D]">Scorecard Safety Mandatory — Mitra</h3>
+              <span class="px-1.5 py-0.5 rounded bg-[#DCFCE7] border border-[#86EFAC] text-[#14532D] text-[10px] font-semibold">18 Modul Wajib</span>
+            </div>
+            <p class="text-[11px] text-[#4B5563] mt-0.5">Filter aktif: <strong class="text-[#14532D]">${esc(model.modeLabel)} · ${esc(model.periodLabel)}</strong> · ${esc(model.companyLabel)}</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${pctPill(smProg.pct, smProg.total > 0)}
+            <button type="button" onclick="var el=document.getElementById('mitra-safety-table-card');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});" class="px-2 py-0.5 rounded bg-[#15803D] text-white text-[10.5px] font-semibold hover:bg-[#166534] cursor-pointer">Tabel Safety &darr;</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${scCell('Peserta Periode', fmtInt(smProg.total), `${fmtInt(smProg.uniquePeople)} org unik`, 'text-[#14532D]')}
+          ${scCell('Selesai (Done)', fmtInt(smProg.done), `Undone ${fmtInt(smProg.undone)} · ${fmtPct(smProg.pct, smProg.total > 0)}`, 'text-[#15803D]')}
+          ${scCell('Sesi & Modul', `${fmtInt(smProg.sessions)} sesi`, `${fmtInt(smProg.topics.length)}/18 modul · ${fmtInt(smProg.companyCount)} PT`, 'text-[#1F2937]')}
+          ${scCell('Jam Safety', `${fmtHrs(smProg.hours)} j`, topSmCo ? `Top: ${topSmCo.name.slice(0, 18)}` : 'Belum ada sesi', 'text-[#8A5F0F]')}
+        </div>
+        <div class="rounded-md bg-white border border-[#DCEFE4] px-3 py-2 flex flex-col gap-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+            <span class="font-semibold text-[#14532D]">Kepatuhan JCS Safety Mandatory (${esc(t.asOfLabel)})</span>
+            <span class="font-mono font-bold text-[#15803D] tabular-nums">${t.jcsTarget > 0 ? `${t.jcsPct.toFixed(1)}% (${fmtInt(t.jcsDone)}/${fmtInt(t.jcsTarget)})` : 'Non-JCS'}${model.mode !== 'all' && t.jcsAddedInPeriod > 0 ? ` · +${fmtInt(t.jcsAddedInPeriod)} periode ini` : ''}</span>
+          </div>
+          <div class="h-2 rounded-full bg-[#E8F5EE] overflow-hidden"><div class="h-full rounded-full bg-[#15803D]" style="width:${(t.jcsTarget > 0 ? t.jcsPct : smProg.pct).toFixed(1)}%"></div></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">${smTopChips}</div>
+      </div>`;
+
+      const indScorecardHtml = `<div class="rounded-lg border border-[#BFDBFE] shadow-sm p-3.5 sm:p-4 flex flex-col gap-3" style="background:linear-gradient(180deg,#F2F7FF 0%,#FFFFFF 100%);border-left:4px solid #1D4ED8">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#1D4ED8]"></span>
+              <h3 class="text-sm font-extrabold uppercase tracking-wide text-[#1E3A8A]">Scorecard Induksi (Induction) — Mitra</h3>
+              <span class="px-1.5 py-0.5 rounded bg-[#DBEAFE] border border-[#93C5FD] text-[#1E40AF] text-[10px] font-semibold">Terpisah dari Safety</span>
+            </div>
+            <p class="text-[11px] text-[#4B5563] mt-0.5">Filter aktif: <strong class="text-[#1E3A8A]">${esc(model.modeLabel)} · ${esc(model.periodLabel)}</strong> · ${esc(model.companyLabel)}</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${pctPill(indProg.pct, indProg.total > 0)}
+            <button type="button" onclick="var el=document.getElementById('mitra-induction-table-card');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});" class="px-2 py-0.5 rounded bg-[#1D4ED8] text-white text-[10.5px] font-semibold hover:bg-[#1E40AF] cursor-pointer">Tabel Induksi &darr;</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${scCell('Peserta Induksi', fmtInt(indProg.total), `${fmtInt(indProg.uniquePeople)} org unik`, 'text-[#1E3A8A]')}
+          ${scCell('Selesai (Done)', fmtInt(indProg.done), `Undone ${fmtInt(indProg.undone)} · ${fmtPct(indProg.pct, indProg.total > 0)}`, 'text-[#15803D]')}
+          ${scCell('Sesi & Jenis', `${fmtInt(indProg.sessions)} sesi`, `${fmtInt(indProg.topics.length)} jenis · ${fmtInt(indProg.companyCount)} PT`, 'text-[#1F2937]')}
+          ${scCell('Jam Induksi', `${fmtHrs(indProg.hours)} j`, topIndCo ? `Top: ${topIndCo.name.slice(0, 18)}` : 'Belum ada sesi', 'text-[#8A5F0F]')}
+        </div>
+        <div class="rounded-md bg-white border border-[#DBEAFE] px-3 py-2 flex flex-col gap-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+            <span class="font-semibold text-[#1E3A8A]">Tingkat Penyelesaian Induksi (${esc(model.modeLabel)})</span>
+            <span class="font-mono font-bold text-[#1D4ED8] tabular-nums">${indProg.total > 0 ? `${indProg.pct.toFixed(1)}% (${fmtInt(indProg.done)}/${fmtInt(indProg.total)})` : '0 peserta'}${topIndCo ? ` · PT Terbanyak: ${esc(topIndCo.name.slice(0, 22))} (${fmtInt(topIndCo.indTotal)})` : ''}</span>
+          </div>
+          <div class="h-2 rounded-full bg-[#E8F0FE] overflow-hidden"><div class="h-full rounded-full bg-[#1D4ED8]" style="width:${indProg.pct.toFixed(1)}%"></div></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">${indTopChips}</div>
+      </div>`;
+
+      scHost.innerHTML = safetyScorecardHtml + indScorecardHtml;
+    }
+
+    // --- Grafik 1A: Tren Terpisah Safety Mandatory vs Induksi Mitra ---
+    const trSafety = document.getElementById('mitra-trend-safety-chart');
+    if (trSafety) trSafety.innerHTML = svgMitraTrend(model.safetyTrendBuckets, { doneColor: CLR.done, ariaLabel: 'Tren Safety Mandatory Mitra Done vs Undone', height: 215 });
+    setTxt('mitra-trend-safety-sub', `${model.modeLabel}: ${model.periodLabel} · ${fmtInt(smProg.total)} peserta (${fmtInt(smProg.done)} done · ${fmtInt(smProg.undone)} belum · ${fmtHrs(smProg.hours)} jam)`);
+
+    const trInd = document.getElementById('mitra-trend-ind-chart');
+    if (trInd) trInd.innerHTML = svgMitraTrend(model.indTrendBuckets, { doneColor: CLR.blue, ariaLabel: 'Tren Induksi Mitra Done vs Undone', height: 215 });
+    setTxt('mitra-trend-ind-sub', `${model.modeLabel}: ${model.periodLabel} · ${fmtInt(indProg.total)} peserta (${fmtInt(indProg.done)} done · ${fmtInt(indProg.undone)} belum · ${fmtHrs(indProg.hours)} jam)`);
+
+    // --- Grafik 1B: Perbandingan Tren per Program (4 Seri Warna) ---
     const trChart = document.getElementById('mitra-trend-chart');
-    if (trChart) trChart.innerHTML = svgMitraTrend(model.trendBuckets);
-    setTxt('mitra-trend-sub', `${model.periodLabel} · ${model.companyLabel} · Realisasi ${fmtInt(t.realTotal)} + HE ${fmtInt(model.filteredHe.length)} rekaman.`);
+    if (trChart) trChart.innerHTML = svgMitraProgramTrend(model.trendBuckets);
+    setTxt('mitra-trend-sub', `${model.modeLabel}: ${model.periodLabel} · Safety ${fmtInt(smProg.total)} · Induksi ${fmtInt(indProg.total)} · HE ${fmtInt(model.filteredHe.length)} · Non-HE ${fmtInt(nonHeProg.total)}.`);
 
     // --- Grafik 1A-Cum: Safety Mandatory Completion Trend Mitra (Cumulative %, 2 desimal) ---
     const mitCumHost = document.getElementById('mitra-safety-cum-trend-chart');
@@ -1903,22 +2488,8 @@
       }
     }
 
-    // --- Grafik 1B: Timeline Lengkap Per Minggu Mitra (Minggu · Bulan · Tahun) ---
-    const trWkChart = document.getElementById('mitra-trend-weekly-chart');
-    if (trWkChart && window.LndWeeklyTimeline) {
-      trWkChart.innerHTML = window.LndWeeklyTimeline.renderSvg(model.weeklyTimeline, {
-        ariaLabel: 'Timeline Lengkap Partisipasi Mitra Per Minggu (Minggu · Bulan · Tahun)',
-        emptyText: 'Belum ada data mitra bertanggal untuk timeline mingguan lengkap.'
-      });
-      const wkSubTxt = window.LndWeeklyTimeline.summaryText(model.weeklyTimeline, { emptyText: 'Belum ada data mitra bertanggal.' });
-      setTxt('mitra-trend-weekly-sub', `${model.companyLabel} · ${wkSubTxt}`);
-    }
-    if (window.LndDailyTimeline && document.getElementById('mitra-trend-daily-chart')) {
-      window.LndDailyTimeline.renderInto('mitra-trend-daily-chart', model.dailyTimeline, {
-        title: `Mitra (${model.companyLabel}) — Jumlah Peserta & Sesi per Hari`,
-        emptyText: 'Belum ada data harian mitra bertanggal.'
-      });
-    }
+    // --- Grafik 1B & 1C: Timeline Mingguan & Harian Mitra (Dengan Filter Program Terpisah) ---
+    renderMitraTimelines(model);
 
     // --- Grafik 2: Cakupan Program Mitra ---
     const progHost = document.getElementById('mitra-program-bars');
@@ -1937,40 +2508,8 @@
       }).join('');
     }
 
-    // --- Grafik 3: Top 12 Perusahaan Mitra ---
-    const topCoHost = document.getElementById('mitra-top-companies-chart');
-    if (topCoHost) {
-      const topCos = model.companyRows.slice(0, 12);
-      if (!topCos.length) {
-        topCoHost.innerHTML = '<p class="py-6 text-center text-xs text-[#6B7280]">Belum ada data perusahaan mitra pada filter ini.</p>';
-      } else {
-        const maxAct = Math.max(1, ...topCos.map(c => c.totalActivities || c.manpower));
-        topCoHost.innerHTML = topCos.map(c => {
-          const val = c.totalActivities || c.manpower;
-          const totalW = Math.max(4, (val / maxAct) * 100);
-          const doneShare = c.totalActivities > 0 ? (c.doneActivities / c.totalActivities) * 100 : 100;
-          const isPicked = model.company === c.key;
-          return `<div role="button" tabindex="0" onclick="setMitraCompanyFilter(${JSON.stringify(isPicked ? 'ALL' : c.key).replace(/"/g, '&quot;')})" class="ds-clickable-row rounded px-2 py-1.5 border ${isPicked ? 'border-primary bg-[#FAF6EC]' : 'border-transparent hover:bg-surface-container-low'} flex flex-col gap-1 cursor-pointer" title="Klik untuk memfilter khusus ${esc(c.name)}">
-            <div class="flex items-center justify-between gap-2 text-xs">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="font-semibold text-[#1F2937] truncate">${esc(c.name)}</span>
-              </div>
-              <div class="flex items-center gap-2 shrink-0 text-[11px] tabular-nums">
-                <span class="font-bold text-[#1F2937]">${fmtInt(c.totalActivities)} keg</span>
-                <span class="text-[#6B7280]">${fmtHrs(c.hours)}j</span>
-                ${c.manpower > 0 ? `<span class="text-[#8A5F0F] font-medium">${fmtInt(c.manpower)} MP</span>` : ''}
-              </div>
-            </div>
-            <div class="h-2 rounded bg-surface-container overflow-hidden">
-              <div class="h-full flex" style="width:${totalW.toFixed(1)}%">
-                <div class="h-full bg-[#15803D]" style="width:${doneShare.toFixed(1)}%"></div>
-                <div class="h-full bg-[#E5A5A5]" style="width:${(100 - doneShare).toFixed(1)}%"></div>
-              </div>
-            </div>
-          </div>`;
-        }).join('');
-      }
-    }
+    // --- Grafik 3: Top 12 Perusahaan Mitra (Dengan Pemisahan Program) ---
+    renderMitraTopCompanies(model);
 
     // --- Grafik 4: 3 Donut Operator HE & KIMPER Mitra + Strip Ringkasan + Top Unit HE ---
     const heTotalRecs = h.refresh.total + h.training.total + h.assessment.total;
@@ -2090,7 +2629,7 @@
     }
 
     // --- Tabel 1: Rekap per Perusahaan (PT Mitra / Kontraktor) ---
-    setTxt('mitra-company-count', `${fmtInt(model.companyRows.length)} perusahaan`);
+    setTxt('mitra-company-count', `${fmtInt(model.companyRows.length)} perusahaan${model.mode !== 'all' ? ` aktif (${model.modeLabel})` : ''}`);
     const coTbody = document.getElementById('mitra-company-tbody');
     const coTfoot = document.getElementById('mitra-company-tfoot');
     if (coTbody) {
@@ -2109,6 +2648,7 @@
       </tr>`).join('') : '<tr><td colspan="11" class="py-6 text-center text-[#6B7280]">Tidak ada perusahaan mitra pada filter &amp; periode terpilih.</td></tr>';
     }
     if (coTfoot) {
+      const totCoMp = model.companyRows.reduce((s, c) => s + c.manpower, 0);
       const totSafetyDone = model.companyRows.reduce((s, c) => s + c.safetyDone, 0);
       const totSafety = model.companyRows.reduce((s, c) => s + c.safetyTotal, 0);
       const totIndDone = model.companyRows.reduce((s, c) => s + c.indDone, 0);
@@ -2118,8 +2658,8 @@
       const totHeAsDone = model.companyRows.reduce((s, c) => s + c.heAssessDone, 0);
       const totHeAs = model.companyRows.reduce((s, c) => s + c.heAssessTotal, 0);
       coTfoot.innerHTML = model.companyRows.length ? `<tr class="bg-surface-container-high font-semibold">
-        <td class="py-2 px-2.5" colspan="2">Total Seluruh Mitra (${fmtInt(model.companyRows.length)} PT)</td>
-        <td class="py-2 px-2 text-right tabular-nums">${fmtInt(t.manpower)}</td>
+        <td class="py-2 px-2.5" colspan="2">Total ${model.mode === 'all' ? 'Seluruh Mitra' : 'Mitra Aktif'} (${fmtInt(model.companyRows.length)} PT)</td>
+        <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totCoMp)}</td>
         <td class="py-2 px-2 text-right tabular-nums">${fmtInt(t.uniquePeople)}</td>
         <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totSafetyDone)}/${fmtInt(totSafety)}</td>
         <td class="py-2 px-2 text-right tabular-nums">${fmtInt(totIndDone)}/${fmtInt(totInd)}</td>
@@ -2131,61 +2671,190 @@
       </tr>` : '';
     }
 
-    // --- Tabel 2: Detail Terpisah Safety Mandatory vs Induksi Mitra ---
-    const detailHost = document.getElementById('mitra-safety-ind-detail');
-    if (detailHost) {
-      const renderDetailCard = (p, accent, note) => {
-        const rows = (p.topics || []).length ? p.topics.map((tp, idx) => `<tr class="align-top hover:bg-surface-container-low">
-          <td class="py-1.5 px-2 text-center font-mono text-[#6B7280] tabular-nums">${idx + 1}</td>
-          <td class="py-1.5 px-2">
-            <div class="font-semibold text-[#1F2937] leading-snug">${esc(tp.label)}</div>
-            ${tp.companies.length ? `<div class="text-[10px] text-[#6B7280] mt-0.5">${esc(tp.companies.slice(0, 3).join(', '))}${tp.companies.length > 3 ? ` +${tp.companies.length - 3} PT` : ''}</div>` : ''}
-          </td>
-          <td class="py-1.5 px-2 text-right tabular-nums">${fmtInt(tp.sessions)}</td>
-          <td class="py-1.5 px-2 text-right tabular-nums">${fmtInt(tp.people)}</td>
-          <td class="py-1.5 px-2 text-right tabular-nums font-semibold">${fmtInt(tp.total)}</td>
-          <td class="py-1.5 px-2 text-right tabular-nums font-semibold text-[#15803D]">${fmtInt(tp.done)}</td>
-          <td class="py-1.5 px-2 text-right tabular-nums font-semibold ${tp.undone > 0 ? 'text-[#C83232]' : 'text-[#9CA3AF]'}">${fmtInt(tp.undone)}</td>
-          <td class="py-1.5 px-2 text-right whitespace-nowrap">${pctPill(tp.pct, tp.total > 0)}</td>
-          <td class="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">${fmtHrs(tp.hours)} j</td>
-        </tr>`).join('') : '<tr><td colspan="9" class="py-5 text-center text-[#6B7280]">Belum ada data pada periode &amp; filter ini.</td></tr>';
+    // Tabel 2A (Safety Mandatory), Tabel 2B (Induksi), Tabel 3 (HE), dan Tabel 4 (Non-HE / Realisasi)
+    renderMitraTables(model);
+  }
 
-        return `<div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5" style="border-top:2.5px solid ${accent}">
-          <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
-            <div>
-              <h4 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Detail ${esc(p.label)} — Mitra</h4>
-              <p class="text-[11px] text-[#6B7280] mt-0.5">${esc(note)}</p>
-            </div>
-            <div class="flex items-center gap-1.5 text-[11px] tabular-nums">
-              <span class="px-2 py-0.5 rounded bg-[#F7F5F0] border border-[#E6E2DA] font-semibold">${fmtInt(p.total)} pes · ${fmtInt(p.uniquePeople)} org · ${fmtHrs(p.hours)}j</span>
-              ${pctPill(p.pct, p.total > 0)}
-            </div>
-          </div>
-          <div class="overflow-x-auto rounded border border-surface-container">
-            <table class="w-full text-left text-xs">
-              <thead class="bg-surface-container-high text-on-surface-variant uppercase text-[10.5px]"><tr>
-                <th class="py-1.5 px-2 w-8 text-center">No</th>
-                <th class="py-1.5 px-2">Topik / Modul &amp; PT</th>
-                <th class="py-1.5 px-2 text-right">Sesi</th>
-                <th class="py-1.5 px-2 text-right">Orang</th>
-                <th class="py-1.5 px-2 text-right">Peserta</th>
-                <th class="py-1.5 px-2 text-right">Done</th>
-                <th class="py-1.5 px-2 text-right">Undone</th>
-                <th class="py-1.5 px-2 text-right">% Done</th>
-                <th class="py-1.5 px-2 text-right">Jam</th>
-              </tr></thead>
-              <tbody class="divide-y divide-surface-container">${rows}</tbody>
-            </table>
-          </div>
-        </div>`;
-      };
+  function renderMitraTimelines(model) {
+    if (!model) return;
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const setHtml = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+    const progMeta = {
+      all: { label: 'Semua Program (4 Seri)', color: '#1D3B2F' },
+      safety_mandatory: { label: 'Safety Mandatory', color: CLR.done },
+      induction: { label: 'Induksi', color: CLR.blue },
+      he_training: { label: 'HE & KIMPER', color: CLR.gold },
+      non_he: { label: 'Non-HE / Lainnya', color: CLR.slate }
+    };
+    const wtProg = progMeta[MITRA_STATE.weeklyProg] ? MITRA_STATE.weeklyProg : 'all';
+    const dtProg = progMeta[MITRA_STATE.dailyProg] ? MITRA_STATE.dailyProg : 'all';
+    document.querySelectorAll('[data-mitra-wt-prog]').forEach(btn => {
+      const on = btn.getAttribute('data-mitra-wt-prog') === wtProg;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    document.querySelectorAll('[data-mitra-dt-prog]').forEach(btn => {
+      const on = btn.getAttribute('data-mitra-dt-prog') === dtProg;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
 
-      detailHost.innerHTML =
-        renderDetailCard(smProg, CLR.done, '18 modul Safety Mandatory peserta Mitra & Kontraktor (terpisah dari Induksi)') +
-        renderDetailCard(indProg, CLR.blue, 'General OHSE Induction, HR Induction, Site Induction & Orientasi Mitra');
+    const itemsAll = Array.isArray(model.wtItems) ? model.wtItems : [];
+    const filterItemsByProg = pKey => pKey === 'all'
+      ? itemsAll
+      : itemsAll.filter(it => pKey === 'non_he'
+        ? (it.progKey !== 'safety_mandatory' && it.progKey !== 'induction' && it.progKey !== 'he_training')
+        : it.progKey === pKey);
+
+    const trWkChart = document.getElementById('mitra-trend-weekly-chart');
+    if (trWkChart && window.LndWeeklyTimeline) {
+      let wtObj = model.weeklyTimeline;
+      if (wtProg !== 'all') {
+        const subItems = filterItemsByProg(wtProg);
+        const pm = progMeta[wtProg];
+        wtObj = window.LndWeeklyTimeline.buildCountTimeline({
+          items: subItems,
+          getDate: it => it.date,
+          getValues: it => [it.done + it.undone],
+          getHours: it => it.hours,
+          series: [{ key: wtProg, label: pm.label, color: pm.color }],
+          unitLabel: 'peserta',
+          showHours: true,
+          showPct: false,
+          yearFilter: model.wtYearFilter || '',
+          highlight: { mode: model.mode, period: model.period }
+        });
+      }
+      trWkChart.innerHTML = window.LndWeeklyTimeline.renderSvg(wtObj, {
+        ariaLabel: `Timeline Lengkap Partisipasi Mitra Per Minggu — ${progMeta[wtProg].label}`,
+        emptyText: `Belum ada data ${progMeta[wtProg].label} bertanggal untuk timeline mingguan.`
+      });
+      const wkSubTxt = window.LndWeeklyTimeline.summaryText(wtObj, { emptyText: `Belum ada data ${progMeta[wtProg].label} bertanggal.` });
+      setTxt('mitra-trend-weekly-sub', `${model.companyLabel} · ${progMeta[wtProg].label} · ${wkSubTxt}`);
+      setHtml('mitra-trend-weekly-legend', wtProg === 'all'
+        ? '<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#15803D]"></span>Safety</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#1D4ED8]"></span>Induksi</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#B8862D]"></span>HE</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#475569]"></span>Non-HE</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#F8ECD0] border border-[#B8862D]"></span>Periode Aktif</span>'
+        : `<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block" style="background:${progMeta[wtProg].color}"></span>${esc(progMeta[wtProg].label)}</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#F8ECD0] border border-[#B8862D]"></span>Periode Aktif</span>`);
     }
 
-    renderMitraTables(model);
+    if (window.LndDailyTimeline && document.getElementById('mitra-trend-daily-chart')) {
+      let dtObj = model.dailyTimeline;
+      if (dtProg !== 'all') {
+        const subItems = filterItemsByProg(dtProg);
+        dtObj = window.LndDailyTimeline.build({
+          items: subItems,
+          getDate: it => it.date,
+          getCount: it => it.done + it.undone,
+          getDone: it => it.done,
+          getUndone: it => it.undone,
+          getHours: it => it.hours,
+          getTopic: it => it.topic,
+          getTrainer: it => it.trainer,
+          getSource: it => it.source,
+          getSessionKey: it => it.sessionKey,
+          yearFilter: model.wtYearFilter || '',
+          focusMonth: model.dtFocusMonth || '',
+          unitLabel: 'peserta',
+          splitDoneUndone: true
+        });
+      }
+      window.LndDailyTimeline.renderInto('mitra-trend-daily-chart', dtObj, {
+        title: `Mitra (${model.companyLabel}) · ${progMeta[dtProg].label} — Peserta & Sesi per Hari`,
+        emptyText: `Belum ada data harian ${progMeta[dtProg].label} bertanggal.`
+      });
+    }
+  }
+
+  function renderMitraTopCompanies(model) {
+    if (!model) return;
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const setHtml = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+    const topCoHost = document.getElementById('mitra-top-companies-chart');
+    if (!topCoHost) return;
+    const prog = ['all', 'safety_mandatory', 'induction', 'he_training'].includes(MITRA_STATE.topCoProg) ? MITRA_STATE.topCoProg : 'all';
+    document.querySelectorAll('[data-mitra-topco-prog]').forEach(btn => {
+      const on = btn.getAttribute('data-mitra-topco-prog') === prog;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+
+    const getVal = c => {
+      if (prog === 'safety_mandatory') return c.safetyTotal;
+      if (prog === 'induction') return c.indTotal;
+      if (prog === 'he_training') return c.heOpsTotal + c.heAssessTotal;
+      return c.totalActivities;
+    };
+    const titleMap = {
+      all: 'Top 12 Perusahaan Mitra (Komposisi Program)',
+      safety_mandatory: 'Top 12 Perusahaan Mitra — Khusus Safety Mandatory',
+      induction: 'Top 12 Perusahaan Mitra — Khusus Induksi',
+      he_training: 'Top 12 Perusahaan Mitra — Khusus HE & KIMPER'
+    };
+    const subMap = {
+      all: 'Dipisah warna: Safety Mandatory, Induksi, HE & Non-HE. Klik baris PT untuk filter.',
+      safety_mandatory: 'Diurutkan khusus berdasarkan peserta 18 modul Safety Mandatory pada periode aktif.',
+      induction: 'Diurutkan khusus berdasarkan peserta Induksi pada periode aktif.',
+      he_training: 'Diurutkan khusus berdasarkan rekaman Refresh, Training HE & KIMPER pada periode aktif.'
+    };
+    setTxt('mitra-top-co-title', titleMap[prog]);
+    setTxt('mitra-top-co-sub', subMap[prog]);
+    setHtml('mitra-top-co-legend', prog === 'all'
+      ? '<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#15803D]"></span>Safety Mand.</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#1D4ED8]"></span>Induksi</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#B8862D]"></span>HE &amp; KIMPER</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#64748B]"></span>Non-HE</span>'
+      : `<span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block" style="background:${prog === 'safety_mandatory' ? CLR.done : (prog === 'induction' ? CLR.blue : CLR.gold)}"></span>Done / Kompeten</span><span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#E5A5A5]"></span>Belum</span>`);
+
+    const ranked = (model.companyRows || [])
+      .filter(c => prog === 'all' ? (c.totalActivities > 0 || c.manpower > 0) : getVal(c) > 0)
+      .slice()
+      .sort((a, b) => getVal(b) - getVal(a) || b.hours - a.hours || a.name.localeCompare(b.name, 'id'))
+      .slice(0, 12);
+
+    if (!ranked.length) {
+      topCoHost.innerHTML = '<p class="py-6 text-center text-xs text-[#6B7280]">Belum ada data perusahaan mitra untuk program ini pada periode terpilih.</p>';
+      return;
+    }
+
+    const maxAct = Math.max(1, ...ranked.map(c => getVal(c) || c.manpower));
+    topCoHost.innerHTML = ranked.map(c => {
+      const val = getVal(c) || (prog === 'all' ? c.manpower : 0);
+      const totalW = Math.max(4, (val / maxAct) * 100);
+      const isPicked = model.company === c.key;
+      let barInner = '';
+      let metaHtml = '';
+      if (prog === 'all') {
+        const heTot = c.heOpsTotal + c.heAssessTotal;
+        const denom = Math.max(1, c.safetyTotal + c.indTotal + heTot + c.nonHeTotal);
+        const sW = (c.safetyTotal / denom) * 100;
+        const iW = (c.indTotal / denom) * 100;
+        const hW = (heTot / denom) * 100;
+        const nW = Math.max(0, 100 - sW - iW - hW);
+        barInner = `${sW > 0 ? `<div class="h-full bg-[#15803D]" style="width:${sW.toFixed(1)}%" title="Safety Mand: ${fmtInt(c.safetyTotal)}"></div>` : ''}${iW > 0 ? `<div class="h-full bg-[#1D4ED8]" style="width:${iW.toFixed(1)}%" title="Induksi: ${fmtInt(c.indTotal)}"></div>` : ''}${hW > 0 ? `<div class="h-full bg-[#B8862D]" style="width:${hW.toFixed(1)}%" title="HE & KIMPER: ${fmtInt(heTot)}"></div>` : ''}${nW > 0 ? `<div class="h-full bg-[#64748B]" style="width:${nW.toFixed(1)}%" title="Non-HE: ${fmtInt(c.nonHeTotal)}"></div>` : ''}`;
+        metaHtml = `<span class="text-[#15803D] font-semibold">S:${fmtInt(c.safetyTotal)}</span><span class="text-[#1D4ED8] font-semibold">I:${fmtInt(c.indTotal)}</span><span class="font-bold text-[#1F2937]">${fmtInt(c.totalActivities)}</span>`;
+      } else if (prog === 'safety_mandatory') {
+        const dShare = c.safetyTotal > 0 ? (c.safetyDone / c.safetyTotal) * 100 : 100;
+        barInner = `<div class="h-full bg-[#15803D]" style="width:${dShare.toFixed(1)}%"></div><div class="h-full bg-[#E5A5A5]" style="width:${(100 - dShare).toFixed(1)}%"></div>`;
+        metaHtml = `<span class="font-bold text-[#15803D]">${fmtInt(c.safetyDone)}/${fmtInt(c.safetyTotal)}</span><span class="text-[#6B7280]">${fmtHrs(c.safetyHours)}j</span>${c.jcsTarget > 0 ? `<span class="text-[#1D3B2F] font-semibold">JCS ${c.jcsPct.toFixed(0)}%</span>` : ''}`;
+      } else if (prog === 'induction') {
+        const dShare = c.indTotal > 0 ? (c.indDone / c.indTotal) * 100 : 100;
+        barInner = `<div class="h-full bg-[#1D4ED8]" style="width:${dShare.toFixed(1)}%"></div><div class="h-full bg-[#E5A5A5]" style="width:${(100 - dShare).toFixed(1)}%"></div>`;
+        metaHtml = `<span class="font-bold text-[#1D4ED8]">${fmtInt(c.indDone)}/${fmtInt(c.indTotal)}</span><span class="text-[#6B7280]">${fmtHrs(c.indHours)}j</span><span class="text-[#4B5563]">${fmtInt(c.indPeople)} org</span>`;
+      } else {
+        const heTot = c.heOpsTotal + c.heAssessTotal;
+        const heDn = c.heOpsDone + c.heAssessDone;
+        const dShare = heTot > 0 ? (heDn / heTot) * 100 : 100;
+        barInner = `<div class="h-full bg-[#B8862D]" style="width:${dShare.toFixed(1)}%"></div><div class="h-full bg-[#E5A5A5]" style="width:${(100 - dShare).toFixed(1)}%"></div>`;
+        metaHtml = `<span class="font-bold text-[#8A5F0F]">${fmtInt(heDn)}/${fmtInt(heTot)}</span><span class="text-[#6B7280]">KIMPER ${fmtInt(c.heAssessDone)}/${fmtInt(c.heAssessTotal)}</span>`;
+      }
+      return `<div role="button" tabindex="0" onclick="setMitraCompanyFilter(${JSON.stringify(isPicked ? 'ALL' : c.key).replace(/"/g, '&quot;')})" class="ds-clickable-row rounded px-2 py-1.5 border ${isPicked ? 'border-primary bg-[#FAF6EC]' : 'border-transparent hover:bg-surface-container-low'} flex flex-col gap-1 cursor-pointer" title="Klik untuk memfilter khusus ${esc(c.name)}">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-semibold text-[#1F2937] truncate">${esc(c.name)}</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0 text-[11px] tabular-nums">${metaHtml}</div>
+        </div>
+        <div class="h-2 rounded bg-surface-container overflow-hidden">
+          <div class="h-full flex" style="width:${totalW.toFixed(1)}%">${barInner}</div>
+        </div>
+      </div>`;
+    }).join('');
   }
 
   // =========================================================================
@@ -2250,10 +2919,39 @@
     const indProg = model.programSummary.find(p => p.key === 'induction') || { topics: [] };
     const heProg = model.programSummary.find(p => p.key === 'he_training') || { topics: [] };
     const nonHeProg = model.programSummary.find(p => p.key === 'non_he') || { topics: [] };
+    const smCos = model.safetyCompanyRows || [];
+    const indCos = model.indCompanyRows || [];
+
+    const sSafety = [
+      rowXml([`SAFETY MANDATORY (18 MODUL) MITRA & KONTRAKTOR — ${model.modeLabel}: ${model.periodLabel}`], 'Title'),
+      rowXml(['SCORECARD SAFETY MANDATORY'], 'Head'),
+      rowXml(['Total Peserta', smProg.total, 'Orang Unik', smProg.uniquePeople, 'Sesi', smProg.sessions, 'Done', smProg.done, 'Undone', smProg.undone, '% Done', Number(smProg.pct.toFixed(1)), 'Jam', Number(smProg.hours.toFixed(1)), `JCS (${t.asOfLabel})`, t.jcsTarget > 0 ? Number(t.jcsPct.toFixed(1)) : '-']),
+      rowXml([]),
+      rowXml(['PER PERUSAHAAN — SAFETY MANDATORY'], 'Title'),
+      rowXml(['No', 'Perusahaan (PT)', 'Orang Unik', 'Sesi', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'JCS Done', 'JCS Target', 'JCS %', 'Modul Diikuti'], 'Head'),
+      ...smCos.map((c, i) => rowXml([i + 1, c.name, c.safetyPeople, c.safetySessions, c.safetyTotal, c.safetyDone, c.safetyUndone, Number(c.safetyPct.toFixed(1)), Number(c.safetyHours.toFixed(1)), c.jcsDone, c.jcsTarget, c.jcsTarget > 0 ? Number(c.jcsPct.toFixed(1)) : '-', (c.safetyTopics || []).join(', ')])),
+      rowXml([]),
+      rowXml(['PER MODUL — SAFETY MANDATORY (18 MODUL)'], 'Title'),
+      rowXml(['No', 'Modul Safety Mandatory', 'Sesi', 'Orang Unik', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Perusahaan Terlibat'], 'Head'),
+      ...(smProg.topics || []).map((tp, i) => rowXml([i + 1, tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Number(tp.pct.toFixed(1)), Number(tp.hours.toFixed(1)), (tp.companies || []).join(', ')]))
+    ];
+
+    const sInd = [
+      rowXml([`INDUKSI (INDUCTION) MITRA & KONTRAKTOR — ${model.modeLabel}: ${model.periodLabel}`], 'Title'),
+      rowXml(['SCORECARD INDUKSI'], 'Head'),
+      rowXml(['Total Peserta', indProg.total, 'Orang Unik', indProg.uniquePeople, 'Sesi', indProg.sessions, 'Done', indProg.done, 'Undone', indProg.undone, '% Done', Number(indProg.pct.toFixed(1)), 'Jam', Number(indProg.hours.toFixed(1)), 'PT Terlibat', indProg.companyCount || 0]),
+      rowXml([]),
+      rowXml(['PER PERUSAHAAN — INDUKSI'], 'Title'),
+      rowXml(['No', 'Perusahaan (PT)', 'Orang Unik', 'Sesi', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Jenis Induksi', 'Terakhir'], 'Head'),
+      ...indCos.map((c, i) => rowXml([i + 1, c.name, c.indPeople, c.indSessions, c.indTotal, c.indDone, c.indUndone, Number(c.indPct.toFixed(1)), Number(c.indHours.toFixed(1)), (c.indTopics || []).join(', '), c.indLastIso || '-'])),
+      rowXml([]),
+      rowXml(['PER TOPIK — INDUKSI'], 'Title'),
+      rowXml(['No', 'Topik Induksi', 'Sesi', 'Orang Unik', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Perusahaan Terlibat'], 'Head'),
+      ...(indProg.topics || []).map((tp, i) => rowXml([i + 1, tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Number(tp.pct.toFixed(1)), Number(tp.hours.toFixed(1)), (tp.companies || []).join(', ')]))
+    ];
+
     const s3 = [
       rowXml(['Kelompok', 'Topik / Modul', 'Sesi', 'Orang Unik', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Perusahaan Terlibat'], 'Head'),
-      ...(smProg.topics || []).map(tp => rowXml(['Safety Mandatory', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Number(tp.pct.toFixed(1)), Number(tp.hours.toFixed(1)), (tp.companies || []).join(', ')])),
-      ...(indProg.topics || []).map(tp => rowXml(['Induksi', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Number(tp.pct.toFixed(1)), Number(tp.hours.toFixed(1)), (tp.companies || []).join(', ')])),
       ...(heProg.topics || []).map(tp => rowXml(['Training HE', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Number(tp.pct.toFixed(1)), Number(tp.hours.toFixed(1)), (tp.companies || []).join(', ')])),
       ...(nonHeProg.topics || []).map(tp => rowXml(['Umum / Non-HE', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Number(tp.pct.toFixed(1)), Number(tp.hours.toFixed(1)), (tp.companies || []).join(', ')]))
     ];
@@ -2313,10 +3011,12 @@
     <Style ss:ID="Head"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#1D3B2F" ss:Pattern="Solid"/></Style>
   </Styles>
   ${sheetXml('Ringkasan Mitra', s1)}
+  ${sheetXml('Safety Mandatory Mitra', sSafety)}
+  ${sheetXml('Induksi Mitra', sInd)}
   ${s6Xml}
   ${s7Xml}
   ${sheetXml('Rekap Perusahaan', s2)}
-  ${sheetXml('Program & Topik', s3)}
+  ${sheetXml('HE & Non-HE Topik', s3)}
   ${sheetXml('Operator HE Mitra', s4)}
   ${sheetXml('Realisasi Mitra', s5)}
 </Workbook>`;
@@ -2327,7 +3027,7 @@
     const xml = buildMitraExcelXml(model);
     const slug = model.company === 'ALL' ? 'Semua_PT' : model.companyLabel.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 28);
     saveBlob(new Blob(['\uFEFF' + xml], { type: 'application/vnd.ms-excel;charset=utf-8;' }), `Laporan_Mitra_${slug}_${isoDate(new Date())}.xls`);
-    const sheetCount = 5
+    const sheetCount = 7
       + ((model.weeklyTimeline && model.weeklyTimeline.weeks && model.weeklyTimeline.weeks.length && window.LndWeeklyTimeline) ? 1 : 0)
       + ((model.dailyTimeline && window.LndDailyTimeline && typeof window.LndDailyTimeline.toExcelRows === 'function' && window.LndDailyTimeline.toExcelRows(model.dailyTimeline).length > 1) ? 1 : 0);
     notify(`Excel Laporan Mitra (${fmtInt(model.companyRows.length)} PT, ${sheetCount} sheet) berhasil diunduh.`);
@@ -2445,8 +3145,9 @@
 
     const pages = [];
 
-    // A. Ringkasan Eksekutif, 6 KPI, Tren & Sebaran Program
-    const trendSvg = svgMitraTrend(model.trendBuckets);
+    // A. Ringkasan Eksekutif, 6 KPI, Tren Terpisah Safety Mandatory vs Induksi & Sebaran Program
+    const safetyTrendSvg = svgMitraTrend(model.safetyTrendBuckets, { doneColor: CLR.done, width: 520, height: 175, ariaLabel: 'PDF Tren Safety Mandatory Mitra' });
+    const indTrendSvg = svgMitraTrend(model.indTrendBuckets, { doneColor: CLR.blue, width: 520, height: 175, ariaLabel: 'PDF Tren Induksi Mitra' });
     const maxProg = Math.max(1, ...model.programSummary.map(p => p.total));
     const progColors = { safety_mandatory: CLR.done, induction: CLR.blue, he_training: CLR.gold, non_he: CLR.slate };
     const progBarsHtml = model.programSummary.map(p => {
@@ -2473,27 +3174,34 @@
           <span class="pdf-sec-banner-badge">${fmtInt(t.companies)} PT · ${fmtInt(t.uniquePeople)} Org Unik</span>
         </div>
         <div class="pdf-strip pdf-strip-6">
-          ${stripCell('Perusahaan Mitra', `${fmtInt(t.companies)} PT`, `${fmtInt(t.withRosterCount)} roster · ${fmtInt(Math.max(0, t.companies - t.withRosterCount))} non-roster`, '#2B190B')}
-          ${stripCell('Peserta Unik & MP', fmtInt(t.uniquePeople), `Roster aktif: ${fmtInt(t.manpower)} MP`, '#1D3B2F')}
-          ${stripCell('Realisasi & Jam', fmtInt(t.realTotal), `${fmtHrs(t.hours)} jam · Done ${fmtPct(t.realPct, t.realTotal > 0)}${t.avgRating != null ? ` · ★${t.avgRating.toFixed(2)}` : ''}`, '#15803D')}
-          ${stripCell('Safety Mandatory', t.jcsTarget > 0 ? t.jcsPct.toFixed(1) + '%' : fmtInt(smProg.done), t.jcsTarget > 0 ? `JCS ${fmtInt(t.jcsDone)}/${fmtInt(t.jcsTarget)} · Per ${fmtInt(smProg.total)}` : `${fmtInt(smProg.total)} peserta · ${fmtHrs(smProg.hours)}j`, '#15803D')}
-          ${stripCell('Induksi & Non-HE', fmtInt(indProg.total), `Induksi ${fmtHrs(indProg.hours)}j · Non-HE ${fmtInt(nonHeProg.total)}`, '#1D4ED8')}
+          ${stripCell('Perusahaan Mitra', `${fmtInt(t.companies)} PT`, `${model.modeLabel} · ${fmtInt(t.withRosterCount)} roster`, '#2B190B')}
+          ${stripCell('Peserta Unik & MP', fmtInt(t.uniquePeople), `Non-Ind ${fmtInt(t.nonIndUniquePeople)} · Ind ${fmtInt(indProg.uniquePeople)}`, '#1D3B2F')}
+          ${stripCell('Training Non-Induksi', fmtInt(t.nonIndRealTotal), `${fmtHrs(t.nonIndHours)}j · Done ${fmtPct(t.nonIndRealPct, t.nonIndRealTotal > 0)}`, '#1D3B2F')}
+          ${stripCell('Safety Mandatory', `${fmtInt(smProg.total)} pes`, t.jcsTarget > 0 ? `JCS ${t.jcsPct.toFixed(1)}% (${t.asOfLabel}) · ${fmtHrs(smProg.hours)}j` : `Done ${fmtInt(smProg.done)} · ${fmtHrs(smProg.hours)}j`, '#15803D')}
+          ${stripCell('Induksi (Terpisah)', `${fmtInt(indProg.total)} pes`, `Done ${fmtInt(indProg.done)} (${fmtPct(indProg.pct, indProg.total > 0)}) · ${fmtHrs(indProg.hours)}j`, '#1D4ED8')}
           ${stripCell('Operator HE & KIMPER', fmtInt(heTotalRecs), `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · KIMPER ${fmtPct(calcPct(h.assessment.done, h.assessment.total), h.assessment.total > 0)}`, '#8A5F0F')}
         </div>
-        <div class="pdf-grid-12">
-          <div class="pdf-card pdf-col-7">
+        <div class="pdf-grid-2-eq">
+          <div class="pdf-card" style="border-top:2.5px solid #15803D">
             <div class="pdf-card-head">
-              <div><div class="pdf-card-title">Tren Partisipasi Mitra (Done vs Undone)</div><div class="pdf-card-sub">Realisasi ${fmtInt(t.realTotal)} + HE ${fmtInt(model.filteredHe.length)} rekaman</div></div>
+              <div><div class="pdf-card-title">Tren Safety Mandatory — Mitra (18 Modul)</div><div class="pdf-card-sub">${fmtInt(smProg.total)} peserta · Done ${fmtInt(smProg.done)} (${fmtPct(smProg.pct, smProg.total > 0)}) · ${fmtHrs(smProg.hours)} jam</div></div>
               <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Done</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Undone</span></div>
             </div>
-            <div class="pdf-svg-wrap">${trendSvg}</div>
+            <div class="pdf-svg-wrap">${safetyTrendSvg}</div>
           </div>
-          <div class="pdf-card pdf-col-5">
+          <div class="pdf-card" style="border-top:2.5px solid #1D4ED8">
             <div class="pdf-card-head">
-              <div><div class="pdf-card-title">Sebaran Program Pelatihan Mitra</div><div class="pdf-card-sub">Safety 18 Modul, Induksi, Training HE &amp; Non-HE</div></div>
+              <div><div class="pdf-card-title">Tren Induksi (Induction) — Mitra</div><div class="pdf-card-sub">${fmtInt(indProg.total)} peserta · Done ${fmtInt(indProg.done)} (${fmtPct(indProg.pct, indProg.total > 0)}) · ${fmtHrs(indProg.hours)} jam</div></div>
+              <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#1D4ED8"></span>Done</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#C83232"></span>Undone</span></div>
             </div>
-            <div style="display:flex;flex-direction:column;gap:9px;margin-top:4px">${progBarsHtml}</div>
+            <div class="pdf-svg-wrap">${indTrendSvg}</div>
           </div>
+        </div>
+        <div class="pdf-card">
+          <div class="pdf-card-head">
+            <div><div class="pdf-card-title">Sebaran 4 Program Pelatihan Mitra (Safety Mandatory · Induksi · HE · Non-HE)</div><div class="pdf-card-sub">Dipisah tegas per kategori program pada periode ${esc(model.periodLabel)}</div></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin-top:3px">${progBarsHtml}</div>
         </div>
         ${(() => {
           const ms = model.safetyCumTrend;
@@ -2587,7 +3295,7 @@
             ${isFirst ? `<div class="pdf-card">
               <div class="pdf-card-head">
                 <div><div class="pdf-card-title">Grafik Timeline Mingguan Mitra</div><div class="pdf-card-sub">Sorotan emas menandai periode laporan aktif (${esc(model.periodLabel)})</div></div>
-                <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#1D3B2F"></span>Peserta Mitra</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#F8ECD0;border:1px solid #B8862D"></span>Periode Aktif</span></div>
+                <div class="pdf-legend"><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#15803D"></span>Safety</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#1D4ED8"></span>Induksi</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#B8862D"></span>HE</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#475569"></span>Non-HE</span><span class="pdf-lg"><span class="pdf-lg-dot" style="background:#F8ECD0;border:1px solid #B8862D"></span>Periode Aktif</span></div>
               </div>
               <div class="pdf-svg-wrap">${wkSvg}</div>
             </div>` : ''}
@@ -2599,19 +3307,24 @@
       });
     }
 
-    // C. Top 12 Perusahaan & Status Operator HE / KIMPER Mitra
+    // C. Top 12 Perusahaan (Komposisi 4 Program) & Status Operator HE / KIMPER Mitra
     const top12 = model.companyRows.slice(0, 12);
     const maxAct = Math.max(1, ...top12.map(c => c.totalActivities || c.manpower));
     const top12Html = top12.length ? top12.map((c, idx) => {
       const val = c.totalActivities || c.manpower;
       const wPct = Math.max(4, (val / maxAct) * 100);
-      const dPct = c.totalActivities > 0 ? (c.doneActivities / c.totalActivities) * 100 : 100;
+      const heTot = c.heOpsTotal + c.heAssessTotal;
+      const denom = Math.max(1, c.safetyTotal + c.indTotal + heTot + c.nonHeTotal);
+      const sW = (c.safetyTotal / denom) * 100;
+      const iW = (c.indTotal / denom) * 100;
+      const hW = (heTot / denom) * 100;
+      const nW = Math.max(0, 100 - sW - iW - hW);
       return `<div style="display:flex;flex-direction:column;gap:2px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:9.3px">
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="color:#6B7280;font-family:monospace">${idx + 1}.</span> <b>${esc(c.name)}</b></span>
-          <span style="white-space:nowrap;font-variant-numeric:tabular-nums"><b>${fmtInt(c.totalActivities)} keg</b> · <span style="color:#6B7280">${fmtHrs(c.hours)}j</span>${c.manpower > 0 ? ` · <span style="color:#8A5F0F;font-weight:700">${fmtInt(c.manpower)} MP</span>` : ''}</span>
+          <span style="white-space:nowrap;font-variant-numeric:tabular-nums"><span style="color:#15803D;font-weight:700">S:${fmtInt(c.safetyTotal)}</span> · <span style="color:#1D4ED8;font-weight:700">I:${fmtInt(c.indTotal)}</span> · <b>${fmtInt(c.totalActivities)}</b></span>
         </div>
-        <div style="height:6px;background:#EFECE6;border-radius:3px;overflow:hidden"><div style="height:100%;display:flex;width:${wPct.toFixed(1)}%"><div style="width:${dPct.toFixed(1)}%;background:#15803D"></div><div style="width:${(100 - dPct).toFixed(1)}%;background:#E5A5A5"></div></div></div>
+        <div style="height:6px;background:#EFECE6;border-radius:3px;overflow:hidden"><div style="height:100%;display:flex;width:${wPct.toFixed(1)}%">${sW > 0 ? `<div style="width:${sW.toFixed(1)}%;background:#15803D"></div>` : ''}${iW > 0 ? `<div style="width:${iW.toFixed(1)}%;background:#1D4ED8"></div>` : ''}${hW > 0 ? `<div style="width:${hW.toFixed(1)}%;background:#B8862D"></div>` : ''}${nW > 0 ? `<div style="width:${nW.toFixed(1)}%;background:#64748B"></div>` : ''}</div></div>
       </div>`;
     }).join('') : '<div class="mute" style="text-align:center;padding:12px">Belum ada data perusahaan mitra.</div>';
 
@@ -2667,7 +3380,7 @@
         </div>
         <div class="pdf-grid-2-eq">
           <div class="pdf-card">
-            <div class="pdf-card-head"><div><div class="pdf-card-title">Top 12 Perusahaan Mitra / Kontraktor</div><div class="pdf-card-sub">Hijau = selesai · Merah muda = belum selesai</div></div></div>
+            <div class="pdf-card-head"><div><div class="pdf-card-title">Top 12 Perusahaan Mitra (Komposisi Program)</div><div class="pdf-card-sub">Hijau = Safety Mand. · Biru = Induksi · Emas = HE · Abu = Non-HE</div></div></div>
             <div style="display:flex;flex-direction:column;gap:5.5px">${top12Html}</div>
           </div>
           <div class="pdf-card">
@@ -2860,18 +3573,53 @@
     const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     const setH = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
 
-    setT('rpt-mitra-subtitle', `Periode ${model.periodLabel} · ${fmtInt(t.companies)} PT Mitra (${fmtInt(t.lsCompanyCount)} Labour Supply · ${fmtInt(t.extCompanyCount)} Kontraktor Eksternal).`);
+    setT('rpt-mitra-subtitle', `Periode ${model.modeLabel}: ${model.periodLabel} · ${fmtInt(t.companies)} PT Mitra (${fmtInt(t.lsCompanyCount)} Labour Supply · ${fmtInt(t.extCompanyCount)} Kontraktor Eksternal).`);
     setT('rpt-mitra-badge', `${fmtInt(t.companies)} PT · ${fmtInt(t.uniquePeople)} Unik · ${fmtHrs(t.hours)} j`);
 
     const tile = (l, v, s, cls) => `<div class="rpt-metric-cell"><span class="text-[10.5px] text-[#6B7280] font-medium">${esc(l)}</span><span class="text-base font-bold tabular-nums ${cls || 'text-[#1F2937]'}">${v}</span><span class="text-[10.5px] text-[#6B7280] tabular-nums">${esc(s)}</span></div>`;
     setH('rpt-mitra-kpis', [
-      tile('Perusahaan Mitra', `${fmtInt(t.companies)} PT`, `${fmtInt(t.withRosterCount)} roster aktif`),
-      tile('Peserta Unik', fmtInt(t.uniquePeople), `Roster: ${fmtInt(t.manpower)} MP`, 'text-[#1D3B2F]'),
-      tile('Realisasi Pelatihan', fmtInt(t.realTotal), `Done ${fmtPct(t.realPct, t.realTotal > 0)}${t.avgRating != null ? ` · ★${t.avgRating.toFixed(2)} (${fmtInt(t.evalCount)})` : ''}`, 'text-[#15803D]'),
-      tile('Total Jam Belajar', `${fmtHrs(t.hours)} j`, `Safety ${fmtInt(sm.total)} · Induksi ${fmtInt(ind.total)}`, 'text-[#8A5F0F]'),
-      tile('Operator HE Mitra', fmtInt(h.refresh.total + h.training.total + h.assessment.total), `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · KIMPER ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}`),
-      tile('Kepatuhan JCS Mitra', t.jcsTarget > 0 ? t.jcsPct.toFixed(1) + '%' : '—', t.jcsTarget > 0 ? `${fmtInt(t.jcsDone)}/${fmtInt(t.jcsTarget)} wajib` : 'Non-JCS', 'text-[#15803D]')
+      tile('Perusahaan Mitra', `${fmtInt(t.companies)} PT`, `${model.modeLabel} · ${fmtInt(t.withRosterCount)} roster`),
+      tile('Peserta Unik', fmtInt(t.uniquePeople), `Non-Ind ${fmtInt(t.nonIndUniquePeople)} · Ind ${fmtInt(ind.uniquePeople || 0)}`, 'text-[#1D3B2F]'),
+      tile('Training Non-Induksi', fmtInt(t.nonIndRealTotal), `${fmtHrs(t.nonIndHours)}j · Done ${fmtPct(t.nonIndRealPct, t.nonIndRealTotal > 0)}`, 'text-[#1D3B2F]'),
+      tile('Safety Mandatory', `${fmtInt(sm.total)} pes`, t.jcsTarget > 0 ? `JCS ${t.jcsPct.toFixed(1)}% (${t.asOfLabel}) · ${fmtHrs(sm.hours)}j` : `Done ${fmtInt(sm.done)} · ${fmtHrs(sm.hours)}j`, 'text-[#15803D]'),
+      tile('Induksi (Terpisah)', `${fmtInt(ind.total)} pes`, `Done ${fmtInt(ind.done)} (${fmtPct(ind.pct, ind.total > 0)}) · ${fmtHrs(ind.hours)}j`, 'text-[#1D4ED8]'),
+      tile('Operator HE Mitra', fmtInt(h.refresh.total + h.training.total + h.assessment.total), `Refresh ${fmtInt(h.refresh.done)}/${fmtInt(h.refresh.total)} · KIMPER ${fmtInt(h.assessment.done)}/${fmtInt(h.assessment.total)}`, 'text-[#8A5F0F]')
     ].join(''));
+
+    const smRowsRpt = (model.safetyCompanyRows || []).slice(0, 8);
+    const indRowsRpt = (model.indCompanyRows || []).slice(0, 8);
+    const rptMiniCard = (title, accent, bg, sub, prog, rows, isSafety) => `<div class="rounded-lg border border-[#E6E2DA] p-3 flex flex-col gap-2" style="background:${bg};border-top:2.5px solid ${accent}">
+      <div class="flex items-center justify-between gap-2">
+        <div><h4 class="text-xs font-bold text-[#1F2937]">${esc(title)}</h4><p class="text-[10.5px] text-[#6B7280]">${esc(sub)}</p></div>
+        ${pctPill(prog.pct, prog.total > 0)}
+      </div>
+      <div class="grid grid-cols-4 gap-1.5 text-center">
+        <div class="rounded bg-white border border-[#ECE8DE] py-1 px-1"><div class="text-[9.5px] text-[#6B7280]">Peserta</div><div class="text-xs font-bold tabular-nums">${fmtInt(prog.total)}</div></div>
+        <div class="rounded bg-white border border-[#ECE8DE] py-1 px-1"><div class="text-[9.5px] text-[#6B7280]">Done</div><div class="text-xs font-bold text-[#15803D] tabular-nums">${fmtInt(prog.done)}</div></div>
+        <div class="rounded bg-white border border-[#ECE8DE] py-1 px-1"><div class="text-[9.5px] text-[#6B7280]">Sesi / Org</div><div class="text-xs font-bold tabular-nums">${fmtInt(prog.sessions)} / ${fmtInt(prog.uniquePeople || 0)}</div></div>
+        <div class="rounded bg-white border border-[#ECE8DE] py-1 px-1"><div class="text-[9.5px] text-[#6B7280]">${isSafety ? 'JCS %' : 'Jam'}</div><div class="text-xs font-bold tabular-nums ${isSafety ? 'text-[#15803D]' : 'text-[#8A5F0F]'}">${isSafety ? (t.jcsTarget > 0 ? t.jcsPct.toFixed(1) + '%' : '—') : fmtHrs(prog.hours) + ' j'}</div></div>
+      </div>
+      <div class="overflow-x-auto rounded border border-[#E6E2DA] bg-white">
+        <table class="w-full text-left text-[11px]">
+          <thead class="bg-[#F6F4EC] text-[#4B5563] uppercase text-[9.5px]"><tr><th class="py-1.5 px-2">Perusahaan</th><th class="py-1.5 px-1.5 text-right">Org</th><th class="py-1.5 px-1.5 text-right">Done/Tot</th><th class="py-1.5 px-1.5 text-right">Jam</th></tr></thead>
+          <tbody class="divide-y divide-[#F1EEE6]">${rows.length ? rows.map(c => `<tr>
+            <td class="py-1 px-2 font-medium text-[#1F2937] truncate max-w-[180px]" title="${esc(c.name)}">${esc(c.name)}</td>
+            <td class="py-1 px-1.5 text-right tabular-nums">${fmtInt(isSafety ? c.safetyPeople : c.indPeople)}</td>
+            <td class="py-1 px-1.5 text-right tabular-nums font-semibold"><span style="color:${accent}">${fmtInt(isSafety ? c.safetyDone : c.indDone)}</span>/${fmtInt(isSafety ? c.safetyTotal : c.indTotal)}</td>
+            <td class="py-1 px-1.5 text-right tabular-nums text-[#8A5F0F]">${fmtHrs(isSafety ? c.safetyHours : c.indHours)}j</td>
+          </tr>`).join('') : '<tr><td colspan="4" class="py-3 text-center text-[#6B7280]">Belum ada data pada periode ini.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>`;
+    setH('rpt-mitra-safety-ind-cards',
+      rptMiniCard('Scorecard & Tabel Safety Mandatory — Mitra', CLR.done, '#F6FCF8', `18 Modul Wajib · ${model.modeLabel}: ${model.periodLabel}`, sm, smRowsRpt, true) +
+      rptMiniCard('Scorecard & Tabel Induksi (Induction) — Mitra', CLR.blue, '#F5F9FF', `Terpisah dari Safety Mandatory · ${model.modeLabel}: ${model.periodLabel}`, ind, indRowsRpt, false)
+    );
+
+    setT('rpt-mitra-trend-safety-sub', `${model.modeLabel}: ${model.periodLabel} · ${fmtInt(sm.total)} peserta (${fmtInt(sm.done)} done · ${fmtHrs(sm.hours)} j)`);
+    setH('rpt-mitra-trend-safety', svgMitraTrend(model.safetyTrendBuckets, { doneColor: CLR.done, width: 560, height: 185, ariaLabel: 'Tren Safety Mandatory Mitra' }));
+    setT('rpt-mitra-trend-ind-sub', `${model.modeLabel}: ${model.periodLabel} · ${fmtInt(ind.total)} peserta (${fmtInt(ind.done)} done · ${fmtHrs(ind.hours)} j)`);
+    setH('rpt-mitra-trend-ind', svgMitraTrend(model.indTrendBuckets, { doneColor: CLR.blue, width: 560, height: 185, ariaLabel: 'Tren Induksi Mitra' }));
 
     const maxP = Math.max(1, ...model.programSummary.map(p => p.total));
     const clrMap = { safety_mandatory: CLR.done, induction: CLR.blue, he_training: CLR.gold, non_he: CLR.slate };
@@ -2885,15 +3633,24 @@
 
     const top10 = model.companyRows.slice(0, 10);
     const maxC = Math.max(1, ...top10.map(c => c.totalActivities || c.manpower));
-    setH('rpt-mitra-top-co', top10.length ? top10.map(c => {
-      const val = c.totalActivities || c.manpower;
-      const w = Math.max(4, (val / maxC) * 100);
-      return `<div class="grid grid-cols-[minmax(0,44%)_1fr_auto] items-center gap-2 text-[11.5px]">
-        <span class="truncate font-medium text-[#1F2937]" title="${esc(c.name)}">${esc(c.name)}</span>
-        <div class="h-2 rounded-full bg-[#EFECE6] overflow-hidden"><div class="h-full rounded-full bg-[#1D3B2F]" style="width:${w.toFixed(1)}%"></div></div>
-        <span class="font-mono font-semibold text-[#1D3B2F] tabular-nums">${fmtInt(c.totalActivities)}</span>
-      </div>`;
-    }).join('') : '<p class="text-xs text-[#6B7280] py-4 text-center">Belum ada data perusahaan mitra.</p>');
+    setH('rpt-mitra-top-co', top10.length
+      ? '<div class="flex flex-wrap items-center gap-2.5 text-[10px] text-[#6B7280] mb-1"><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#15803D]"></span>Safety</span><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#1D4ED8]"></span>Induksi</span><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#B8862D]"></span>HE</span><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#64748B]"></span>Non-HE</span></div>'
+        + top10.map(c => {
+          const val = c.totalActivities || c.manpower;
+          const w = Math.max(4, (val / maxC) * 100);
+          const heTot = c.heOpsTotal + c.heAssessTotal;
+          const denom = Math.max(1, c.safetyTotal + c.indTotal + heTot + c.nonHeTotal);
+          const sW = (c.safetyTotal / denom) * 100;
+          const iW = (c.indTotal / denom) * 100;
+          const hW = (heTot / denom) * 100;
+          const nW = Math.max(0, 100 - sW - iW - hW);
+          return `<div class="grid grid-cols-[minmax(0,40%)_1fr_auto] items-center gap-2 text-[11px]">
+            <span class="truncate font-medium text-[#1F2937]" title="${esc(c.name)}">${esc(c.name)}</span>
+            <div class="h-2 rounded-full bg-[#EFECE6] overflow-hidden"><div class="h-full flex" style="width:${w.toFixed(1)}%">${sW > 0 ? `<div class="h-full bg-[#15803D]" style="width:${sW.toFixed(1)}%"></div>` : ''}${iW > 0 ? `<div class="h-full bg-[#1D4ED8]" style="width:${iW.toFixed(1)}%"></div>` : ''}${hW > 0 ? `<div class="h-full bg-[#B8862D]" style="width:${hW.toFixed(1)}%"></div>` : ''}${nW > 0 ? `<div class="h-full bg-[#64748B]" style="width:${nW.toFixed(1)}%"></div>` : ''}</div></div>
+            <span class="font-mono text-[10.5px] tabular-nums whitespace-nowrap"><span class="text-[#15803D] font-semibold">S:${fmtInt(c.safetyTotal)}</span> · <span class="text-[#1D4ED8] font-semibold">I:${fmtInt(c.indTotal)}</span> · <b class="text-[#1F2937]">${fmtInt(c.totalActivities)}</b></span>
+          </div>`;
+        }).join('')
+      : '<p class="text-xs text-[#6B7280] py-4 text-center">Belum ada data perusahaan mitra.</p>');
 
     setT('rpt-mitra-co-count', `${fmtInt(model.companyRows.length)} PT Mitra`);
     const shownCo = model.companyRows.slice(0, 20);
@@ -2970,15 +3727,39 @@
     const indProg = model.programSummary.find(p => p.key === 'induction') || { topics: [] };
     const heProg = model.programSummary.find(p => p.key === 'he_training') || { topics: [] };
     const nonHeProg = model.programSummary.find(p => p.key === 'non_he') || { topics: [] };
+    const smCoRows = model.safetyCompanyRows || [];
+    const indCoRows = model.indCompanyRows || [];
+    out.push({
+      name: 'Mitra Safety Mandatory',
+      widths: [40, 210, 75, 55, 75, 65, 65, 65, 65, 75, 220],
+      rows: [
+        [`Safety Mandatory Mitra (${model.modeLabel}: ${model.periodLabel})`],
+        ['No', 'Perusahaan / Modul', 'Orang Unik', 'Sesi', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', `JCS % (${t.asOfLabel})`, 'Keterangan'],
+        ...smCoRows.map((c, i) => [i + 1, c.name, c.safetyPeople, c.safetySessions, c.safetyTotal, c.safetyDone, c.safetyUndone, Math.round(c.safetyPct * 10) / 10, Math.round(c.safetyHours * 10) / 10, c.jcsTarget > 0 ? Math.round(c.jcsPct * 10) / 10 : '-', (c.safetyTopics || []).join(', ')]),
+        [],
+        ['No', 'Modul Safety Mandatory', 'Orang Unik', 'Sesi', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Jumlah PT', 'Perusahaan Terlibat'],
+        ...(smProg.topics || []).map((tp, i) => [i + 1, tp.label, tp.people, tp.sessions, tp.total, tp.done, tp.undone, Math.round(tp.pct * 10) / 10, Math.round(tp.hours * 10) / 10, (tp.companies || []).length, (tp.companies || []).join(', ')])
+      ]
+    });
+    out.push({
+      name: 'Mitra Induksi',
+      widths: [40, 210, 75, 55, 75, 65, 65, 65, 65, 85, 220],
+      rows: [
+        [`Induksi (Induction) Mitra (${model.modeLabel}: ${model.periodLabel})`],
+        ['No', 'Perusahaan / Topik', 'Orang Unik', 'Sesi', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Terakhir / PT', 'Keterangan'],
+        ...indCoRows.map((c, i) => [i + 1, c.name, c.indPeople, c.indSessions, c.indTotal, c.indDone, c.indUndone, Math.round(c.indPct * 10) / 10, Math.round(c.indHours * 10) / 10, c.indLastIso || '-', (c.indTopics || []).join(', ')]),
+        [],
+        ['No', 'Topik Induksi', 'Orang Unik', 'Sesi', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Jumlah PT', 'Perusahaan Terlibat'],
+        ...(indProg.topics || []).map((tp, i) => [i + 1, tp.label, tp.people, tp.sessions, tp.total, tp.done, tp.undone, Math.round(tp.pct * 10) / 10, Math.round(tp.hours * 10) / 10, (tp.companies || []).length, (tp.companies || []).join(', ')])
+      ]
+    });
     const progTopicRows = [
       ['Program', 'Topik / Modul', 'Sesi', 'Orang Unik', 'Total Peserta', 'Done', 'Undone', '% Done', 'Jam', 'Perusahaan Terlibat'],
-      ...(smProg.topics || []).map(tp => ['Safety Mandatory', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Math.round(tp.pct * 10) / 10, Math.round(tp.hours * 10) / 10, (tp.companies || []).join(', ')]),
-      ...(indProg.topics || []).map(tp => ['Induksi', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Math.round(tp.pct * 10) / 10, Math.round(tp.hours * 10) / 10, (tp.companies || []).join(', ')]),
       ...(heProg.topics || []).map(tp => ['Training HE', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Math.round(tp.pct * 10) / 10, Math.round(tp.hours * 10) / 10, (tp.companies || []).join(', ')]),
       ...(nonHeProg.topics || []).map(tp => ['Umum / Non-HE', tp.label, tp.sessions, tp.people, tp.total, tp.done, tp.undone, Math.round(tp.pct * 10) / 10, Math.round(tp.hours * 10) / 10, (tp.companies || []).join(', ')])
     ];
     if (progTopicRows.length > 1) {
-      out.push({ name: 'Mitra Program Topik', widths: [110, 220, 55, 70, 75, 65, 65, 65, 65, 240], rows: progTopicRows });
+      out.push({ name: 'Mitra HE & Non-HE Topik', widths: [110, 220, 55, 70, 75, 65, 65, 65, 65, 240], rows: progTopicRows });
     }
     if ((model.filteredHe || []).length) {
       out.push({
@@ -3050,25 +3831,28 @@
   // =========================================================================
   // 6. HANDLER INTERAKTIF GLOBAL
   // =========================================================================
+  const resetMitraPages = () => {
+    MITRA_STATE.safetyPage = 1;
+    MITRA_STATE.indPage = 1;
+    MITRA_STATE.hePage = 1;
+    MITRA_STATE.realPage = 1;
+  };
   window.renderMitraDashboard = renderMitraDashboard;
   window.__buildMitraModel = buildMitraModel;
   window.__resetMitraPeriodForYearChange = function () {
     MITRA_STATE.period = '';
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
   };
   window.setMitraMode = function (mode) {
     if (!['week', 'month', 'year', 'all'].includes(mode)) return;
     MITRA_STATE.mode = mode;
     MITRA_STATE.period = '';
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
     renderMitraDashboard(window.EXCEL_DATA || {});
   };
   window.setMitraPeriod = function (p) {
     MITRA_STATE.period = String(p || '');
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
     renderMitraDashboard(window.EXCEL_DATA || {});
   };
   window.stepMitraPeriod = function (delta) {
@@ -3079,8 +3863,7 @@
     const nextIdx = idx - Number(delta || 0);
     if (nextIdx >= 0 && nextIdx < list.length) {
       MITRA_STATE.period = list[nextIdx];
-      MITRA_STATE.hePage = 1;
-      MITRA_STATE.realPage = 1;
+      resetMitraPages();
       renderMitraDashboard(window.EXCEL_DATA || {});
     }
   };
@@ -3088,26 +3871,22 @@
     if (!['all', 'labour_supply', 'external_contractor'].includes(cat)) return;
     MITRA_STATE.category = cat;
     MITRA_STATE.company = 'ALL';
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
     renderMitraDashboard(window.EXCEL_DATA || {});
   };
   window.setMitraCompanyFilter = function (coKey) {
     MITRA_STATE.company = String(coKey || 'ALL');
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
     renderMitraDashboard(window.EXCEL_DATA || {});
   };
   window.setMitraDeptFilter = function (deptKey) {
     MITRA_STATE.department = String(deptKey || 'ALL');
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
     renderMitraDashboard(window.EXCEL_DATA || {});
   };
   window.onMitraSearchInput = function (val) {
     MITRA_STATE.search = String(val || '');
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
     clearTimeout(mitraSearchTimer);
     mitraSearchTimer = setTimeout(() => renderMitraDashboard(window.EXCEL_DATA || {}), 180);
   };
@@ -3117,8 +3896,7 @@
     MITRA_STATE.department = 'ALL';
     MITRA_STATE.search = '';
     MITRA_STATE.heSubFilter = 'all';
-    MITRA_STATE.hePage = 1;
-    MITRA_STATE.realPage = 1;
+    resetMitraPages();
     renderMitraDashboard(window.EXCEL_DATA || {});
   };
   window.selectMitraHeDonut = function (sub) {
@@ -3164,8 +3942,20 @@
     }
   };
   window.changeMitraPage = function (kind, delta) {
-    if (kind === 'he') MITRA_STATE.hePage += Number(delta || 0);
+    if (kind === 'safety') MITRA_STATE.safetyPage += Number(delta || 0);
+    else if (kind === 'ind') MITRA_STATE.indPage += Number(delta || 0);
+    else if (kind === 'he') MITRA_STATE.hePage += Number(delta || 0);
     else if (kind === 'real') MITRA_STATE.realPage += Number(delta || 0);
+    if (lastMitraModel) renderMitraTables(lastMitraModel);
+  };
+  window.setMitraSafetyGroup = function (g) {
+    MITRA_STATE.safetyGroup = g === 'topic' ? 'topic' : 'company';
+    MITRA_STATE.safetyPage = 1;
+    if (lastMitraModel) renderMitraTables(lastMitraModel);
+  };
+  window.setMitraIndGroup = function (g) {
+    MITRA_STATE.indGroup = g === 'topic' ? 'topic' : 'company';
+    MITRA_STATE.indPage = 1;
     if (lastMitraModel) renderMitraTables(lastMitraModel);
   };
   window.setMitraHeGroup = function (g) {
@@ -3173,10 +3963,26 @@
     MITRA_STATE.hePage = 1;
     if (lastMitraModel) renderMitraTables(lastMitraModel);
   };
+  window.setMitraRealSubFilter = function (sub) {
+    MITRA_STATE.realSubFilter = sub === 'all' ? 'all' : 'non_he';
+    MITRA_STATE.realPage = 1;
+    if (lastMitraModel) renderMitraTables(lastMitraModel);
+  };
   window.setMitraRealGroup = function (g) {
     MITRA_STATE.realGroup = g === 'training' ? 'training' : 'company';
     MITRA_STATE.realPage = 1;
     if (lastMitraModel) renderMitraTables(lastMitraModel);
+  };
+  window.setMitraTimelineProg = function (kind, prog) {
+    const valid = ['all', 'safety_mandatory', 'induction', 'he_training', 'non_he'];
+    const next = valid.includes(prog) ? prog : 'all';
+    if (kind === 'weekly') MITRA_STATE.weeklyProg = next;
+    else if (kind === 'daily') MITRA_STATE.dailyProg = next;
+    if (lastMitraModel) renderMitraTimelines(lastMitraModel);
+  };
+  window.setMitraTopCoProg = function (prog) {
+    MITRA_STATE.topCoProg = ['all', 'safety_mandatory', 'induction', 'he_training'].includes(prog) ? prog : 'all';
+    if (lastMitraModel) renderMitraTopCompanies(lastMitraModel);
   };
   window.__renderMitraTablesForCsv = function () {
     if (lastMitraModel) renderMitraTables(lastMitraModel);

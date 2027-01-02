@@ -1529,20 +1529,247 @@
   }
   window.syncGlobalYearFilterUI = syncGlobalYearFilterUI;
 
+  // =========================================================================
+  // FILTER DATE OF HIRE MANPOWER (BULAN & TAHUN — SINKRON DI SEMUA PANEL)
+  // =========================================================================
+  window.GLOBAL_HIRE_YEAR = 'ALL';   // 'ALL' | 'YYYY'
+  window.GLOBAL_HIRE_MONTH = 'ALL';  // 'ALL' | '01'..'12'
+  const MANPOWER_HIRE_SHEETS = new Set(['manpower', 'manpowerInternal', 'manpowerMitra']);
+  const HIRE_MONTH_LIST = [
+    { val: '01', label: 'Januari', short: 'Jan' },
+    { val: '02', label: 'Februari', short: 'Feb' },
+    { val: '03', label: 'Maret', short: 'Mar' },
+    { val: '04', label: 'April', short: 'Apr' },
+    { val: '05', label: 'Mei', short: 'Mei' },
+    { val: '06', label: 'Juni', short: 'Jun' },
+    { val: '07', label: 'Juli', short: 'Jul' },
+    { val: '08', label: 'Agustus', short: 'Agu' },
+    { val: '09', label: 'September', short: 'Sep' },
+    { val: '10', label: 'Oktober', short: 'Okt' },
+    { val: '11', label: 'November', short: 'Nov' },
+    { val: '12', label: 'Desember', short: 'Des' }
+  ];
+
+  function parseHireDateObj(raw) {
+    if (raw == null || raw === '') return null;
+    if (raw instanceof Date) return isNaN(raw) ? null : new Date(raw.getFullYear(), raw.getMonth(), raw.getDate());
+    if (typeof raw === 'number') {
+      if (raw >= 20000 && raw <= 80000) {
+        const u = new Date(Math.round((raw - 25569) * 864e5));
+        return isNaN(u) ? null : new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate());
+      }
+      return null;
+    }
+    const s = String(raw).replace(/\u00a0/g, ' ').trim();
+    if (!s || /^[-—–]+$/.test(s)) return null;
+    let m = s.match(/^((?:19|20)\d{2})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?/);
+    if (m) {
+      const y = +m[1], mo = +m[2], d = m[3] ? +m[3] : 1;
+      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return new Date(y, mo - 1, d);
+    }
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]((?:19|20)\d{2})/);
+    if (m) {
+      const p1 = +m[1], p2 = +m[2], y = +m[3];
+      if (p2 > 12 && p1 >= 1 && p1 <= 12) return new Date(y, p1 - 1, p2);
+      if (p2 >= 1 && p2 <= 12 && p1 >= 1 && p1 <= 31) return new Date(y, p2 - 1, p1);
+    }
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})(?:\s|$)/);
+    if (m) {
+      const p1 = +m[1], p2 = +m[2], y = 2000 + (+m[3]);
+      if (p2 > 12 && p1 >= 1 && p1 <= 12) return new Date(y, p1 - 1, p2);
+      if (p2 >= 1 && p2 <= 12 && p1 >= 1 && p1 <= 31) return new Date(y, p2 - 1, p1);
+    }
+    m = s.match(/^(\d{1,2})[\s-]+([A-Za-z]{3})[a-z]*[\s,-]+((?:19|20)\d{2})/);
+    if (m && YEAR_MON_MAP[m[2].toLowerCase()] != null) {
+      return new Date(+m[3], YEAR_MON_MAP[m[2].toLowerCase()], +m[1]);
+    }
+    m = s.match(/^([A-Za-z]{3})[a-z]*[\s,.-]+(\d{1,2})[\s,.-]+((?:19|20)\d{2})/);
+    if (m && YEAR_MON_MAP[m[1].toLowerCase()] != null) {
+      return new Date(+m[3], YEAR_MON_MAP[m[1].toLowerCase()], +m[2]);
+    }
+    m = s.match(/^([A-Za-z]{3})[a-z]*[\s,-]+((?:19|20)\d{2})$/);
+    if (m && YEAR_MON_MAP[m[1].toLowerCase()] != null) {
+      return new Date(+m[2], YEAR_MON_MAP[m[1].toLowerCase()], 1);
+    }
+    if (typeof parseDateSafe === 'function') {
+      const d = parseDateSafe(s);
+      if (d && !isNaN(d)) return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+    return null;
+  }
+
+  function extractHireYearMonth(row) {
+    if (!row || typeof row !== 'object') return null;
+    const raw = row.hireDate || row.dateOfHire || row.Date_Of_Hire || row['Date Of Hire'] || row['Hire Date'] || row['Tanggal Masuk'] || row.additionDate;
+    if (raw == null || raw === '') return null;
+    const d = parseHireDateObj(raw);
+    if (d && !isNaN(d)) {
+      const y = d.getFullYear();
+      if (y < 1990 || y > 2100) return null;
+      const mo = String(d.getMonth() + 1).padStart(2, '0');
+      const dy = String(d.getDate()).padStart(2, '0');
+      const monInfo = HIRE_MONTH_LIST[d.getMonth()];
+      return {
+        year: String(y),
+        month: mo,
+        ym: `${y}-${mo}`,
+        iso: `${y}-${mo}-${dy}`,
+        display: `${dy} ${monInfo ? monInfo.short : mo} ${y}`
+      };
+    }
+    const yOnly = extractYearFromDateVal(raw);
+    if (yOnly) return { year: yOnly, month: '', ym: '', iso: '', display: yOnly };
+    return null;
+  }
+  window.extractHireYearMonth = extractHireYearMonth;
+
+  function matchesManpowerHireFilter(row, hireYear, hireMonth) {
+    const hy = String(hireYear == null ? (window.GLOBAL_HIRE_YEAR || 'ALL') : hireYear).trim() || 'ALL';
+    const hm = String(hireMonth == null ? (window.GLOBAL_HIRE_MONTH || 'ALL') : hireMonth).trim() || 'ALL';
+    if (hy === 'ALL' && hm === 'ALL') return true;
+    const info = extractHireYearMonth(row);
+    if (!info) return false;
+    if (hy !== 'ALL' && info.year !== hy) return false;
+    if (hm !== 'ALL' && info.month !== hm) return false;
+    return true;
+  }
+  window.matchesManpowerHireFilter = matchesManpowerHireFilter;
+
+  function filterManpowerByHireDate(rows, hireYear, hireMonth) {
+    const arr = Array.isArray(rows) ? rows : [];
+    const hy = String(hireYear == null ? (window.GLOBAL_HIRE_YEAR || 'ALL') : hireYear).trim() || 'ALL';
+    const hm = String(hireMonth == null ? (window.GLOBAL_HIRE_MONTH || 'ALL') : hireMonth).trim() || 'ALL';
+    if (hy === 'ALL' && hm === 'ALL') return arr.slice();
+    return arr.filter(r => matchesManpowerHireFilter(r, hy, hm));
+  }
+  window.filterManpowerByHireDate = filterManpowerByHireDate;
+
+  function isManpowerHireFilterActive() {
+    return (window.GLOBAL_HIRE_YEAR || 'ALL') !== 'ALL' || (window.GLOBAL_HIRE_MONTH || 'ALL') !== 'ALL';
+  }
+  window.isManpowerHireFilterActive = isManpowerHireFilterActive;
+
+  function formatManpowerHireFilterLabel(hireYear, hireMonth) {
+    const hy = String(hireYear == null ? (window.GLOBAL_HIRE_YEAR || 'ALL') : hireYear).trim() || 'ALL';
+    const hm = String(hireMonth == null ? (window.GLOBAL_HIRE_MONTH || 'ALL') : hireMonth).trim() || 'ALL';
+    if (hy === 'ALL' && hm === 'ALL') return '';
+    const monObj = HIRE_MONTH_LIST.find(x => x.val === hm);
+    if (hy !== 'ALL' && monObj) return `${monObj.label} ${hy}`;
+    if (hy !== 'ALL') return `Tahun ${hy}`;
+    if (monObj) return `Bulan ${monObj.label} (Semua Tahun)`;
+    return '';
+  }
+  window.formatManpowerHireFilterLabel = formatManpowerHireFilterLabel;
+
+  function getAvailableHireYears(rawData) {
+    const src = rawData || window.EXCEL_DATA_RAW || {};
+    const yearSet = new Set();
+    const currentYear = new Date().getFullYear();
+    ['manpowerInternal', 'manpowerMitra', 'manpower'].forEach(k => {
+      const rows = Array.isArray(src[k]) ? src[k] : [];
+      for (let i = 0; i < rows.length; i++) {
+        const info = extractHireYearMonth(rows[i]);
+        if (info && info.year) {
+          const yn = Number(info.year);
+          if (yn >= 1990 && yn <= currentYear) yearSet.add(info.year);
+        }
+      }
+    });
+    if (window.GLOBAL_HIRE_YEAR && window.GLOBAL_HIRE_YEAR !== 'ALL') {
+      yearSet.add(String(window.GLOBAL_HIRE_YEAR));
+    }
+    return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+  }
+  window.getAvailableHireYears = getAvailableHireYears;
+
+  function syncManpowerHireFilterUI() {
+    const hy = window.GLOBAL_HIRE_YEAR || 'ALL';
+    const hm = window.GLOBAL_HIRE_MONTH || 'ALL';
+    const isActive = hy !== 'ALL' || hm !== 'ALL';
+    const years = getAvailableHireYears(window.EXCEL_DATA_RAW);
+    const yearOpts = '<option value="ALL">Semua Tahun</option>'
+      + years.map(y => `<option value="${esc(y)}"${y === hy ? ' selected' : ''}>${esc(y)}</option>`).join('');
+    const monthOpts = '<option value="ALL">Semua Bulan</option>'
+      + HIRE_MONTH_LIST.map(m => `<option value="${m.val}"${m.val === hm ? ' selected' : ''}>${esc(m.label)}</option>`).join('');
+
+    document.querySelectorAll('[data-manpower-hire-year]').forEach(sel => {
+      sel.innerHTML = yearOpts;
+      sel.value = hy;
+    });
+    document.querySelectorAll('[data-manpower-hire-month]').forEach(sel => {
+      sel.innerHTML = monthOpts;
+      sel.value = hm;
+    });
+    document.querySelectorAll('[data-manpower-hire-reset]').forEach(btn => {
+      btn.classList.toggle('hidden', !isActive);
+    });
+    const lbl = formatManpowerHireFilterLabel(hy, hm);
+    document.querySelectorAll('[data-manpower-hire-badge]').forEach(badge => {
+      badge.textContent = isActive ? `Hire: ${lbl}` : 'Semua Hire Date';
+      badge.classList.toggle('bg-[#1D3B2F]', isActive);
+      badge.classList.toggle('text-white', isActive);
+      badge.classList.toggle('bg-surface-container', !isActive);
+      badge.classList.toggle('text-on-surface-variant', !isActive);
+    });
+    document.querySelectorAll('[data-manpower-hire-wrap]').forEach(wrap => {
+      wrap.classList.toggle('border-primary', isActive);
+      wrap.classList.toggle('bg-[#FAF6EC]', isActive);
+    });
+  }
+  window.syncManpowerHireFilterUI = syncManpowerHireFilterUI;
+
+  window.setManpowerHireFilter = function (year, month, opts) {
+    const curY = window.GLOBAL_HIRE_YEAR || 'ALL';
+    const curM = window.GLOBAL_HIRE_MONTH || 'ALL';
+    const nextY = year === undefined ? curY : (String(year || 'ALL').trim().toUpperCase() === 'ALL' ? 'ALL' : String(year).trim());
+    let nextM = month === undefined ? curM : (String(month || 'ALL').trim().toUpperCase() === 'ALL' ? 'ALL' : String(month).trim().padStart(2, '0'));
+    if (nextM !== 'ALL' && !HIRE_MONTH_LIST.some(x => x.val === nextM)) nextM = 'ALL';
+    const changed = nextY !== curY || nextM !== curM;
+    window.GLOBAL_HIRE_YEAR = nextY;
+    window.GLOBAL_HIRE_MONTH = nextM;
+
+    if (!changed && !(opts && opts.force)) {
+      syncManpowerHireFilterUI();
+      return;
+    }
+
+    exPage = 0;
+    empMatrixPage = 1;
+    window.manpowerRosterCurrentPage = 1;
+
+    rebuildActiveExcelData();
+    if (Object.keys(window.EXCEL_DATA_RAW || {}).length > 0) {
+      renderNow();
+    }
+    if (!(opts && opts.silent) && typeof showToastNotification === 'function') {
+      const lbl = formatManpowerHireFilterLabel(nextY, nextM);
+      showToastNotification(lbl
+        ? `Filter Date of Hire Manpower (${lbl}) diterapkan ke semua panel terkait.`
+        : 'Filter Date of Hire Manpower direset: menampilkan semua manpower.');
+    }
+  };
+  window.setManpowerHireYear = function (year) { window.setManpowerHireFilter(year, undefined); };
+  window.setManpowerHireMonth = function (month) { window.setManpowerHireFilter(undefined, month); };
+  window.resetManpowerHireFilter = function () { window.setManpowerHireFilter('ALL', 'ALL'); };
+
   function rebuildActiveExcelData() {
     const cur = window.GLOBAL_YEAR_FILTER || 'ALL';
+    const hireActive = isManpowerHireFilterActive();
     const raw = window.EXCEL_DATA_RAW || {};
     const next = {};
     Object.keys(raw).forEach(k => {
       const rows = Array.isArray(raw[k]) ? raw[k] : [];
       if (cur !== 'ALL' && GLOBAL_TRANSACTIONAL_SHEETS.has(k)) {
         next[k] = filterRowsByYear(k, rows, cur);
+      } else if (hireActive && MANPOWER_HIRE_SHEETS.has(k)) {
+        next[k] = filterManpowerByHireDate(rows, window.GLOBAL_HIRE_YEAR, window.GLOBAL_HIRE_MONTH);
       } else {
         next[k] = rows;
       }
     });
     window.EXCEL_DATA = next;
     syncGlobalYearFilterUI();
+    syncManpowerHireFilterUI();
   }
   window.rebuildActiveExcelData = rebuildActiveExcelData;
 
@@ -1842,10 +2069,14 @@
   function getExplorerSheetRows(key) {
     const rawRows = (window.EXCEL_DATA_RAW && window.EXCEL_DATA_RAW[key]) || window.EXCEL_DATA[key] || [];
     const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
-    if (yr === 'ALL') return { rows: rawRows, rawCount: rawRows.length, hasDates: sheetHasDateColumn(key, rawRows) };
+    const hireActive = isManpowerHireFilterActive();
+    if (MANPOWER_HIRE_SHEETS.has(key) && hireActive) {
+      return { rows: filterManpowerByHireDate(rawRows, window.GLOBAL_HIRE_YEAR, window.GLOBAL_HIRE_MONTH), rawCount: rawRows.length, hasDates: true, byHire: true };
+    }
+    if (yr === 'ALL') return { rows: rawRows, rawCount: rawRows.length, hasDates: sheetHasDateColumn(key, rawRows), byHire: false };
     const hasDates = sheetHasDateColumn(key, rawRows);
-    if (!hasDates) return { rows: rawRows, rawCount: rawRows.length, hasDates: false };
-    return { rows: filterRowsByYear(key, rawRows, yr), rawCount: rawRows.length, hasDates: true };
+    if (!hasDates) return { rows: rawRows, rawCount: rawRows.length, hasDates: false, byHire: false };
+    return { rows: filterRowsByYear(key, rawRows, yr), rawCount: rawRows.length, hasDates: true, byHire: false };
   }
   function exFilter() {
     const info = getExplorerSheetRows(exKey);
@@ -1854,8 +2085,12 @@
     exFiltered = !q ? rows : rows.filter(r => { for (const k in r) { if (String(r[k]).toLowerCase().includes(q)) return true; } return false; });
     const noteEl = document.getElementById('explorer-mapping-note');
     const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
+    const hireLbl = formatManpowerHireFilterLabel();
     if (noteEl) {
-      if (yr !== 'ALL') {
+      if (info.byHire && hireLbl) {
+        noteEl.classList.remove('hidden');
+        noteEl.textContent = `Filter Date of Hire Manpower (${hireLbl}) aktif • Menampilkan ${info.rows.length.toLocaleString('id-ID')} dari ${info.rawCount.toLocaleString('id-ID')} baris pada tab ${TAB_LABELS[exKey] || exKey}.`;
+      } else if (yr !== 'ALL') {
         noteEl.classList.remove('hidden');
         noteEl.textContent = info.hasDates
           ? `Filter Tahun ${yr} aktif • Menampilkan ${info.rows.length.toLocaleString('id-ID')} dari ${info.rawCount.toLocaleString('id-ID')} baris pada tab ${TAB_LABELS[exKey] || exKey}.`
@@ -1898,7 +2133,8 @@
     exFilter(); renderExplorerChips(); renderExplorerTable();
     const found = SHEET_KEYS.filter(k => ((window.EXCEL_DATA_RAW && window.EXCEL_DATA_RAW[k]) || window.EXCEL_DATA[k] || []).length).length;
     const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
-    document.getElementById('explorer-subtitle').textContent = `${found} dari ${SHEET_KEYS.length} tab berisi data` + (yr !== 'ALL' ? ` • Filter Tahun ${yr}` : '') + ' • klik nama tab untuk melihat seluruh kolom dan baris';
+    const hireLbl = formatManpowerHireFilterLabel();
+    document.getElementById('explorer-subtitle').textContent = `${found} dari ${SHEET_KEYS.length} tab berisi data` + (yr !== 'ALL' ? ` • Filter Tahun ${yr}` : '') + (hireLbl ? ` • Date of Hire MP: ${hireLbl}` : '') + ' • klik nama tab untuk melihat seluruh kolom dan baris';
   }
   document.getElementById('explorer-search').addEventListener('input', e => { clearTimeout(exTimer); exTimer = setTimeout(() => { exQuery = e.target.value; exPage = 0; exFilter(); renderExplorerTable(); }, 250); });
   document.getElementById('explorer-prev').onclick = () => { if (exPage > 0) { exPage--; renderExplorerTable(); } };
@@ -3030,7 +3266,9 @@
     const countLabel = document.getElementById('emp-matrix-filter-count-label');
     if (countLabel) {
       const yrTag = window.GLOBAL_YEAR_FILTER && window.GLOBAL_YEAR_FILTER !== 'ALL' ? ` · Tahun ${window.GLOBAL_YEAR_FILTER}` : '';
-      countLabel.textContent = `${filtered.length.toLocaleString('id-ID')} dari ${empMatrixCachedRows.length.toLocaleString('id-ID')} karyawan · ${mods.length} modul di tabel · ${sourceName}${yrTag}`;
+      const hireLbl = typeof window.formatManpowerHireFilterLabel === 'function' ? window.formatManpowerHireFilterLabel() : '';
+      const hireTag = hireLbl ? ` · Hire: ${hireLbl}` : '';
+      countLabel.textContent = `${filtered.length.toLocaleString('id-ID')} dari ${empMatrixCachedRows.length.toLocaleString('id-ID')} karyawan · ${mods.length} modul di tabel · ${sourceName}${yrTag}${hireTag}`;
     }
 
     // Ringkasan pencapaian (mengikuti filter aktif)
@@ -3654,7 +3892,8 @@
     if (!el) return;
     const rawMp = getActiveManpower(D);
     const activeYr = window.GLOBAL_YEAR_FILTER || 'ALL';
-    const mp = (activeYr !== 'ALL' && typeof window.filterRowsByYear === 'function')
+    const hireActive = typeof window.isManpowerHireFilterActive === 'function' && window.isManpowerHireFilterActive();
+    const mp = (!hireActive && activeYr !== 'ALL' && typeof window.filterRowsByYear === 'function')
       ? window.filterRowsByYear('manpower', rawMp, activeYr)
       : rawMp;
     const INDUCTION_ONLY_RE = /induction|induksi|orientasi|orientation|site\s*induction|general\s*ohs(?:e)?|ohs(?:e)?\s*induction|specific\s*area/i;

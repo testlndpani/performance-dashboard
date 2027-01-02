@@ -44,6 +44,7 @@
     lndRosterLen: -1,
     unitListRef: null,
     unitListLen: -1,
+    hireKey: null,
     parsed: null
   };
 
@@ -703,6 +704,7 @@
     const mpAllRaw = Array.isArray(src.manpower) ? src.manpower : [];
     const mpIntWinRef = Array.isArray(window.internalManpowerList) ? window.internalManpowerList : null;
     const mpMitWinRef = Array.isArray(window.mitraManpowerList) ? window.mitraManpowerList : null;
+    const curHireKey = (typeof window !== 'undefined' ? `${window.GLOBAL_HIRE_YEAR || 'ALL'}-${window.GLOBAL_HIRE_MONTH || 'ALL'}` : 'ALL-ALL');
 
     if (
       RPT_CACHE.parsed &&
@@ -721,21 +723,27 @@
       RPT_CACHE.lndRosterRef === lndRosterRaw &&
       RPT_CACHE.lndRosterLen === lndRosterLen &&
       RPT_CACHE.unitListRef === unitListRaw &&
-      RPT_CACHE.unitListLen === unitListLen
+      RPT_CACHE.unitListLen === unitListLen &&
+      RPT_CACHE.hireKey === curHireKey
     ) {
       return RPT_CACHE.parsed;
     }
 
     const activeRoster = resolveLndRoster(src);
 
-    // --- Lookup Manpower Internal vs Mitra (untuk deteksi Kontraktor Eksternal) ---
+    // --- Lookup Manpower Internal vs Mitra (pakai roster penuh agar filter Date of Hire tidak salah mengelompokkan karyawan internal sebagai kontraktor) ---
     const internalIdSet = new Set();
     const internalNameSet = new Set();
-    const internalSource = mpIntRaw.length
-      ? mpIntRaw
-      : (mpIntWinRef && mpIntWinRef.length
-        ? mpIntWinRef
-        : mpAllRaw.filter(m => !(typeof window.isLabourSupplyMitra === 'function' ? window.isLabourSupplyMitra(m) : false)));
+    const rawIntFull = (typeof window !== 'undefined' && window.EXCEL_DATA_RAW)
+      ? (Array.isArray(window.EXCEL_DATA_RAW.manpowerInternal) ? window.EXCEL_DATA_RAW.manpowerInternal : (Array.isArray(window.EXCEL_DATA_RAW.manpower_internal) ? window.EXCEL_DATA_RAW.manpower_internal : []))
+      : [];
+    const internalSource = rawIntFull.length
+      ? rawIntFull
+      : (mpIntRaw.length
+        ? mpIntRaw
+        : (mpIntWinRef && mpIntWinRef.length
+          ? mpIntWinRef
+          : mpAllRaw.filter(m => !(typeof window.isLabourSupplyMitra === 'function' ? window.isLabourSupplyMitra(m) : false))));
     internalSource.forEach(m => {
       if (!m || typeof m !== 'object') return;
       const cid = compactEmpId(m.employeeId || m.id);
@@ -1412,6 +1420,7 @@
     RPT_CACHE.lndRosterLen = lndRosterLen;
     RPT_CACHE.unitListRef = unitListRaw;
     RPT_CACHE.unitListLen = unitListLen;
+    RPT_CACHE.hireKey = curHireKey;
     RPT_CACHE.parsed = parsed;
     return parsed;
   }

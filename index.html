@@ -860,6 +860,18 @@ body.dense .em-toolbar{padding:10px}
         <option value="ALL">Semua Tahun</option>
       </select>
     </div>
+    <div class="flex flex-wrap items-center gap-1.5 rounded border border-outline-variant bg-surface-container-low/60 px-2 py-0.5 transition-colors" data-manpower-hire-wrap title="Filter Date of Hire Manpower (Bulan &amp; Tahun)">
+      <span class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Date of Hire MP</span>
+      <select id="compliance-hire-month" data-manpower-hire-month aria-label="Filter Bulan Date of Hire Manpower" onchange="setManpowerHireMonth(this.value)" class="px-1.5 py-0.5 text-xs font-semibold text-on-surface rounded border border-outline-variant bg-white cursor-pointer">
+        <option value="ALL">Semua Bulan</option>
+      </select>
+      <select id="compliance-hire-year" data-manpower-hire-year aria-label="Filter Tahun Date of Hire Manpower" onchange="setManpowerHireYear(this.value)" class="px-1.5 py-0.5 text-xs font-semibold text-on-surface rounded border border-outline-variant bg-white cursor-pointer">
+        <option value="ALL">Semua Tahun</option>
+      </select>
+      <button type="button" data-manpower-hire-reset onclick="resetManpowerHireFilter()" class="hidden inline-flex items-center text-error hover:opacity-80 cursor-pointer" title="Reset Date of Hire Manpower" aria-label="Reset Date of Hire Manpower">
+        <span class="material-symbols-outlined text-[15px]">close</span>
+      </button>
+    </div>
     <div class="flex items-center gap-2" id="compliance-work-area-wrap">
       <label for="compliance-work-area-filter" class="font-sans text-xs font-medium text-on-surface-variant">Work Area</label>
       <select id="compliance-work-area-filter" aria-label="Filter Work Area Internal" onchange="setComplianceWorkArea(this.value)" class="px-2.5 py-1 text-xs font-medium text-on-surface">
@@ -2469,13 +2481,21 @@ body.dense .em-toolbar{padding:10px}
       </button>
     </div>
 
-    <!-- Active Indicator Text & Filter Tahun Masuk -->
-    <div class="flex flex-wrap items-center gap-2.5 text-label-sm text-on-surface-variant px-2">
-      <div class="inline-flex items-center gap-1.5">
-        <label for="mp-year-filter" class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Tahun Masuk</label>
-        <select id="mp-year-filter" data-global-year-select aria-label="Filter Tahun Masuk Tenaga Kerja" onchange="setGlobalYearFilter(this.value)" class="px-2.5 py-1 text-xs font-semibold bg-surface-container-low border border-outline-variant rounded-md text-on-surface focus:outline-none focus:border-primary cursor-pointer">
+    <!-- Active Indicator Text & Filter Date of Hire Manpower (Bulan & Tahun) -->
+    <div class="flex flex-wrap items-center gap-2 text-label-sm text-on-surface-variant px-2">
+      <div class="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-low/70 px-2 py-1 transition-colors" data-manpower-hire-wrap title="Filter Date of Hire Manpower berdasarkan Bulan dan Tahun">
+        <span class="material-symbols-outlined text-[15px] text-primary">event</span>
+        <span class="font-sans text-xs font-semibold text-on-surface whitespace-nowrap">Date of Hire</span>
+        <select id="mp-hire-month-filter" data-manpower-hire-month aria-label="Filter Bulan Date of Hire Tenaga Kerja" onchange="setManpowerHireMonth(this.value)" class="px-2 py-0.5 text-xs font-semibold bg-white border border-outline-variant rounded text-on-surface focus:outline-none focus:border-primary cursor-pointer">
+          <option value="ALL">Semua Bulan</option>
+        </select>
+        <select id="mp-hire-year-filter" data-manpower-hire-year aria-label="Filter Tahun Date of Hire Tenaga Kerja" onchange="setManpowerHireYear(this.value)" class="px-2 py-0.5 text-xs font-semibold bg-white border border-outline-variant rounded text-on-surface focus:outline-none focus:border-primary cursor-pointer">
           <option value="ALL">Semua Tahun</option>
         </select>
+        <button type="button" data-manpower-hire-reset onclick="resetManpowerHireFilter()" class="hidden inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-error-container text-on-error-container text-[11px] font-semibold cursor-pointer hover:opacity-90" title="Reset filter Date of Hire">
+          <span class="material-symbols-outlined text-[13px]">close</span>
+          <span>Reset</span>
+        </button>
       </div>
       <span class="hidden sm:inline-block h-4 w-px bg-surface-container"></span>
       <div class="flex items-center gap-2 font-mono">
@@ -2694,6 +2714,7 @@ body.dense .em-toolbar{padding:10px}
             <th class="py-2.5 px-3">Departemen</th>
             <th class="py-2.5 px-3">Level</th>
             <th class="py-2.5 px-3">Perusahaan</th>
+            <th class="py-2.5 px-3 whitespace-nowrap">Date of Hire</th>
             <th class="py-2.5 px-3 text-center">Entitas</th>
             <th class="py-2.5 px-3 text-center">Status</th>
           </tr>
@@ -2737,6 +2758,19 @@ body.dense .em-toolbar{padding:10px}
       <option value="ALL">Semua Tahun</option>
     </select>
     <span data-global-year-badge class="rounded-full bg-surface-container px-2.5 py-0.5 font-mono text-[11px] font-semibold text-on-surface-variant">Semua Tahun</span>
+    <span class="hidden sm:inline-block h-4 w-px bg-surface-container"></span>
+    <div class="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-low/70 px-2 py-0.5 transition-colors" data-manpower-hire-wrap title="Filter Date of Hire Manpower (Bulan &amp; Tahun) di semua panel">
+      <span class="font-sans text-xs font-semibold text-on-surface whitespace-nowrap">Date of Hire MP</span>
+      <select id="summary-hire-month" data-manpower-hire-month aria-label="Filter Bulan Date of Hire Manpower" onchange="setManpowerHireMonth(this.value)" class="px-2 py-0.5 text-xs font-semibold text-on-surface bg-white border border-outline-variant rounded cursor-pointer">
+        <option value="ALL">Semua Bulan</option>
+      </select>
+      <select id="summary-hire-year" data-manpower-hire-year aria-label="Filter Tahun Date of Hire Manpower" onchange="setManpowerHireYear(this.value)" class="px-2 py-0.5 text-xs font-semibold text-on-surface bg-white border border-outline-variant rounded cursor-pointer">
+        <option value="ALL">Semua Tahun</option>
+      </select>
+      <button type="button" data-manpower-hire-reset onclick="resetManpowerHireFilter()" class="hidden inline-flex items-center text-error hover:opacity-80 cursor-pointer" title="Reset Date of Hire Manpower" aria-label="Reset Date of Hire Manpower">
+        <span class="material-symbols-outlined text-[15px]">close</span>
+      </button>
+    </div>
   </div>
   <div class="flex items-center gap-2 text-xs text-on-surface-variant">
     <span id="summary-year-scope-note" class="hidden sm:inline font-body-sm text-[11.5px]">Menampilkan seluruh periode lintas semua sheet</span>
@@ -3207,6 +3241,18 @@ body.dense .em-toolbar{padding:10px}
         <select id="explorer-year-filter" data-global-year-select aria-label="Filter Tahun Data Sumber" onchange="setGlobalYearFilter(this.value)" class="px-2.5 py-2 bg-surface-container-low text-on-surface rounded-lg font-body-sm text-body-sm font-semibold border border-surface-container focus:outline-none focus:border-secondary cursor-pointer">
           <option value="ALL">Semua Tahun</option>
         </select>
+      </div>
+      <div class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-surface-container bg-surface-container-low px-2 py-1 transition-colors" data-manpower-hire-wrap title="Filter Date of Hire Manpower (Bulan &amp; Tahun)">
+        <span class="font-sans text-xs font-medium text-on-surface-variant whitespace-nowrap">Hire MP</span>
+        <select id="explorer-hire-month" data-manpower-hire-month aria-label="Filter Bulan Date of Hire Manpower" onchange="setManpowerHireMonth(this.value)" class="px-2 py-1 bg-white text-on-surface rounded text-xs font-semibold border border-outline-variant cursor-pointer">
+          <option value="ALL">Semua Bulan</option>
+        </select>
+        <select id="explorer-hire-year" data-manpower-hire-year aria-label="Filter Tahun Date of Hire Manpower" onchange="setManpowerHireYear(this.value)" class="px-2 py-1 bg-white text-on-surface rounded text-xs font-semibold border border-outline-variant cursor-pointer">
+          <option value="ALL">Semua Tahun</option>
+        </select>
+        <button type="button" data-manpower-hire-reset onclick="resetManpowerHireFilter()" class="hidden inline-flex items-center text-error hover:opacity-80 cursor-pointer" title="Reset Date of Hire Manpower" aria-label="Reset Date of Hire Manpower">
+          <span class="material-symbols-outlined text-[15px]">close</span>
+        </button>
       </div>
       <div class="relative flex-1 md:w-80">
         <span class="material-symbols-outlined text-on-surface-variant absolute left-3 top-2.5 pointer-events-none text-[18px]">search</span>
@@ -3748,6 +3794,18 @@ body.dense .em-toolbar{padding:10px}
       <select id="emp-matrix-year-select" data-global-year-select onchange="setGlobalYearFilter(this.value)" class="em-select" aria-label="Filter tahun realisasi training">
         <option value="ALL">Semua Tahun</option>
       </select>
+      <div class="inline-flex items-center gap-1 rounded border border-[#D5DCE6] bg-white px-1.5 py-0.5 transition-colors" data-manpower-hire-wrap title="Filter Date of Hire Manpower (Bulan &amp; Tahun)">
+        <span class="text-[11px] font-semibold text-[#526071] whitespace-nowrap">Hire MP:</span>
+        <select id="emp-matrix-hire-month" data-manpower-hire-month onchange="setManpowerHireMonth(this.value)" class="em-select border-0 bg-transparent px-1" aria-label="Filter bulan Date of Hire manpower">
+          <option value="ALL">Semua Bulan</option>
+        </select>
+        <select id="emp-matrix-hire-year" data-manpower-hire-year onchange="setManpowerHireYear(this.value)" class="em-select border-0 bg-transparent px-1" aria-label="Filter tahun Date of Hire manpower">
+          <option value="ALL">Semua Tahun</option>
+        </select>
+        <button type="button" data-manpower-hire-reset onclick="resetManpowerHireFilter()" class="hidden inline-flex items-center text-error hover:opacity-80 cursor-pointer" title="Reset Date of Hire Manpower" aria-label="Reset Date of Hire Manpower">
+          <span class="material-symbols-outlined text-[15px]">close</span>
+        </button>
+      </div>
       <select id="emp-matrix-dept-select" onchange="onEmpMatrixFilterChange()" class="em-select" aria-label="Filter departemen">
         <option value="ALL">Semua departemen</option>
         <option value="Mining">Mining</option>
@@ -3852,6 +3910,18 @@ body.dense .em-toolbar{padding:10px}
         <select id="rpt-year-filter" data-global-year-select onchange="setGlobalYearFilter(this.value)" aria-label="Filter tahun laporan" class="h-8 px-2.5 text-xs font-semibold text-[#1F2937] bg-white border border-[#DDD8CE] rounded cursor-pointer">
           <option value="ALL">Semua Tahun</option>
         </select>
+        <div class="inline-flex items-center gap-1 h-8 px-2 rounded border border-[#DDD8CE] bg-white transition-colors" data-manpower-hire-wrap title="Filter Date of Hire Manpower (Bulan &amp; Tahun)">
+          <span class="text-[11px] font-semibold text-[#57534E] whitespace-nowrap">Hire MP:</span>
+          <select id="rpt-hire-month" data-manpower-hire-month onchange="setManpowerHireMonth(this.value)" aria-label="Filter bulan Date of Hire manpower" class="text-xs font-semibold text-[#1F2937] bg-transparent focus:outline-none cursor-pointer">
+            <option value="ALL">Semua Bulan</option>
+          </select>
+          <select id="rpt-hire-year" data-manpower-hire-year onchange="setManpowerHireYear(this.value)" aria-label="Filter tahun Date of Hire manpower" class="text-xs font-semibold text-[#1F2937] bg-transparent focus:outline-none cursor-pointer">
+            <option value="ALL">Semua Tahun</option>
+          </select>
+          <button type="button" data-manpower-hire-reset onclick="resetManpowerHireFilter()" class="hidden inline-flex items-center text-[#C83232] hover:opacity-80 cursor-pointer" title="Reset Date of Hire Manpower" aria-label="Reset Date of Hire Manpower">
+            <span class="material-symbols-outlined text-[14px]">close</span>
+          </button>
+        </div>
         <div class="inline-flex items-center gap-1">
           <button type="button" id="rpt-prev-btn" onclick="stepReportPeriod(-1)" class="rpt-btn px-2" title="Periode sebelumnya" aria-label="Periode sebelumnya">
             <span class="material-symbols-outlined text-[16px]">chevron_left</span>
@@ -4751,13 +4821,32 @@ body.dense .em-toolbar{padding:10px}
         <span class="rpt-sec-badge tabular-nums" id="rpt-mitra-badge">—</span>
       </div>
       <div class="rpt-metric-strip grid-cols-2 sm:grid-cols-3 lg:grid-cols-6" id="rpt-mitra-kpis"></div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch" id="rpt-mitra-safety-ind-cards"></div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
+        <div class="rpt-chart-box h-full" style="border-top:2.5px solid #15803D">
+          <div class="rpt-chart-head">
+            <div><h4 class="rpt-chart-title">Tren Safety Mandatory — Mitra &amp; Kontraktor</h4><p class="text-[11px] text-[#6B7280]" id="rpt-mitra-trend-safety-sub">Khusus 18 modul Safety Mandatory (Done vs Undone)</p></div>
+            <div class="flex items-center gap-2 text-[10.5px] text-[#6B7280]"><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#15803D]"></span>Done</span><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#C83232]"></span>Undone</span></div>
+          </div>
+          <div id="rpt-mitra-trend-safety" class="w-full overflow-x-auto"></div>
+        </div>
+        <div class="rpt-chart-box h-full" style="border-top:2.5px solid #1D4ED8">
+          <div class="rpt-chart-head">
+            <div><h4 class="rpt-chart-title">Tren Induksi (Induction) — Mitra &amp; Kontraktor</h4><p class="text-[11px] text-[#6B7280]" id="rpt-mitra-trend-ind-sub">Khusus Induksi OHSE, HR &amp; Spesifik Area (Done vs Undone)</p></div>
+            <div class="flex items-center gap-2 text-[10.5px] text-[#6B7280]"><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#1D4ED8]"></span>Done</span><span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-xs inline-block bg-[#C83232]"></span>Undone</span></div>
+          </div>
+          <div id="rpt-mitra-trend-ind" class="w-full overflow-x-auto"></div>
+        </div>
+      </div>
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
         <div class="rpt-chart-box h-full">
           <div class="rpt-chart-head"><div><h4 class="rpt-chart-title">Sebaran Program Mitra &amp; Kontraktor</h4><p class="text-[11px] text-[#6B7280]">Safety Mandatory, Induksi, Training HE &amp; Non-HE</p></div></div>
           <div id="rpt-mitra-prog-bars" class="w-full flex flex-col gap-2"></div>
         </div>
         <div class="rpt-chart-box h-full">
-          <div class="rpt-chart-head"><div><h4 class="rpt-chart-title">Top 10 Perusahaan Mitra / Kontraktor</h4><p class="text-[11px] text-[#6B7280]">Berdasarkan volume kegiatan pelatihan &amp; HE</p></div></div>
+          <div class="rpt-chart-head">
+            <div><h4 class="rpt-chart-title">Top 10 Perusahaan Mitra (Komposisi Program)</h4><p class="text-[11px] text-[#6B7280]">Dipisah warna: Safety Mandatory · Induksi · HE · Non-HE</p></div>
+          </div>
           <div id="rpt-mitra-top-co" class="w-full flex flex-col gap-1.5"></div>
         </div>
       </div>
@@ -4832,9 +4921,9 @@ body.dense .em-toolbar{padding:10px}
       </div>
 
       <div class="flex flex-wrap items-center gap-1.5">
-        <button type="button" onclick="exportMitraExcel()" class="rpt-btn rpt-btn-primary" title="Unduh laporan Excel multi-sheet (7 tab, termasuk Timeline Mingguan &amp; Timeline Harian) khusus Mitra &amp; Kontraktor">
+        <button type="button" onclick="exportMitraExcel()" class="rpt-btn rpt-btn-primary" title="Unduh laporan Excel multi-sheet (termasuk sheet terpisah Safety Mandatory &amp; Induksi Mitra) khusus Mitra &amp; Kontraktor">
           <span class="material-symbols-outlined text-[16px]">table_chart</span>
-          <span>Excel (7 Sheet)</span>
+          <span>Excel (Multi-Sheet)</span>
         </button>
         <button type="button" onclick="exportMitraCSV()" class="rpt-btn rpt-btn-soft" title="Unduh ringkasan per PT Mitra dalam format CSV">
           <span class="material-symbols-outlined text-[16px]">download</span>
@@ -4869,6 +4958,19 @@ body.dense .em-toolbar{padding:10px}
         <select id="mitra-dept-select" class="esc-select min-w-[155px] max-w-[220px]" onchange="setMitraDeptFilter(this.value)" aria-label="Filter departemen mitra">
           <option value="ALL">Semua Departemen</option>
         </select>
+
+        <div class="inline-flex flex-wrap items-center gap-1 rounded border border-[#DDD8CE] bg-white px-2 h-7 transition-colors" data-manpower-hire-wrap title="Filter Date of Hire Manpower (Bulan &amp; Tahun)">
+          <span class="text-[11px] font-semibold text-[#57534E] whitespace-nowrap">Date of Hire MP:</span>
+          <select id="mitra-hire-month" data-manpower-hire-month onchange="setManpowerHireMonth(this.value)" aria-label="Filter bulan Date of Hire manpower mitra" class="text-[11.5px] font-semibold text-[#1F2937] bg-transparent focus:outline-none cursor-pointer">
+            <option value="ALL">Semua Bulan</option>
+          </select>
+          <select id="mitra-hire-year" data-manpower-hire-year onchange="setManpowerHireYear(this.value)" aria-label="Filter tahun Date of Hire manpower mitra" class="text-[11.5px] font-semibold text-[#1F2937] bg-transparent focus:outline-none cursor-pointer">
+            <option value="ALL">Semua Tahun</option>
+          </select>
+          <button type="button" data-manpower-hire-reset onclick="resetManpowerHireFilter()" class="hidden inline-flex items-center text-[#C83232] hover:opacity-80 cursor-pointer" title="Reset Date of Hire Manpower" aria-label="Reset Date of Hire Manpower">
+            <span class="material-symbols-outlined text-[14px]">close</span>
+          </button>
+        </div>
       </div>
 
       <div class="flex items-center gap-2 w-full sm:w-auto">
@@ -4889,17 +4991,60 @@ body.dense .em-toolbar{padding:10px}
     <div class="esc-tile"><div class="esc-tile-label">Memuat KPI Mitra...</div></div>
   </div>
 
-  <!-- Baris Grafik 1: Tren Peserta Mitra + Cakupan Program Mitra -->
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
-    <div class="lg:col-span-7 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
+  <!-- Scorecard Terpisah: Safety Mandatory vs Induksi (Menyesuaikan Filter Weekly / Monthly / Yearly / Semua) -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-md items-stretch" id="mitra-safety-ind-scorecards">
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container text-center text-xs text-on-surface-variant py-6">Memuat Scorecard Safety Mandatory Mitra...</div>
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container text-center text-xs text-on-surface-variant py-6">Memuat Scorecard Induksi Mitra...</div>
+  </div>
+
+  <!-- Baris Grafik 1A: Tren Terpisah Safety Mandatory vs Induksi Mitra -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-space-md">
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2" style="border-top:3px solid #15803D">
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Tren Partisipasi Mitra (Done vs Undone)</h3>
-          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-trend-sub">Memuat tren peserta mitra...</p>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Tren Safety Mandatory — Mitra (Done vs Undone)</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-trend-safety-sub">Memuat tren Safety Mandatory mitra...</p>
         </div>
         <div class="flex items-center gap-3 text-[11px] text-on-surface-variant">
           <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#15803D]"></span>Done</span>
           <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#C83232]"></span>Undone</span>
+        </div>
+      </div>
+      <div class="overflow-x-auto" id="mitra-trend-safety-chart">
+        <p class="py-8 text-center text-xs text-on-surface-variant">Menunggu data...</p>
+      </div>
+    </div>
+
+    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2" style="border-top:3px solid #1D4ED8">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Tren Induksi (Induction) — Mitra (Done vs Undone)</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-trend-ind-sub">Memuat tren Induksi mitra...</p>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-on-surface-variant">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#1D4ED8]"></span>Done</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#C83232]"></span>Undone</span>
+        </div>
+      </div>
+      <div class="overflow-x-auto" id="mitra-trend-ind-chart">
+        <p class="py-8 text-center text-xs text-on-surface-variant">Menunggu data...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Baris Grafik 1B: Perbandingan Tren per Program (4 Seri Warna) + Cakupan Program Mitra -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
+    <div class="lg:col-span-7 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Perbandingan Tren per Program Mitra</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-trend-sub">Memuat tren per program mitra...</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-on-surface-variant">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#15803D]"></span>Safety Mand.</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#1D4ED8]"></span>Induksi</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#B8862D]"></span>HE &amp; KIMPER</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#475569]"></span>Non-HE</span>
         </div>
       </div>
       <div class="overflow-x-auto" id="mitra-trend-chart">
@@ -4932,16 +5077,28 @@ body.dense .em-toolbar{padding:10px}
     </div>
   </div>
 
-  <!-- Timeline Lengkap Per Minggu Mitra (Kelompok Minggu · Bulan · Tahun) -->
+  <!-- Timeline Lengkap Per Minggu Mitra (Kelompok Minggu · Bulan · Tahun — Dipisah per Program) -->
   <div id="mitra-trend-weekly-card" class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
     <div class="flex flex-wrap items-start justify-between gap-2 border-b border-surface-container pb-2">
       <div>
         <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Timeline Lengkap Partisipasi Mitra Per Minggu (Kelompok Minggu · Bulan · Tahun)</h3>
         <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-trend-weekly-sub">Memuat timeline mingguan lengkap mitra...</p>
       </div>
-      <div class="flex flex-wrap items-center gap-3 text-[11px] text-on-surface-variant">
-        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#1D3B2F]"></span>Jumlah Peserta Mitra</span>
-        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#F8ECD0] border border-[#B8862D]"></span>Periode Aktif</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="esc-seg" role="group" aria-label="Filter program timeline mingguan Mitra">
+          <button type="button" class="esc-seg-btn is-active" data-mitra-wt-prog="all" aria-pressed="true" onclick="setMitraTimelineProg('weekly','all')">Semua (4 Seri)</button>
+          <button type="button" class="esc-seg-btn" data-mitra-wt-prog="safety_mandatory" aria-pressed="false" onclick="setMitraTimelineProg('weekly','safety_mandatory')">Safety Mand.</button>
+          <button type="button" class="esc-seg-btn" data-mitra-wt-prog="induction" aria-pressed="false" onclick="setMitraTimelineProg('weekly','induction')">Induksi</button>
+          <button type="button" class="esc-seg-btn" data-mitra-wt-prog="he_training" aria-pressed="false" onclick="setMitraTimelineProg('weekly','he_training')">HE</button>
+          <button type="button" class="esc-seg-btn" data-mitra-wt-prog="non_he" aria-pressed="false" onclick="setMitraTimelineProg('weekly','non_he')">Non-HE</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-on-surface-variant" id="mitra-trend-weekly-legend">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#15803D]"></span>Safety</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#1D4ED8]"></span>Induksi</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#B8862D]"></span>HE</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#475569]"></span>Non-HE</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs inline-block bg-[#F8ECD0] border border-[#B8862D]"></span>Periode Aktif</span>
+        </div>
       </div>
     </div>
     <div class="overflow-x-auto" id="mitra-trend-weekly-chart">
@@ -4949,23 +5106,44 @@ body.dense .em-toolbar{padding:10px}
     </div>
   </div>
 
-  <!-- Timeline Harian Khusus Mitra & Kontraktor -->
+  <!-- Timeline Harian Khusus Mitra & Kontraktor (Dengan Filter Program Terpisah) -->
   <div id="mitra-trend-daily-card" class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container pb-2">
-      <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Timeline Harian Mitra: Jumlah Peserta &amp; Sesi per Hari</h3>
-      <span class="text-[11px] text-on-surface-variant">Fokus Bulan Berjalan · Klik batang untuk detail sesi</span>
+      <div>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Timeline Harian Mitra: Jumlah Peserta &amp; Sesi per Hari</h3>
+        <span class="text-[11px] text-on-surface-variant">Fokus Bulan Berjalan · Pilih program untuk memisahkan Safety Mandatory, Induksi, HE, atau Non-HE</span>
+      </div>
+      <div class="esc-seg" role="group" aria-label="Filter program timeline harian Mitra">
+        <button type="button" class="esc-seg-btn is-active" data-mitra-dt-prog="all" aria-pressed="true" onclick="setMitraTimelineProg('daily','all')">Semua</button>
+        <button type="button" class="esc-seg-btn" data-mitra-dt-prog="safety_mandatory" aria-pressed="false" onclick="setMitraTimelineProg('daily','safety_mandatory')">Safety Mand.</button>
+        <button type="button" class="esc-seg-btn" data-mitra-dt-prog="induction" aria-pressed="false" onclick="setMitraTimelineProg('daily','induction')">Induksi</button>
+        <button type="button" class="esc-seg-btn" data-mitra-dt-prog="he_training" aria-pressed="false" onclick="setMitraTimelineProg('daily','he_training')">HE</button>
+        <button type="button" class="esc-seg-btn" data-mitra-dt-prog="non_he" aria-pressed="false" onclick="setMitraTimelineProg('daily','non_he')">Non-HE</button>
+      </div>
     </div>
     <div id="mitra-trend-daily-chart" class="w-full"><p class="py-6 text-center text-xs text-on-surface-variant">Menunggu data harian mitra...</p></div>
   </div>
 
-  <!-- Baris Grafik 2: Top 12 Perusahaan Mitra (Klik untuk filter) + 3 Donut Operator HE & KIMPER Mitra -->
+  <!-- Baris Grafik 2: Top 12 Perusahaan Mitra (Dipisah per Program + Klik Filter) + 3 Donut Operator HE & KIMPER Mitra -->
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-md">
     <div class="lg:col-span-6 bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
       <div class="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Top 12 Perusahaan Mitra / Kontraktor</h3>
-          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">Klik baris perusahaan untuk memfilter seluruh grafik &amp; tabel di halaman ini.</p>
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="mitra-top-co-title">Top 12 Perusahaan Mitra / Kontraktor</h3>
+          <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-top-co-sub">Komposisi Safety Mandatory, Induksi, HE &amp; Non-HE. Klik baris PT untuk filter.</p>
         </div>
+        <div class="esc-seg" role="group" aria-label="Filter program Top 12 Perusahaan Mitra">
+          <button type="button" class="esc-seg-btn is-active" data-mitra-topco-prog="all" aria-pressed="true" onclick="setMitraTopCoProg('all')">Semua</button>
+          <button type="button" class="esc-seg-btn" data-mitra-topco-prog="safety_mandatory" aria-pressed="false" onclick="setMitraTopCoProg('safety_mandatory')">Safety</button>
+          <button type="button" class="esc-seg-btn" data-mitra-topco-prog="induction" aria-pressed="false" onclick="setMitraTopCoProg('induction')">Induksi</button>
+          <button type="button" class="esc-seg-btn" data-mitra-topco-prog="he_training" aria-pressed="false" onclick="setMitraTopCoProg('he_training')">HE</button>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-[10.5px] text-on-surface-variant" id="mitra-top-co-legend">
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#15803D]"></span>Safety Mand.</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#1D4ED8]"></span>Induksi</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#B8862D]"></span>HE &amp; KIMPER</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2 rounded-xs inline-block bg-[#64748B]"></span>Non-HE</span>
       </div>
       <div class="flex flex-col gap-1.5" id="mitra-top-companies-chart">
         <p class="py-6 text-center text-xs text-on-surface-variant">Menunggu data...</p>
@@ -5028,10 +5206,84 @@ body.dense .em-toolbar{padding:10px}
     </div>
   </div>
 
-  <!-- Tabel 2: Detail Terpisah Safety Mandatory vs Induksi Khusus Mitra -->
-  <div class="grid grid-cols-1 xl:grid-cols-2 gap-space-md items-start" id="mitra-safety-ind-detail">
-    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container text-center text-xs text-on-surface-variant py-6">Memuat rincian Safety Mandatory Mitra...</div>
-    <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container text-center text-xs text-on-surface-variant py-6">Memuat rincian Induksi Mitra...</div>
+  <!-- Tabel 2A: Tabel Khusus Safety Mandatory — Mitra & Kontraktor -->
+  <div id="mitra-safety-table-card" class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5" style="border-top:3px solid #15803D">
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="mitra-safety-title">Tabel Safety Mandatory — Mitra &amp; Kontraktor</h3>
+          <span class="inline-flex px-2 py-0.5 rounded bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] text-[10.5px] font-semibold">18 Modul Wajib · Terpisah dari Induksi</span>
+        </div>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-safety-subtitle">Rincian pelatihan Safety Mandatory khusus Mitra &amp; Kontraktor sesuai periode filter aktif.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="rounded-full bg-[#ECFDF5] border border-[#BBF7D0] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#065F46] tabular-nums" id="mitra-safety-period-badge">—</span>
+        <div class="esc-seg" role="group" aria-label="Tampilan tabel Safety Mandatory Mitra">
+          <button type="button" class="esc-seg-btn is-active" data-mitra-safety-group="company" aria-pressed="true" onclick="setMitraSafetyGroup('company')">Per Perusahaan</button>
+          <button type="button" class="esc-seg-btn" data-mitra-safety-group="topic" aria-pressed="false" onclick="setMitraSafetyGroup('topic')">Per Modul</button>
+        </div>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2" id="mitra-safety-strip"></div>
+    <div class="overflow-x-auto rounded border border-surface-container">
+      <table class="w-full min-w-[920px] text-left text-xs">
+        <thead class="bg-surface-container-high text-on-surface-variant uppercase text-[10.5px]" id="mitra-safety-thead">
+          <tr><th class="py-2.5 px-2 w-10 text-center">No</th><th class="py-2.5 px-2.5">Perusahaan</th></tr>
+        </thead>
+        <tbody class="divide-y divide-surface-container text-on-surface" id="mitra-safety-tbody">
+          <tr><td colspan="11" class="py-6 text-center text-on-surface-variant">Menunggu data Safety Mandatory Mitra...</td></tr>
+        </tbody>
+        <tfoot class="text-on-surface border-t border-surface-container" id="mitra-safety-tfoot"></tfoot>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+      <span id="mitra-safety-page-info">0 baris Safety Mandatory Mitra</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="mitra-safety-prev" onclick="changeMitraPage('safety', -1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">&larr; Sebelumnya</button>
+        <span class="font-mono px-1.5 tabular-nums" id="mitra-safety-page-num">Hal 1 / 1</span>
+        <button type="button" id="mitra-safety-next" onclick="changeMitraPage('safety', 1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">Berikutnya &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabel 2B: Tabel Khusus Induksi (Induction) — Mitra & Kontraktor -->
+  <div id="mitra-induction-table-card" class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5" style="border-top:3px solid #1D4ED8">
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="mitra-ind-title">Tabel Induksi (Induction) — Mitra &amp; Kontraktor</h3>
+          <span class="inline-flex px-2 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[10.5px] font-semibold">OHSE, HR &amp; Spesifik Area · Terpisah</span>
+        </div>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-ind-subtitle">Rincian Induksi (General OHSE, HR, Site &amp; Spesifik Area) khusus Mitra &amp; Kontraktor sesuai periode filter aktif.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="rounded-full bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#1D4ED8] tabular-nums" id="mitra-ind-period-badge">—</span>
+        <div class="esc-seg" role="group" aria-label="Tampilan tabel Induksi Mitra">
+          <button type="button" class="esc-seg-btn is-active" data-mitra-ind-group="company" aria-pressed="true" onclick="setMitraIndGroup('company')">Per Perusahaan</button>
+          <button type="button" class="esc-seg-btn" data-mitra-ind-group="topic" aria-pressed="false" onclick="setMitraIndGroup('topic')">Per Topik</button>
+        </div>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2" id="mitra-ind-strip"></div>
+    <div class="overflow-x-auto rounded border border-surface-container">
+      <table class="w-full min-w-[920px] text-left text-xs">
+        <thead class="bg-surface-container-high text-on-surface-variant uppercase text-[10.5px]" id="mitra-ind-thead">
+          <tr><th class="py-2.5 px-2 w-10 text-center">No</th><th class="py-2.5 px-2.5">Perusahaan</th></tr>
+        </thead>
+        <tbody class="divide-y divide-surface-container text-on-surface" id="mitra-ind-tbody">
+          <tr><td colspan="11" class="py-6 text-center text-on-surface-variant">Menunggu data Induksi Mitra...</td></tr>
+        </tbody>
+        <tfoot class="text-on-surface border-t border-surface-container" id="mitra-ind-tfoot"></tfoot>
+      </table>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+      <span id="mitra-ind-page-info">0 baris Induksi Mitra</span>
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="mitra-ind-prev" onclick="changeMitraPage('ind', -1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">&larr; Sebelumnya</button>
+        <span class="font-mono px-1.5 tabular-nums" id="mitra-ind-page-num">Hal 1 / 1</span>
+        <button type="button" id="mitra-ind-next" onclick="changeMitraPage('ind', 1)" class="px-2.5 py-1 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low font-medium disabled:opacity-40 cursor-pointer">Berikutnya &rarr;</button>
+      </div>
+    </div>
   </div>
 
   <!-- Tabel 3: Detail Operator HE, Refresh & KIMPER Mitra (Paginated) -->
@@ -5075,16 +5327,22 @@ body.dense .em-toolbar{padding:10px}
     </div>
   </div>
 
-  <!-- Tabel 4: Rekap Realisasi Pelatihan Mitra (Per Perusahaan / Per Pelatihan) -->
+  <!-- Tabel 4: Rekap Realisasi Pelatihan Lainnya (Non-HE / Umum) Mitra (Per Perusahaan / Per Pelatihan) -->
   <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm border border-surface-container flex flex-col gap-2.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="mitra-real-title">Rekap Realisasi Pelatihan Mitra — Per Perusahaan</h3>
-        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-real-subtitle">Ringkasan kehadiran pelatihan (Safety Mandatory, Induksi, Non-HE) per perusahaan mitra &amp; kontraktor.</p>
+        <h3 class="font-headline-sm text-headline-sm font-semibold text-on-surface" id="mitra-real-title">Rekap Realisasi Pelatihan Lainnya (Non-HE / Umum) — Per Perusahaan</h3>
+        <p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5" id="mitra-real-subtitle">Pelatihan di luar Safety Mandatory &amp; Induksi (atau pilih Semua Realisasi untuk gabungan).</p>
       </div>
-      <div class="esc-seg" role="group" aria-label="Tampilan rekap realisasi Mitra">
-        <button type="button" class="esc-seg-btn is-active" data-mitra-real-group="company" aria-pressed="true" onclick="setMitraRealGroup('company')">Per Perusahaan</button>
-        <button type="button" class="esc-seg-btn" data-mitra-real-group="training" aria-pressed="false" onclick="setMitraRealGroup('training')">Per Pelatihan</button>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Filter cakupan realisasi Mitra">
+          <button type="button" data-mitra-real-sub="non_he" onclick="setMitraRealSubFilter('non_he')" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#1D3B2F] text-white cursor-pointer">Non-HE / Lainnya</button>
+          <button type="button" data-mitra-real-sub="all" onclick="setMitraRealSubFilter('all')" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer">Semua Realisasi</button>
+        </div>
+        <div class="esc-seg" role="group" aria-label="Tampilan rekap realisasi Mitra">
+          <button type="button" class="esc-seg-btn is-active" data-mitra-real-group="company" aria-pressed="true" onclick="setMitraRealGroup('company')">Per Perusahaan</button>
+          <button type="button" class="esc-seg-btn" data-mitra-real-group="training" aria-pressed="false" onclick="setMitraRealGroup('training')">Per Pelatihan</button>
+        </div>
       </div>
     </div>
     <div class="overflow-x-auto rounded border border-surface-container">

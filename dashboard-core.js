@@ -4119,6 +4119,11 @@ window.isLabourSupplyMitra = function(m) {
 
 function getManpowerYearFilteredList(list) {
   const arr = Array.isArray(list) ? list : [];
+  if (typeof window.isManpowerHireFilterActive === 'function' && window.isManpowerHireFilterActive()) {
+    return typeof window.filterManpowerByHireDate === 'function'
+      ? window.filterManpowerByHireDate(arr, window.GLOBAL_HIRE_YEAR, window.GLOBAL_HIRE_MONTH)
+      : arr;
+  }
   const yr = window.GLOBAL_YEAR_FILTER || 'ALL';
   if (yr === 'ALL') return arr;
   if (typeof window.filterRowsByYear === 'function') {
@@ -4284,9 +4289,12 @@ function renderManpowerSubTabData(subTabKey) {
   if (duplicateIdRowCount) sourceQualityNotes.push(`${duplicateIdRowCount.toLocaleString('id-ID')} baris berulang dari ${duplicateIdGroupCount.toLocaleString('id-ID')} ID digabungkan`);
   if (sourceCompanyMismatchCount) sourceQualityNotes.push(`${sourceCompanyMismatchCount.toLocaleString('id-ID')} data Internal memakai nama perusahaan vendor; kategori tetap mengikuti sheet`);
   const sourceQualityNote = sourceQualityNotes.length ? ` • ${sourceQualityNotes.join(', ')} perlu verifikasi` : '';
-  const mpYearPrefix = activeMpYear !== 'ALL'
-    ? `Tahun Masuk ${activeMpYear} (${totalMp.toLocaleString('id-ID')} dari ${rawTargetList.length.toLocaleString('id-ID')}) • `
-    : '';
+  const hireFilterLbl = typeof window.formatManpowerHireFilterLabel === 'function' ? window.formatManpowerHireFilterLabel() : '';
+  const mpYearPrefix = hireFilterLbl
+    ? `Date of Hire ${hireFilterLbl} (${totalMp.toLocaleString('id-ID')} personel) • `
+    : (activeMpYear !== 'ALL'
+      ? `Tahun Masuk ${activeMpYear} (${totalMp.toLocaleString('id-ID')} dari ${rawTargetList.length.toLocaleString('id-ID')}) • `
+      : '');
   if (elBanner) {
     if (subTabKey === 'internal') {
       elBanner.textContent = `${mpYearPrefix}${totalMp.toLocaleString('id-ID')} Internal • Sheet Manpower Internal • ${deptCountNum} Departemen${sourceQualityNote}`;
@@ -4603,8 +4611,8 @@ function renderManpowerRosterTable() {
     if (pageItems.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="9" class="py-8 text-center text-on-surface-variant font-mono text-xs">
-            ${totalFiltered === 0 && (query || deptFilter) ? 'Tidak ditemukan personel dengan filter/pencarian yang dipilih.' : 'Belum ada data personel terdaftar. Klik "Refresh Data" di pojok kanan atas untuk memuat data live.'}
+          <td colspan="10" class="py-8 text-center text-on-surface-variant font-mono text-xs">
+            ${totalFiltered === 0 && (query || rawDeptFilter || (typeof window.isManpowerHireFilterActive === 'function' && window.isManpowerHireFilterActive())) ? 'Tidak ditemukan personel dengan filter/pencarian yang dipilih.' : 'Belum ada data personel terdaftar. Klik "Refresh Data" di pojok kanan atas untuk memuat data live.'}
           </td>
         </tr>
       `;
@@ -4617,6 +4625,8 @@ function renderManpowerRosterTable() {
         const dept = m.department || '-';
         const lvl = m.level || 'Non-Staff';
         const comp = m.company || (m.entity ? m.entity : '-');
+        const hireInfo = typeof window.extractHireYearMonth === 'function' ? window.extractHireYearMonth(m) : null;
+        const hireDisp = hireInfo && hireInfo.display ? hireInfo.display : (String(m.hireDate || m.dateOfHire || m.additionDate || '').trim() || '—');
         const isLs = window.isLabourSupplyMitra ? window.isLabourSupplyMitra(m) : ((m.entity || '').toString().toLowerCase().includes('labour'));
         const entLabel = String(m.entity || '').trim() || (isLs ? 'Mitra' : 'Internal');
         const entBadge = isLs
@@ -4641,6 +4651,7 @@ function renderManpowerRosterTable() {
             <td class="py-2.5 px-3 font-medium text-on-surface">${escHtml(dept)}</td>
             <td class="py-2.5 px-3 text-on-surface-variant text-xs">${escHtml(lvl)}</td>
             <td class="py-2.5 px-3 text-on-surface-variant text-xs">${escHtml(comp)}</td>
+            <td class="py-2.5 px-3 font-mono text-on-surface-variant text-xs whitespace-nowrap">${escHtml(hireDisp)}</td>
             <td class="py-2.5 px-3 text-center">${entBadge}</td>
             <td class="py-2.5 px-3 text-center">${statusBadge}</td>
           </tr>
